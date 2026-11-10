@@ -37,6 +37,12 @@
 		</array>
 		<key>LSRequiresIPhoneOS</key>
 		<true/>
+		<key>BGTaskSchedulerPermittedIdentifiers</key>
+		<array>
+			<string>moe.rinn.mychu.courseLive.boundary</string>
+		</array>
+		<key>NSSupportsLiveActivities</key>
+		<true/>
 		<key>LSApplicationQueriesSchemes</key>
 		<array>
 			<string>iosamap</string>

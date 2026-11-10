@@ -392,7 +392,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage>
             : !enabled
             ? '不可用'
             : _liveStatus.promoted
-            ? 'Android 实时动态'
+            ? (PlatformCompatibilityService.isIos ? '锁屏实时活动' : 'Android 实时动态')
             : '持续显示在通知栏';
     return Row(
       key: const ValueKey('course-live-activity-channel'),
@@ -533,7 +533,10 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage>
                       onAction: _notificationPermission,
                       blocking: true,
                     ),
-                  if (_liveSupported && liveOn && !_liveStatus.exact)
+                  if (_liveSupported &&
+                      PlatformCompatibilityService.isAndroid &&
+                      liveOn &&
+                      !_liveStatus.exact)
                     _liveNotice(
                       context,
                       key: const ValueKey('course-live-activity-exact-note'),

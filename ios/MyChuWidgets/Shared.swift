@@ -58,5 +58,7 @@ struct MyChuWidgetsBundle: WidgetBundle {
   var body: some Widget {
     TodayScheduleWidget()
     WeekScheduleWidget()
+    // 扩展部署目标为 iOS 17，课程实况（16.1+）可无条件注册。
+    CourseLiveActivityWidget()
   }
 }

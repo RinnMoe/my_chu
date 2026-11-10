@@ -37,6 +37,12 @@
 		7884E87D2EC3CD0000C636FE /* WidgetSnapshotModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8732EC3CD0000C636F4 /* WidgetSnapshotModel.swift */; };
 		7884E87F2EC3CD0000C63700 /* MyCHUDesktopWidgetPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E87E2EC3CD0000C636FF /* MyCHUDesktopWidgetPlugin.swift */; };
 		7884E88A2EC3CD0000C6370B /* MyChuWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 7884E8712EC3CD0000C636F2 /* MyChuWidgets.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		7884E8952EC3CE0000C636F1 /* CourseLiveCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8902EC3CE0000C636F1 /* CourseLiveCore.swift */; };
+		7884E8962EC3CE0000C636F2 /* CourseLiveActivityEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8912EC3CE0000C636F2 /* CourseLiveActivityEngine.swift */; };
+		7884E8972EC3CE0000C636F3 /* CourseLiveBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8922EC3CE0000C636F3 /* CourseLiveBridge.swift */; };
+		7884E8982EC3CE0000C636F4 /* CourseLiveAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8932EC3CE0000C636F4 /* CourseLiveAttributes.swift */; };
+		7884E8992EC3CE0000C636F5 /* CourseLiveAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8932EC3CE0000C636F4 /* CourseLiveAttributes.swift */; };
+		7884E89A2EC3CE0000C636F6 /* CourseLiveActivityWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8942EC3CE0000C636F5 /* CourseLiveActivityWidget.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -95,6 +101,11 @@
 		7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		7884E8692EC3CC0700C636F3 /* TimeReminderBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeReminderBridge.swift; sourceTree = "<group>"; };
 		7884E86B2EC3CC0700C636F5 /* GlassBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassBridge.swift; sourceTree = "<group>"; };
+		7884E8902EC3CE0000C636F1 /* CourseLiveCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseLiveCore.swift; sourceTree = "<group>"; };
+		7884E8912EC3CE0000C636F2 /* CourseLiveActivityEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseLiveActivityEngine.swift; sourceTree = "<group>"; };
+		7884E8922EC3CE0000C636F3 /* CourseLiveBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseLiveBridge.swift; sourceTree = "<group>"; };
+		7884E8932EC3CE0000C636F4 /* CourseLiveAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseLiveAttributes.swift; sourceTree = "<group>"; };
+		7884E8942EC3CE0000C636F5 /* CourseLiveActivityWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseLiveActivityWidget.swift; sourceTree = "<group>"; };
 		78E0A7A72DC9AD7400C4905E /* FlutterGeneratedPluginSwiftPackage */ = {isa = PBXFileReference; lastKnownFileType = wrapper; name = FlutterGeneratedPluginSwiftPackage; path = Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage; sourceTree = "<group>"; };
 		7AC93DF844323C0CA5F443BF /* Pods-Runner.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.debug.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.debug.xcconfig"; sourceTree = "<group>"; };
 		7AFA3C8E1D35360C0083082E /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Release.xcconfig; path = Flutter/Release.xcconfig; sourceTree = "<group>"; };
@@ -171,6 +182,8 @@
 				7884E8742EC3CD0000C636F5 /* TodayScheduleWidget.swift */,
 				7884E8752EC3CD0000C636F6 /* WeekScheduleWidget.swift */,
 				7884E8762EC3CD0000C636F7 /* Shared.swift */,
+				7884E8932EC3CE0000C636F4 /* CourseLiveAttributes.swift */,
+				7884E8942EC3CE0000C636F5 /* CourseLiveActivityWidget.swift */,
 				7884E8772EC3CD0000C636F8 /* Info.plist */,
 				7884E8782EC3CD0000C636F9 /* MyChuWidgets.entitlements */,
 				7884E88C2EC3CD0000C6370D /* BaseConfiguration.xcconfig */,
@@ -202,6 +215,9 @@
 				7884E8692EC3CC0700C636F3 /* TimeReminderBridge.swift */,
 				7884E86B2EC3CC0700C636F5 /* GlassBridge.swift */,
 				7884E87E2EC3CD0000C636FF /* MyCHUDesktopWidgetPlugin.swift */,
+				7884E8902EC3CE0000C636F1 /* CourseLiveCore.swift */,
+				7884E8912EC3CE0000C636F2 /* CourseLiveActivityEngine.swift */,
+				7884E8922EC3CE0000C636F3 /* CourseLiveBridge.swift */,
 				7884E88B2EC3CD0000C6370C /* Runner.entitlements */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
@@ -478,6 +494,10 @@
 				7884E86A2EC3CC0700C636F4 /* TimeReminderBridge.swift in Sources */,
 				7884E86C2EC3CC0700C636F6 /* GlassBridge.swift in Sources */,
 				7884E87F2EC3CD0000C63700 /* MyCHUDesktopWidgetPlugin.swift in Sources */,
+				7884E8952EC3CE0000C636F1 /* CourseLiveCore.swift in Sources */,
+				7884E8962EC3CE0000C636F2 /* CourseLiveActivityEngine.swift in Sources */,
+				7884E8972EC3CE0000C636F3 /* CourseLiveBridge.swift in Sources */,
+				7884E8982EC3CE0000C636F4 /* CourseLiveAttributes.swift in Sources */,
 				7884E87D2EC3CD0000C636FE /* WidgetSnapshotModel.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -490,6 +510,8 @@
 				7884E87A2EC3CD0000C636FB /* TodayScheduleWidget.swift in Sources */,
 				7884E87B2EC3CD0000C636FC /* WeekScheduleWidget.swift in Sources */,
 				7884E87C2EC3CD0000C636FD /* Shared.swift in Sources */,
+				7884E8992EC3CE0000C636F5 /* CourseLiveAttributes.swift in Sources */,
+				7884E89A2EC3CE0000C636F6 /* CourseLiveActivityWidget.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

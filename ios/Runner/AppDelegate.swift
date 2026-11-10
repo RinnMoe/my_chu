@@ -12,6 +12,17 @@ import UserNotifications
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
+  override func application(
+    _ application: UIApplication,
+    willFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
+  ) -> Bool {
+    // BGTaskScheduler handlers must be registered before the app finishes
+    // launching (the course boundary wake-up re-coordinates the Live
+    // Activity without starting Flutter).
+    CourseLiveActivityEngine.shared.registerBoundaryTask()
+    return super.application(application, willFinishLaunchingWithOptions: launchOptions)
+  }
+
   override func userNotificationCenter(_ center: UNUserNotificationCenter,
     didReceive response: UNNotificationResponse,
     withCompletionHandler completionHandler: @escaping () -> Void) {
@@ -53,6 +64,11 @@ import UserNotifications
       forPlugin: "MyCHUDesktopWidgetPlugin"
     ) {
       MyCHUDesktopWidgetPlugin.register(with: widgetRegistrar)
+    }
+    if let courseLiveRegistrar = engineBridge.pluginRegistry.registrar(
+      forPlugin: "MyCHUCourseLivePlugin"
+    ) {
+      MyCHUCourseLivePlugin.register(with: courseLiveRegistrar)
     }
     if #available(iOS 26.0, *),
       let glassRegistrar = engineBridge.pluginRegistry.registrar(
