@@ -31,6 +31,8 @@ class PlatformCompatibilityService {
 
   static bool get isAndroid => _hostPlatform == HostPlatform.android;
 
+  static bool get isIos => _hostPlatform == HostPlatform.ios;
+
   static bool get isHarmony => _hostPlatform == HostPlatform.harmony;
 
   static Future<ExactAlarmStatus> exactAlarmStatus() async {

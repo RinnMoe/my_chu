@@ -121,28 +121,61 @@ private final class MyCHUFileSavePlugin: NSObject, FlutterPlugin, UIDocumentInte
   }
 
   func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
-    guard
-      let arguments = call.arguments as? [String: Any],
-      let path = arguments["path"] as? String,
-      !path.isEmpty
-    else {
-      result(false)
-      return
-    }
-
-    let fileURL = URL(fileURLWithPath: path)
-    guard FileManager.default.fileExists(atPath: fileURL.path) else {
-      result(false)
-      return
-    }
-
     switch call.method {
-    case "openFile":
-      openFile(fileURL, result: result)
-    case "shareFile":
-      shareFile(fileURL, result: result)
+    case "shareText":
+      guard
+        let arguments = call.arguments as? [String: Any],
+        let text = arguments["text"] as? String,
+        !text.isEmpty
+      else {
+        result(false)
+        return
+      }
+      shareText(text, result: result)
+    case "openFile", "shareFile":
+      guard
+        let arguments = call.arguments as? [String: Any],
+        let path = arguments["path"] as? String,
+        !path.isEmpty
+      else {
+        result(false)
+        return
+      }
+
+      let fileURL = URL(fileURLWithPath: path)
+      guard FileManager.default.fileExists(atPath: fileURL.path) else {
+        result(false)
+        return
+      }
+
+      if call.method == "openFile" {
+        openFile(fileURL, result: result)
+      } else {
+        shareFile(fileURL, result: result)
+      }
     default:
       result(FlutterMethodNotImplemented)
+    }
+  }
+
+  private func shareText(_ text: String, result: @escaping FlutterResult) {
+    DispatchQueue.main.async {
+      guard let presenter = Self.topViewController() else {
+        result(false)
+        return
+      }
+      let controller = UIActivityViewController(
+        activityItems: [text],
+        applicationActivities: nil
+      )
+      if let popover = controller.popoverPresentationController {
+        popover.sourceView = presenter.view
+        popover.sourceRect = presenter.view.bounds
+        popover.permittedArrowDirections = []
+      }
+      presenter.present(controller, animated: true) {
+        result(true)
+      }
     }
   }
 

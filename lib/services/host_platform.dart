@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 /// referring to a fork-only enum value so standard Flutter remains compatible.
 enum HostPlatform {
   android,
+  ios,
   harmony,
   web,
   other;
@@ -24,10 +25,7 @@ enum HostPlatform {
       case 'android':
         return HostPlatform.android;
       case 'ios':
-        // iOS/iPadOS support moved to a separate repository from 1.3.5. It is
-        // intentionally not a supported host branch here, so no mobile-only
-        // capability treats an iOS runtime as a working platform.
-        return HostPlatform.other;
+        return HostPlatform.ios;
       case 'ohos':
         return HostPlatform.harmony;
       default:

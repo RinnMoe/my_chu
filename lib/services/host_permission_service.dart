@@ -123,6 +123,13 @@ class HostPermissionService {
     _nearbyConnectPurpose,
   ];
 
+  /// iOS exposes a single Bluetooth permission (Bluetooth sharing); the
+  /// system prompt appears when the app first creates a central manager, so
+  /// the request only surfaces the purpose overlay ahead of that moment.
+  static const List<HostPermissionPurpose> iosBleCentralPurposes = [
+    _nearbyScanPurpose,
+  ];
+
   static const HostPermissionPurpose _legacyBleLocationPurpose =
       HostPermissionPurpose(
         permission: Permission.locationWhenInUse,
@@ -200,7 +207,9 @@ class HostPermissionService {
   Future<HostPermissionFeatureResult> requestNotificationPermission({
     HostPermissionPurposePresenter? presentPurpose,
   }) {
-    if (kIsWeb || _hostPlatform != HostPlatform.android) {
+    if (kIsWeb ||
+        (_hostPlatform != HostPlatform.android &&
+            _hostPlatform != HostPlatform.ios)) {
       return Future.value(HostPermissionFeatureResult.unsupported);
     }
     return _serialize(
@@ -211,7 +220,9 @@ class HostPermissionService {
   }
 
   Future<bool> isNotificationPermissionGranted() async {
-    if (kIsWeb || _hostPlatform != HostPlatform.android) {
+    if (kIsWeb ||
+        (_hostPlatform != HostPlatform.android &&
+            _hostPlatform != HostPlatform.ios)) {
       return false;
     }
     try {
@@ -224,9 +235,10 @@ class HostPermissionService {
   Future<HostPermissionFeatureResult> requestQrScannerPermissions({
     HostPermissionPurposePresenter? presentPurpose,
   }) {
-    // QR scanning is an Android host capability; HarmonyOS uses its own native
-    // scanner branch before reaching this method.
-    if (_hostPlatform != HostPlatform.android) {
+    // Camera scanning runs on Android and iOS via mobile_scanner; HarmonyOS
+    // uses its own native scanner branch before reaching this method.
+    if (_hostPlatform != HostPlatform.android &&
+        _hostPlatform != HostPlatform.ios) {
       return Future.value(HostPermissionFeatureResult.unsupported);
     }
     return _serialize(
@@ -298,6 +310,14 @@ class HostPermissionService {
       return _serialize(
         () =>
             _requestHarmonyBleCentralPermission(presentPurpose: presentPurpose),
+      );
+    }
+    if (_hostPlatform == HostPlatform.ios) {
+      return _serialize(
+        () => _requestFeatureLocked(
+          iosBleCentralPurposes,
+          presentPurpose: presentPurpose,
+        ),
       );
     }
     if (_hostPlatform != HostPlatform.android) {
@@ -372,7 +392,10 @@ class HostPermissionService {
   ) async {
     _requestedThisProcess = true;
     try {
-      if (_hostPlatform != HostPlatform.android) return;
+      if (_hostPlatform != HostPlatform.android &&
+          _hostPlatform != HostPlatform.ios) {
+        return;
+      }
 
       for (final purpose in initialHomePurposes) {
         PermissionStatus status;

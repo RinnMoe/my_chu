@@ -4,11 +4,11 @@ import '../../capabilities/text_utils.dart';
 
 /// Wire values accepted by the `platform` column of `feature_policies`.
 ///
-/// `all` matches every host; `android`, `harmony`, `web` and `other` mirror
-/// [HostPlatform] so a policy can be limited to one distribution platform.
-/// `ios` is retained only as a historical wire value: iOS/iPadOS support moved
-/// to a separate repository from 1.3.5, no host maps to it, and existing server
-/// rows must keep decoding instead of invalidating the whole snapshot.
+/// `all` matches every host; `android`, `ios`, `harmony`, `web` and `other`
+/// mirror [HostPlatform] so a policy can be limited to one distribution
+/// platform. The `ios` wire value existed while no host mapped to it (1.3.5
+/// moved iOS to a separate repository); iOS support returns in 1.4.2 and the
+/// value becomes a live selector again.
 enum FeaturePlatform {
   all('all'),
   android('android'),

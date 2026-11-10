@@ -154,7 +154,8 @@ class QrScannerCapability {
         ),
       );
     }
-    if (_hostPlatform != HostPlatform.android) {
+    if (_hostPlatform != HostPlatform.android &&
+        _hostPlatform != HostPlatform.ios) {
       _showMessage(context, '当前平台暂不支持相机扫码。');
       return null;
     }

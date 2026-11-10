@@ -11,6 +11,7 @@ class DesktopWidgetBridge {
   static bool get isSupported =>
       !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS ||
           defaultTargetPlatform.name == 'ohos');
 
   static Future<void> publish(DesktopWidgetSnapshotV1 snapshot) async {
