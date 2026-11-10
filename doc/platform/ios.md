@@ -97,3 +97,7 @@ Android 用常驻通知承载"即将上课/上课中"；iOS 用 Live Activity �
   与课程实况（ActivityKit，16.1+）均按可用性门控，16.0 设备仍可使用
   桌面小组件。
 - 真机运行需在签名能力中开启 App Group `group.moe.rinn.mychu`。
+- 地图需要编译期注入 Mapbox 公开 token（与 Android CI 同一变量）：
+  `flutter build ios --dart-define=MAPBOX_PUBLIC_ACCESS_TOKEN=pk.xxx`；
+  CI 从仓库 Actions 变量 `MAPBOX_PUBLIC_ACCESS_TOKEN` 读取，未配置时
+  其余功能不受影响。

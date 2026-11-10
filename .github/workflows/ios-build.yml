@@ -36,4 +36,13 @@ jobs:
       # 无签名构建：验证 Dart 编译、Pod/SPM 解析、Swift 侧（Runner 与
       # MyChuWidgets 扩展）编译与链接。签名与真机验证在本地完成。
       - name: Build iOS (no codesign)
-        run: flutter build ios --release --no-codesign
+        env:
+          # 仓库 Actions 变量（与 android-release.yml 同名）；未配置时
+          # 地图功能保持缺失态，其余构建不受影响。
+          MAPBOX_PUBLIC_ACCESS_TOKEN: ${{ vars.MAPBOX_PUBLIC_ACCESS_TOKEN }}
+        run: |
+          ARGS=(--release --no-codesign)
+          if [[ "$MAPBOX_PUBLIC_ACCESS_TOKEN" == pk.* ]]; then
+            ARGS+=(--dart-define="MAPBOX_PUBLIC_ACCESS_TOKEN=$MAPBOX_PUBLIC_ACCESS_TOKEN")
+          fi
+          flutter build ios "${ARGS[@]}"
