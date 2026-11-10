@@ -41,6 +41,7 @@
 		<array>
 			<string>iosamap</string>
 			<string>baidumap</string>
+			<string>tronclass</string>
 		</array>
 		<key>NSAppTransportSecurity</key>
 		<dict>

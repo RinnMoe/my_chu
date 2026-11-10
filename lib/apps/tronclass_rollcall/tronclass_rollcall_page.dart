@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../capabilities/external_app_launcher.dart';
 import '../../capabilities/host_login.dart';
@@ -131,16 +132,32 @@ class _TronclassRollcallPageState extends State<TronclassRollcallPage> {
   }
 
   Future<void> _openTronclass() async {
-    final supported = !kIsWeb && HostPlatform.current == HostPlatform.android;
-    final opened =
-        supported &&
-        await ExternalAppLauncher().launchPackage('com.wisdomgarden.trpc');
+    final host = kIsWeb ? HostPlatform.other : HostPlatform.current;
+    final opened = switch (host) {
+      HostPlatform.android =>
+        await ExternalAppLauncher().launchPackage('com.wisdomgarden.trpc'),
+      // iOS 畅课客户端的 URL scheme 为 tronclass://（已实测可唤起）。
+      HostPlatform.ios => await _launchTronclassApp(),
+      _ => false,
+    };
     if (!mounted || opened) return;
+    final supported = host == HostPlatform.android || host == HostPlatform.ios;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(supported ? '无法打开畅课，请确认已安装后手动打开。' : '请手动打开畅课 App 完成点名。'),
       ),
     );
+  }
+
+  Future<bool> _launchTronclassApp() async {
+    try {
+      return await launchUrl(
+        Uri(scheme: 'tronclass'),
+        mode: LaunchMode.externalApplication,
+      );
+    } catch (_) {
+      return false;
+    }
   }
 
   void _choose(TronclassRollcall item) {
