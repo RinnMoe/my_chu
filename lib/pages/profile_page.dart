@@ -1,4 +1,5 @@
 import '../capabilities/host_login.dart';
+import '../widgets/app_glass_app_bar.dart';
 import 'package:mychu/widgets/campus_auth_refresh.dart';
 import 'dart:async';
 
@@ -256,8 +257,9 @@ class _ProfilePageState extends State<ProfilePage>
       slivers: [
         SliverAppBar(
           pinned: true,
-          expandedHeight: 112,
+          expandedHeight: 88,
           toolbarHeight: 64,
+          centerTitle: false,
           backgroundColor: Colors.transparent,
           surfaceTintColor: Colors.transparent,
           elevation: 0,
@@ -266,8 +268,9 @@ class _ProfilePageState extends State<ProfilePage>
           // 折叠标题栏用玻璃做背景；标题仍走 M3 排版，滚动时内容从玻璃后穿过。
           flexibleSpace: AppGlassSurface(
             shape: const LiquidRoundedRectangle(borderRadius: 0),
-            bottomFadeExtent: 32,
+            bottomFadeExtent: AppGlassAppBar.bottomFadeExtent,
             child: FlexibleSpaceBar(
+              centerTitle: false,
               titlePadding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
               expandedTitleScale: 1,
               title: Text(
@@ -278,7 +281,8 @@ class _ProfilePageState extends State<ProfilePage>
           ),
         ),
         SliverPadding(
-          padding: EdgeInsets.fromLTRB(16, 4, 16, 24 + bottomInset),
+          // 玻璃渐隐延伸 32，首屏内容让开它。
+          padding: EdgeInsets.fromLTRB(16, 4 + AppGlassAppBar.bottomFadeExtent, 16, 24 + bottomInset),
           sliver: SliverList.list(
             children: [
               AppUpdateSection(key: _updateCardKey, service: widget.updates),

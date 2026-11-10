@@ -10,6 +10,9 @@ import "glass_surface.dart";
 /// 页面用 `Scaffold(extendBodyBehindAppBar: true)` 让滚动内容穿到栏后；AppBar
 /// 自身背景透明，才能看到玻璃与后面的内容。
 class AppGlassAppBar extends StatelessWidget implements PreferredSizeWidget {
+  /// 玻璃向栏底延伸的渐隐高度；页面首屏内容需预留出这段距离。
+  static const double bottomFadeExtent = 32;
+
   const AppGlassAppBar({
     super.key,
     this.title,
@@ -38,7 +41,8 @@ class AppGlassAppBar extends StatelessWidget implements PreferredSizeWidget {
     actions: actions,
     leading: leading,
     automaticallyImplyLeading: automaticallyImplyLeading,
-    centerTitle: centerTitle,
+    // 与安卓平台保持一致：标题靠左，不跟随 iOS 的平台默认居中。
+    centerTitle: centerTitle ?? false,
     titleSpacing: titleSpacing,
     systemOverlayStyle: systemOverlayStyle,
     flexibleSpace: flexibleSpace,
@@ -57,7 +61,7 @@ class AppGlassAppBar extends StatelessWidget implements PreferredSizeWidget {
   @override
   Widget build(BuildContext context) => AppGlassSurface(
     shape: const LiquidRoundedRectangle(borderRadius: 0),
-    bottomFadeExtent: 32,
+    bottomFadeExtent: bottomFadeExtent,
     child: _bar(),
   );
 }

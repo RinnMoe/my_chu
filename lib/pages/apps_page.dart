@@ -84,8 +84,13 @@ class _AppsPageState extends State<AppsPage> {
 
   Widget _buildCatalogBody(BuildContext context) {
     // 玻璃标题栏与底栏浮在内容上，滚动留白跟随两条栏的高度。
+    // 标题栏玻璃底部还有 32 的渐隐延伸，首屏内容需整体让开它。
     final mediaQuery = MediaQuery.of(context);
-    final topInset = mediaQuery.padding.top + kToolbarHeight + 8;
+    final topInset =
+        mediaQuery.padding.top +
+        kToolbarHeight +
+        AppGlassAppBar.bottomFadeExtent +
+        8;
     final bottomInset = mediaQuery.padding.bottom;
     if (_loading) {
       return SingleChildScrollView(
