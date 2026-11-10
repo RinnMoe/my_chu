@@ -93,5 +93,7 @@ Android 用常驻通知承载"即将上课/上课中"；iOS 用 Live Activity �
 
 - Xcode 26+（iOS 26 SDK，液态玻璃）、iOS 部署目标 16.0
   （flutter_onnxruntime 的 SPM 要求）。
-- 桌面小组件扩展 `MyChuWidgets` 部署目标 17.0（`containerBackground`）。
+- 桌面小组件扩展 `MyChuWidgets` 部署目标 16.0：`containerBackground`
+  与课程实况（ActivityKit，16.1+）均按可用性门控，16.0 设备仍可使用
+  桌面小组件。
 - 真机运行需在签名能力中开启 App Group `group.moe.rinn.mychu`。

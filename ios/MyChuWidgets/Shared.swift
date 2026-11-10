@@ -45,10 +45,15 @@ enum WidgetAccent {
 
 extension View {
   /// iOS 17 要求小组件提供 containerBackground；沿用系统材质并保证深浅色适配。
+  /// iOS 16 无此要求，退回普通 background（扩展部署目标 16.0）。
   @ViewBuilder
   func widgetBackground() -> some View {
-    containerBackground(for: .widget) {
-      Color(uiColor: .systemBackground)
+    if #available(iOS 17.0, *) {
+      containerBackground(for: .widget) {
+        Color(uiColor: .systemBackground)
+      }
+    } else {
+      background(Color(uiColor: .systemBackground))
     }
   }
 }
@@ -58,7 +63,9 @@ struct MyChuWidgetsBundle: WidgetBundle {
   var body: some Widget {
     TodayScheduleWidget()
     WeekScheduleWidget()
-    // 扩展部署目标为 iOS 17，课程实况（16.1+）可无条件注册。
-    CourseLiveActivityWidget()
+    // 课程实况依赖 ActivityKit（iOS 16.1+），16.0 仅有桌面小组件。
+    if #available(iOS 16.1, *) {
+      CourseLiveActivityWidget()
+    }
   }
 }
