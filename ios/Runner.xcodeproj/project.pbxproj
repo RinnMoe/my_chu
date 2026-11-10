@@ -15,11 +15,28 @@
 		7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */; };
 		7884E86A2EC3CC0700C636F4 /* TimeReminderBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8692EC3CC0700C636F3 /* TimeReminderBridge.swift */; };
 		7884E86C2EC3CC0700C636F6 /* GlassBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E86B2EC3CC0700C636F5 /* GlassBridge.swift */; };
+		7884E8712EC3CD0000C636F2 /* MyChuWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = MyChuWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		7884E8732EC3CD0000C636F4 /* WidgetSnapshotModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSnapshotModel.swift; sourceTree = "<group>"; };
+		7884E8742EC3CD0000C636F5 /* TodayScheduleWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayScheduleWidget.swift; sourceTree = "<group>"; };
+		7884E8752EC3CD0000C636F6 /* WeekScheduleWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekScheduleWidget.swift; sourceTree = "<group>"; };
+		7884E8762EC3CD0000C636F7 /* Shared.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared.swift; sourceTree = "<group>"; };
+		7884E8772EC3CD0000C636F8 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		7884E8782EC3CD0000C636F9 /* MyChuWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MyChuWidgets.entitlements; sourceTree = "<group>"; };
+		7884E87E2EC3CD0000C636FF /* MyCHUDesktopWidgetPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyCHUDesktopWidgetPlugin.swift; sourceTree = "<group>"; };
+		7884E88B2EC3CD0000C6370C /* Runner.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Runner.entitlements; sourceTree = "<group>"; };
+		7884E88C2EC3CD0000C6370D /* BaseConfiguration.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = BaseConfiguration.xcconfig; sourceTree = "<group>"; };
 		78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */ = {isa = PBXBuildFile; productRef = 78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
 		D7D707B5891C4F6E034E6552 /* Pods_RunnerTests.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7DB38427EB408A728C2A990D /* Pods_RunnerTests.framework */; };
+		7884E8792EC3CD0000C636FA /* WidgetSnapshotModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8732EC3CD0000C636F4 /* WidgetSnapshotModel.swift */; };
+		7884E87A2EC3CD0000C636FB /* TodayScheduleWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8742EC3CD0000C636F5 /* TodayScheduleWidget.swift */; };
+		7884E87B2EC3CD0000C636FC /* WeekScheduleWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8752EC3CD0000C636F6 /* WeekScheduleWidget.swift */; };
+		7884E87C2EC3CD0000C636FD /* Shared.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8762EC3CD0000C636F7 /* Shared.swift */; };
+		7884E87D2EC3CD0000C636FE /* WidgetSnapshotModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8732EC3CD0000C636F4 /* WidgetSnapshotModel.swift */; };
+		7884E87F2EC3CD0000C63700 /* MyCHUDesktopWidgetPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E87E2EC3CD0000C636FF /* MyCHUDesktopWidgetPlugin.swift */; };
+		7884E88A2EC3CD0000C6370B /* MyChuWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 7884E8712EC3CD0000C636F2 /* MyChuWidgets.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -30,9 +47,27 @@
 			remoteGlobalIDString = 97C146ED1CF9000F007C117D;
 			remoteInfo = Runner;
 		};
+		7884E8872EC3CD0000C63708 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 97C146E61CF9000F007C117D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 7884E8702EC3CD0000C636F1;
+			remoteInfo = MyChuWidgets;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
+		7884E8892EC3CD0000C6370A /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				7884E88A2EC3CD0000C6370B /* MyChuWidgets.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		9705A1C41CF9048500538489 /* Embed Frameworks */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -121,6 +156,7 @@
 			children = (
 				9740EEB11CF90186004384FC /* Flutter */,
 				97C146F01CF9000F007C117D /* Runner */,
+				7884E8722EC3CD0000C636F3 /* MyChuWidgets */,
 				97C146EF1CF9000F007C117D /* Products */,
 				331C8082294A63A400263BE5 /* RunnerTests */,
 				FAAE92EC781E86A87229246F /* Pods */,
@@ -128,10 +164,25 @@
 			);
 			sourceTree = "<group>";
 		};
+		7884E8722EC3CD0000C636F3 /* MyChuWidgets */ = {
+			isa = PBXGroup;
+			children = (
+				7884E8732EC3CD0000C636F4 /* WidgetSnapshotModel.swift */,
+				7884E8742EC3CD0000C636F5 /* TodayScheduleWidget.swift */,
+				7884E8752EC3CD0000C636F6 /* WeekScheduleWidget.swift */,
+				7884E8762EC3CD0000C636F7 /* Shared.swift */,
+				7884E8772EC3CD0000C636F8 /* Info.plist */,
+				7884E8782EC3CD0000C636F9 /* MyChuWidgets.entitlements */,
+				7884E88C2EC3CD0000C6370D /* BaseConfiguration.xcconfig */,
+			);
+			path = MyChuWidgets;
+			sourceTree = "<group>";
+		};
 		97C146EF1CF9000F007C117D /* Products */ = {
 			isa = PBXGroup;
 			children = (
 				97C146EE1CF9000F007C117D /* Runner.app */,
+				7884E8712EC3CD0000C636F2 /* MyChuWidgets.appex */,
 				331C8081294A63A400263BE5 /* RunnerTests.xctest */,
 			);
 			name = Products;
@@ -150,6 +201,8 @@
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				7884E8692EC3CC0700C636F3 /* TimeReminderBridge.swift */,
 				7884E86B2EC3CC0700C636F5 /* GlassBridge.swift */,
+				7884E87E2EC3CD0000C636FF /* MyCHUDesktopWidgetPlugin.swift */,
+				7884E88B2EC3CD0000C6370C /* Runner.entitlements */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
 			path = Runner;
@@ -200,6 +253,23 @@
 			productReference = 331C8081294A63A400263BE5 /* RunnerTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		7884E8702EC3CD0000C636F1 /* MyChuWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7884E8862EC3CD0000C63707 /* Build configuration list for PBXNativeTarget "MyChuWidgets" */;
+			buildPhases = (
+				7884E8802EC3CD0000C63701 /* Sources */,
+				7884E8812EC3CD0000C63702 /* Frameworks */,
+				7884E8822EC3CD0000C63703 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = MyChuWidgets;
+			productName = MyChuWidgets;
+			productReference = 7884E8712EC3CD0000C636F2 /* MyChuWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		97C146ED1CF9000F007C117D /* Runner */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 97C147051CF9000F007C117D /* Build configuration list for PBXNativeTarget "Runner" */;
@@ -210,12 +280,14 @@
 				97C146EB1CF9000F007C117D /* Frameworks */,
 				97C146EC1CF9000F007C117D /* Resources */,
 				9705A1C41CF9048500538489 /* Embed Frameworks */,
+				7884E8892EC3CD0000C6370A /* Embed Foundation Extensions */,
 				3B06AD1E1E4923F5004D2608 /* Thin Binary */,
 				24E60C1FB78BB65B55C237F0 /* [CP] Embed Pods Frameworks */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				7884E8882EC3CD0000C63709 /* PBXTargetDependency */,
 			);
 			name = Runner;
 			packageProductDependencies = (
@@ -238,6 +310,9 @@
 					331C8080294A63A400263BE5 = {
 						CreatedOnToolsVersion = 14.0;
 						TestTargetID = 97C146ED1CF9000F007C117D;
+					};
+					7884E8702EC3CD0000C636F1 = {
+						CreatedOnToolsVersion = 27.2;
 					};
 					97C146ED1CF9000F007C117D = {
 						CreatedOnToolsVersion = 7.3.1;
@@ -262,6 +337,7 @@
 			projectRoot = "";
 			targets = (
 				97C146ED1CF9000F007C117D /* Runner */,
+				7884E8702EC3CD0000C636F1 /* MyChuWidgets */,
 				331C8080294A63A400263BE5 /* RunnerTests */,
 			);
 		};
@@ -401,6 +477,33 @@
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 				7884E86A2EC3CC0700C636F4 /* TimeReminderBridge.swift in Sources */,
 				7884E86C2EC3CC0700C636F6 /* GlassBridge.swift in Sources */,
+				7884E87F2EC3CD0000C63700 /* MyCHUDesktopWidgetPlugin.swift in Sources */,
+				7884E87D2EC3CD0000C636FE /* WidgetSnapshotModel.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7884E8802EC3CD0000C63701 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7884E8792EC3CD0000C636FA /* WidgetSnapshotModel.swift in Sources */,
+				7884E87A2EC3CD0000C636FB /* TodayScheduleWidget.swift in Sources */,
+				7884E87B2EC3CD0000C636FC /* WeekScheduleWidget.swift in Sources */,
+				7884E87C2EC3CD0000C636FD /* Shared.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7884E8812EC3CD0000C63702 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7884E8822EC3CD0000C63703 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -411,6 +514,11 @@
 			isa = PBXTargetDependency;
 			target = 97C146ED1CF9000F007C117D /* Runner */;
 			targetProxy = 331C8085294A63A400263BE5 /* PBXContainerItemProxy */;
+		};
+		7884E8882EC3CD0000C63709 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 7884E8702EC3CD0000C636F1 /* MyChuWidgets */;
+			targetProxy = 7884E8872EC3CD0000C63708 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -495,6 +603,7 @@
 				CLANG_ENABLE_MODULES = YES;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				ENABLE_BITCODE = NO;
+				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				INFOPLIST_FILE = Runner/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -679,6 +788,7 @@
 				CLANG_ENABLE_MODULES = YES;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				ENABLE_BITCODE = NO;
+				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				INFOPLIST_FILE = Runner/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -701,6 +811,7 @@
 				CLANG_ENABLE_MODULES = YES;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				ENABLE_BITCODE = NO;
+				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
 				INFOPLIST_FILE = Runner/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -714,9 +825,103 @@
 			};
 			name = Release;
 		};
+		7884E8832EC3CD0000C63704 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7884E88C2EC3CD0000C6370D /* BaseConfiguration.xcconfig */;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = MyChuWidgets/MyChuWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = MyChuWidgets/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = moe.rinn.mychu.MyChuWidgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VERSIONING_SYSTEM = "apple-generic";
+			};
+			name = Debug;
+		};
+		7884E8842EC3CD0000C63705 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7884E88C2EC3CD0000C6370D /* BaseConfiguration.xcconfig */;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = MyChuWidgets/MyChuWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = MyChuWidgets/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = moe.rinn.mychu.MyChuWidgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VERSIONING_SYSTEM = "apple-generic";
+			};
+			name = Release;
+		};
+		7884E8852EC3CD0000C63706 /* Profile */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7884E88C2EC3CD0000C6370D /* BaseConfiguration.xcconfig */;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = MyChuWidgets/MyChuWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = MyChuWidgets/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = moe.rinn.mychu.MyChuWidgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VERSIONING_SYSTEM = "apple-generic";
+			};
+			name = Profile;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		7884E8862EC3CD0000C63707 /* Build configuration list for PBXNativeTarget "MyChuWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7884E8832EC3CD0000C63704 /* Debug */,
+				7884E8842EC3CD0000C63705 /* Release */,
+				7884E8852EC3CD0000C63706 /* Profile */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		331C8087294A63A400263BE5 /* Build configuration list for PBXNativeTarget "RunnerTests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

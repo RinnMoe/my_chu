@@ -49,6 +49,11 @@ import UserNotifications
       return
     }
     MyCHUFileSavePlugin.register(with: registrar)
+    if let widgetRegistrar = engineBridge.pluginRegistry.registrar(
+      forPlugin: "MyCHUDesktopWidgetPlugin"
+    ) {
+      MyCHUDesktopWidgetPlugin.register(with: widgetRegistrar)
+    }
     if #available(iOS 26.0, *),
       let glassRegistrar = engineBridge.pluginRegistry.registrar(
         forPlugin: "MyCHUGlassPlugin"

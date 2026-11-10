@@ -1,0 +1,3 @@
+// 小组件扩展的基座配置：只取 Flutter 生成的版本号定义
+// （FLUTTER_BUILD_NAME / FLUTTER_BUILD_NUMBER），不引入 Pods 与引擎链接。
+#include "../Flutter/Generated.xcconfig"
