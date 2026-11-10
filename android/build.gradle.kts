@@ -8,7 +8,11 @@ plugins {
     id("org.jetbrains.kotlin.android") apply false
 }
 
-val projectCompileSdk = 36
+// permission_handler 13（permission_handler_android 14.1.1）声明
+// compileSdk = 37（Android 17，引用 ACCESS_LOCAL_NETWORK /
+// Build.VERSION_CODES.CINNAMON_BUN），宿主 compileSdk 需同步到 37。
+val projectCompileSdk = 37
+val projectCompileSdkMinor = 0
 
 allprojects {
     repositories {
@@ -39,10 +43,12 @@ subprojects {
     plugins.withId("com.android.library") {
         extensions.configure<LibraryExtension> {
             compileSdk = projectCompileSdk
+            compileSdkMinor = projectCompileSdkMinor
         }
         extensions.configure<LibraryAndroidComponentsExtension> {
             finalizeDsl { dsl ->
                 dsl.compileSdk = projectCompileSdk
+                dsl.compileSdkMinor = projectCompileSdkMinor
                 dsl.compileOptions {
                     sourceCompatibility = JavaVersion.VERSION_17
                     targetCompatibility = JavaVersion.VERSION_17

@@ -21,9 +21,10 @@ object MyChuPluginRegistrant {
         add(flutterEngine) { dev.fluttercommunity.plus.device_info.DeviceInfoPlusPlugin() }
         add(flutterEngine) { io.material.plugins.dynamic_color.DynamicColorPlugin() }
         add(flutterEngine) { dev.flutter.packages.file_selector_android.FileSelectorAndroidPlugin() }
-        add(flutterEngine) { com.lib.flutter_blue_plus.FlutterBluePlusPlugin() }
+        add(flutterEngine) { com.jmx.flutter_blue_plus.FlutterBluePlusPlugin() }
         add(flutterEngine) { com.pichillilorenzo.flutter_inappwebview_android.InAppWebViewFlutterPlugin() }
-        add(flutterEngine) { net.jonhanson.flutter_native_splash.FlutterNativeSplashPlugin() }
+        // flutter_native_splash 2.4.8 不再提供 Android 插件类：
+        // preserve/remove 全在 Dart 侧，MethodChannel 仅 web 使用。
         add(flutterEngine) { com.masicai.flutteronnxruntime.FlutterOnnxruntimePlugin() }
         add(flutterEngine) { io.flutter.plugins.flutter_plugin_android_lifecycle.FlutterAndroidLifecyclePlugin() }
         add(flutterEngine) { com.it_nomads.fluttersecurestorage.FlutterSecureStoragePlugin() }
