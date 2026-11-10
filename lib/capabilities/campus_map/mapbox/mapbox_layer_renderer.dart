@@ -135,7 +135,7 @@ class MapboxLayerRenderer {
   Future<void> _syncNow(List<MapLayerRenderState> states) async {
     final controller = _controller();
     if (controller == null || !_isStyleReady()) return;
-    final style = controller.style;
+    final style = controller;
     final desired = <String>[
       for (final state in states)
         if (state.features.isNotEmpty) state.layerId,
@@ -215,7 +215,7 @@ class MapboxLayerRenderer {
     final layerIds = <String?>[];
     for (final state in ordered) {
       for (final layerId in layerIdsFor(state)) {
-        if (await controller.style.styleLayerExists(layerId)) {
+        if (await controller.styleLayerExists(layerId)) {
           layerIds.add(layerId);
         }
       }
@@ -255,7 +255,7 @@ class MapboxLayerRenderer {
     _suspended = suspended;
     final controller = _controller();
     if (controller == null || !_isStyleReady()) return;
-    await _applySuspension(controller.style);
+    await _applySuspension(controller);
   }
 
   bool get isSuspended => _suspended;

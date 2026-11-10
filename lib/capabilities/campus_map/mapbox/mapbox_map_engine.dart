@@ -589,7 +589,7 @@ class MapboxMapEngine implements CampusMapEngine {
         viewportSize.height > 0) {
       try {
         final points = await controller
-            .coordinatesForPixels(<ScreenCoordinate?>[
+            .coordinatesForPixels(<ScreenCoordinate>[
               ScreenCoordinate(
                 x: viewportSize.width / 2,
                 y: viewportSize.height / 2,
@@ -600,14 +600,14 @@ class MapboxMapEngine implements CampusMapEngine {
               ScreenCoordinate(x: 0, y: viewportSize.height),
             ]);
         if (!_isCurrentInstance(instanceToken)) return;
-        if (points.length == 5 && points.every((point) => point != null)) {
-          final centerPoint = points.first!;
+        if (points.length == 5) {
+          final centerPoint = points.first;
           final center = CampusCoordinate(
             longitude: centerPoint.coordinates.lng.toDouble(),
             latitude: centerPoint.coordinates.lat.toDouble(),
           );
           final corners = points.skip(1).map((point) {
-            final coordinate = point!.coordinates;
+            final coordinate = point.coordinates;
             return CampusCoordinate(
               longitude: coordinate.lng.toDouble(),
               latitude: coordinate.lat.toDouble(),
@@ -864,7 +864,7 @@ class MapboxMapEngine implements CampusMapEngine {
     final floor = _indoorFloor;
     final controller = _controller;
     if (building == null || floor == null || controller == null) return;
-    final style = controller.style;
+    final style = controller;
 
     if (!await style.styleSourceExists(_indoorSource)) {
       if (!_isCurrentInstance(instanceToken)) return;
@@ -901,7 +901,7 @@ class MapboxMapEngine implements CampusMapEngine {
       if (labelLayerId == null) {
         await style.addLayer(layer);
       } else {
-        await style.addLayerAt(layer, LayerPosition(below: labelLayerId));
+        await style.addLayer(layer, LayerPosition(below: labelLayerId));
       }
     }
 
@@ -1104,7 +1104,7 @@ class MapboxMapEngine implements CampusMapEngine {
       _indoorFacilityLabelLayer: "text-opacity",
       _indoorSelectionLayer: "fill-opacity",
     };
-    final style = controller.style;
+    final style = controller;
     for (final entry in properties.entries) {
       if (!await style.styleLayerExists(entry.key)) continue;
       if (!_isCurrentInstance(instanceToken)) return;
@@ -1137,7 +1137,7 @@ class MapboxMapEngine implements CampusMapEngine {
       _indoorFacilityLabelLayer: MapEntry("text-opacity", 1),
       _indoorSelectionLayer: MapEntry("fill-opacity", 0.55),
     };
-    final style = controller.style;
+    final style = controller;
     for (final entry in opacities.entries) {
       if (!await style.styleLayerExists(entry.key)) continue;
       if (!_isCurrentInstance(instanceToken)) return;
@@ -1158,7 +1158,7 @@ class MapboxMapEngine implements CampusMapEngine {
     final controller = _controller;
     final floor = _indoorFloor;
     if (controller == null || floor == null) return;
-    final style = controller.style;
+    final style = controller;
     final filters = <String, List<Object>>{
       _indoorFloorShellLayer: _indoorFilter(floor, "floor_shell"),
       _indoorVoidLayer: _indoorFilter(floor, "void"),
@@ -1184,7 +1184,7 @@ class MapboxMapEngine implements CampusMapEngine {
   Future<void> _removeIndoorLayers({String? instanceToken}) async {
     final controller = _controller;
     if (controller == null) return;
-    final style = controller.style;
+    final style = controller;
     for (final layerId in _indoorLayers.reversed) {
       if (instanceToken != null && !_isCurrentInstance(instanceToken)) return;
       if (await style.styleLayerExists(layerId)) {
@@ -1243,7 +1243,7 @@ class MapboxMapEngine implements CampusMapEngine {
     if (!_isCurrentInstance(instanceToken)) return;
     final controller = _controller;
     if (controller == null || _overlayReady) return;
-    final style = controller.style;
+    final style = controller;
 
     if (!await style.styleSourceExists(_selectionSource)) {
       if (!_isCurrentInstance(instanceToken)) return;
@@ -1313,7 +1313,7 @@ class MapboxMapEngine implements CampusMapEngine {
     if (controller == null) return;
     final data =
         coordinate == null ? _emptyGeoJson() : _pointGeoJson(coordinate);
-    await controller.style.setStyleSourceProperty(
+    await controller.setStyleSourceProperty(
       sourceId,
       "data",
       jsonEncode(data),

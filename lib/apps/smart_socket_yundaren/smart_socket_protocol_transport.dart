@@ -144,6 +144,8 @@ class FlutterBlueProtocolTransport implements BleProtocolTransport {
     });
     try {
       await device.connect(
+        // flutter_blue_plus 2.x 要求声明使用许可类型；本项目为非营利校园工具。
+        license: License.nonprofit,
         timeout: const Duration(seconds: 15),
         mtu: null,
         autoConnect: false,
