@@ -1,5 +1,23 @@
 # 更新日志
 
+## [Unreleased]
+
+### 新增
+- 回归 iOS 平台：恢复 iOS 宿主工程，iOS 重新成为一等公民平台
+- iOS 桌面小组件（WidgetKit）：今日课表 / 周课表，与 Android 共享同一
+  快照契约与解析语义，点击直开课表
+- iOS 课程实时动态：Live Activity（锁屏 + 灵动岛）承载课前提醒与课中
+  进度，状态机与 Android 常驻通知逐文件对齐
+- iOS 26+ 使用系统原生液态玻璃效果；iOS 26 以下自动回退现有着色器实现
+- iOS 点名支持经 `tronclass://` 直接唤起畅课
+- 平台说明文档 `doc/platform/ios.md`
+
+### 优化
+- 全部 pub 依赖升级到最新（flutter_secure_storage 11、
+  flutter_blue_plus 2、permission_handler 13、mapbox_maps_flutter 3、
+  pointycastle 4 等；dynamic_color 暂钉 1.8.1，见 pubspec 注释）
+- CI Flutter 版本对齐 3.47.9
+
 ## [1.4.1] - 2026-11-08
 
 ### 新增
@@ -35,7 +53,7 @@
 - 同步充电桩查询v2.75，新增校本部（北院）校区和扫码采集设备能力
 - 优化部分界面显示
 
-### 自1.3.5起本仓库停止兼容iOS，未来将转为单独原生开发。
+### 自1.3.5起本仓库停止兼容iOS，未来将转为单独原生开发。（该决定已撤销：iOS 支持自 Unreleased 起在本仓库恢复。）
 
 
 ## [1.3.4] - 2026-11-02
