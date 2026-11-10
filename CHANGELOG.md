@@ -17,6 +17,9 @@
   flutter_blue_plus 2、permission_handler 13、mapbox_maps_flutter 3、
   pointycastle 4 等；dynamic_color 暂钉 1.8.1，见 pubspec 注释）
 - CI Flutter 版本对齐 3.47.9
+- Android 工具链升级到 Gradle 9.1.0 / AGP 9.0.0（仍需 JDK 17，
+  `android.r8.proguardAndroidTxt.disallowed=false` 为兼容
+  flutter_inappwebview_android 的临时开关，见 gradle.properties 注释）
 
 ## [1.4.1] - 2026-11-08
 
