@@ -1,0 +1,39 @@
+name: iOS Build Check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # iOS 构建要求 Xcode 26+（液态玻璃桥使用 iOS 26 SDK 的 UIGlassEffect）。
+    runs-on: macos-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version: '3.47.9'
+          cache: true
+
+      - name: Analyze
+        run: flutter analyze
+
+      # 无签名构建：验证 Dart 编译、Pod/SPM 解析、Swift 侧（Runner 与
+      # MyChuWidgets 扩展）编译与链接。签名与真机验证在本地完成。
+      - name: Build iOS (no codesign)
+        run: flutter build ios --release --no-codesign
