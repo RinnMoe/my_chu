@@ -425,10 +425,38 @@ class AcademicAffairsHtmlParser {
     return (year: parts[1], term: parts[2]);
   }
 
-  static List<AcademicSemesterOption> parseSemesterCalendar(Document document) {
+  static List<AcademicSemesterOption> parseSemesterCalendar(
+    Document document, {
+    String? fallbackSelectedId,
+  }) {
     final text = document.body?.text ?? '';
-    final selected =
-        _syllabusCalendarIdPattern.firstMatch(text)?.group(1) ?? '';
+    var selected = _syllabusCalendarIdPattern.firstMatch(text)?.group(1) ?? '';
+    if (selected.isEmpty) {
+      final yearIndex =
+          _syllabusCalendarYearIndexPattern.firstMatch(text)?.group(1) ?? '';
+      final termIndexText =
+          _syllabusCalendarTermIndexPattern.firstMatch(text)?.group(1) ?? '';
+      final termIndex = int.tryParse(termIndexText);
+      if (yearIndex.isNotEmpty && termIndex != null && termIndex >= 0) {
+        final yearGroup = RegExp(
+          'y$yearIndex\\s*:\\s*\\[([^\\]]*)\\]',
+        ).firstMatch(text)?.group(1);
+        if (yearGroup != null) {
+          final entries =
+              _syllabusCalendarEntryPattern
+                  .allMatches(yearGroup)
+                  .toList(growable: false);
+          if (termIndex < entries.length) {
+            selected = entries[termIndex].group(1) ?? '';
+          }
+        }
+      }
+    }
+    if (selected.isEmpty &&
+        fallbackSelectedId != null &&
+        fallbackSelectedId.trim().isNotEmpty) {
+      selected = fallbackSelectedId.trim();
+    }
     final options = <AcademicSemesterOption>[];
     for (final match in _syllabusCalendarEntryPattern.allMatches(text)) {
       final id = match.group(1) ?? '';
@@ -660,8 +688,18 @@ class AcademicAffairsHtmlParser {
     );
   }
 
-  static final _syllabusDefaultSemesterPattern = RegExp('value:\\s*([0-9]+)');
-  static final _syllabusCalendarIdPattern = RegExp('semesterId:\\s*([0-9]+)');
+  static final _syllabusDefaultSemesterPattern = RegExp(
+    r'''value\s*:\s*["']?([0-9]+)["']?''',
+  );
+  static final _syllabusCalendarIdPattern = RegExp(
+    r'''semesterId\s*:\s*["']?([0-9]+)["']?''',
+  );
+  static final _syllabusCalendarYearIndexPattern = RegExp(
+    r'''yearIndex\s*:\s*["']?([0-9]+)["']?''',
+  );
+  static final _syllabusCalendarTermIndexPattern = RegExp(
+    r'''termIndex\s*:\s*["']?([0-9]+)["']?''',
+  );
   static final _syllabusCalendarEntryPattern = RegExp(
     '\\{id:\\s*([0-9]+)\\s*,\\s*schoolYear:\\s*([^,}]+)\\s*,\\s*name:\\s*([^,}]+)\\s*\\}',
   );

@@ -236,8 +236,18 @@ class CampusServiceEndpoints {
   static const graduateAcademicAffairsBase = 'https://yjs.chd.edu.cn';
   static const campusAppBase = 'https://gwwzxy.chd.edu.cn';
   static const roomisBase = 'https://roomis.chd.edu.cn';
+  static const roomisApiBase = 'https://roomis-api.chd.edu.cn';
   static final roomisSchedulesUri = Uri.parse(
-    'https://roomis-api.chd.edu.cn/api/users/self/schedules',
+    '$roomisApiBase/api/users/self/schedules',
+  );
+  static final roomisApiLocationsUri = Uri.parse(
+    '$roomisApiBase/api/user/locations',
+  );
+  static final roomisApiSpacesSearchUri = Uri.parse(
+    '$roomisApiBase/api/spaces/search',
+  );
+  static Uri roomisApiSpaceEventsUri(String spaceId) => Uri.parse(
+    '$roomisApiBase/api/booking/spaces/${Uri.encodeComponent(spaceId)}/events',
   );
   static const opacBase = 'http://opac.chd.edu.cn';
   static const qualityAssuranceBase = 'https://jxzlpj.chd.edu.cn';
@@ -625,6 +635,9 @@ class CampusServiceEndpoints {
       allowedPaths: const [
         '/api/users/self/schedules',
         '/api/userinfo',
+        '/api/user/locations',
+        '/api/spaces/search',
+        '/api/booking/spaces',
         '/login/identity',
       ],
       startUri: Uri.parse(

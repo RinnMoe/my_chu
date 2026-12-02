@@ -6,16 +6,18 @@ import 'package:flutter/foundation.dart';
 import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html_parser;
 
-import '../../services/time_reminder_service.dart';
+import '../../capabilities/academic_schedule/academic_schedule_utils.dart';
+import '../../capabilities/account_scoped_cache.dart';
 import '../../capabilities/east8_time.dart';
 import '../../capabilities/persistent_summary_cache.dart';
-import '../../capabilities/account_scoped_cache.dart';
 import '../../capabilities/text_utils.dart';
 import '../../services/academic_affairs_backend.dart';
 import '../../services/auth_service.dart';
 import '../../services/campus_session.dart';
 import '../../services/logging/logger.dart';
 import '../../services/service_endpoints.dart';
+import '../../services/time_reminder_service.dart';
+import '../academic_calendar/academic_calendar_service.dart';
 import 'academic_affairs_html_parser.dart';
 import 'academic_affairs_models.dart';
 import 'academic_affairs_utils.dart';
@@ -28,6 +30,11 @@ class AcademicAffairsService {
     ttl: const Duration(minutes: 3),
     allowStale: false,
   );
+  static final _undergraduateSemesterCache =
+      AccountScopedCache<List<AcademicSemesterOption>>(
+        ttl: const Duration(minutes: 15),
+        allowStale: false,
+      );
   static final _client = CampusSession.client(CampusServices.academicAffairs);
   static final _graduateClient = CampusSession.client(
     CampusServices.graduateAcademicAffairs,
@@ -72,12 +79,18 @@ class AcademicAffairsService {
 
   final AcademicAffairsDocumentLoader? _documentLoader;
   final AcademicAffairsBackend? _backendOverride;
+  final Future<String?> Function()? _currentTermLabelLoader;
+  final DateTime Function() _clock;
 
   AcademicAffairsService({
     AcademicAffairsDocumentLoader? documentLoader,
     AcademicAffairsBackend? backendOverride,
+    Future<String?> Function()? currentTermLabelLoader,
+    DateTime Function()? clock,
   }) : _documentLoader = documentLoader,
-       _backendOverride = backendOverride;
+       _backendOverride = backendOverride,
+       _currentTermLabelLoader = currentTermLabelLoader,
+       _clock = clock ?? east8Now;
 
   /// Bumped whenever the grade cache refreshes so pages can update.
   static ValueNotifier<int> get gradeCacheRevision => _gradeCache.revision;
@@ -151,6 +164,25 @@ class AcademicAffairsService {
         await _requestGraduateDocument(_graduateSyllabusUri),
       );
     }
+    return _fetchUndergraduateSemesterCatalog();
+  }
+
+  Future<List<AcademicSemesterOption>>
+  _fetchUndergraduateSemesterCatalog() async {
+    final owner = await _tryCurrentAccountKey();
+    if (owner == null) {
+      return _loadUndergraduateSemesterCatalogFromNetwork();
+    }
+    return _undergraduateSemesterCache.load(
+      '$owner:${AuthService.sessionRevision}',
+      () async => List.unmodifiable(
+        await _loadUndergraduateSemesterCatalogFromNetwork(),
+      ),
+    );
+  }
+
+  Future<List<AcademicSemesterOption>>
+  _loadUndergraduateSemesterCatalogFromNetwork() async {
     final overview = await _loadDocument(
       _withCacheBuster(_syllabusUri),
       extraHeaders: _desktopHeaders,
@@ -158,24 +190,28 @@ class AcademicAffairsService {
     final tagId = AcademicAffairsHtmlParser.syllabusSemesterTagId(overview);
     if (tagId == null || tagId.isEmpty) {
       throw const AcademicAffairsException(
-        '未找到排课查询学期参数',
+        '未找到教务学期参数',
         reason: FailureReason.malformedResponse,
       );
     }
+    final defaultId = AcademicAffairsHtmlParser.syllabusDefaultSemester(overview);
     final calendar = await _loadDocument(
       _syllabusDataQueryUri,
       method: 'POST',
       body: _formBody({
         'tagId': tagId,
         'dataType': 'semesterCalendar',
-        'value': AcademicAffairsHtmlParser.syllabusDefaultSemester(overview),
+        'value': defaultId,
         'empty': 'false',
       }),
     );
-    final options = AcademicAffairsHtmlParser.parseSemesterCalendar(calendar);
+    final options = AcademicAffairsHtmlParser.parseSemesterCalendar(
+      calendar,
+      fallbackSelectedId: defaultId,
+    );
     if (options.isEmpty) {
       throw const AcademicAffairsException(
-        '未找到排课查询学期数据',
+        '未找到教务学期数据',
         reason: FailureReason.malformedResponse,
       );
     }
@@ -345,8 +381,176 @@ class AcademicAffairsService {
       );
     }
     final overview = await _loadDocument(_withCacheBuster(_examUri));
-    return AcademicAffairsHtmlParser.semesterOptions(overview);
+    return _resolveUndergraduateExamSemesters(overview);
   }
+
+  /// 一次性加载考试筛选所需的学期与批次选项，避免本科页首屏重复请求查询页。
+  Future<
+    ({
+      List<AcademicSemesterOption> semesters,
+      List<AcademicExamBatchOption> batches,
+      bool semesterOptionsFailed,
+    })
+  >
+  fetchExamFilterOptions() async {
+    final backend = await _resolveBackend();
+    if (backend == AcademicAffairsBackend.graduate) {
+      final semesters =
+          AcademicAffairsHtmlParser.graduateStudentSemesterOptions(
+            await _requestGraduateDocument(_graduateExamUri),
+          );
+      return (
+        semesters: semesters,
+        batches: const <AcademicExamBatchOption>[],
+        semesterOptionsFailed: false,
+      );
+    }
+    final overview = await _loadDocument(_withCacheBuster(_examUri));
+    final batches = AcademicAffairsHtmlParser.examBatchOptions(overview);
+    try {
+      final semesters = await _resolveUndergraduateExamSemesters(overview);
+      return (
+        semesters: semesters,
+        batches: batches,
+        semesterOptionsFailed: false,
+      );
+    } catch (error, stack) {
+      AppLogger.error(
+        error,
+        stackTrace: stack,
+        context: 'academic.exams.semesters',
+      );
+      return (
+        semesters: const <AcademicSemesterOption>[],
+        batches: batches,
+        semesterOptionsFailed: true,
+      );
+    }
+  }
+
+  Future<List<AcademicSemesterOption>> _resolveUndergraduateExamSemesters(
+    Document overview,
+  ) async {
+    final options = AcademicAffairsHtmlParser.semesterOptions(overview);
+    if (options.length > 1) return options;
+
+    // Some exam pages only include a hidden semester field. The undergraduate
+    // course lookup uses the same EAMS semester IDs and exposes the catalog.
+    try {
+      final catalog = await _fetchUndergraduateSemesterCatalog();
+      final explicitId =
+          (options.firstOrNull?.id ??
+                  AcademicAffairsHtmlParser.formValues(overview)['semester.id'] ??
+                  AcademicAffairsHtmlParser.syllabusDefaultSemester(overview))
+              .trim();
+      if (explicitId.isNotEmpty) {
+        if (catalog.any((option) => option.id == explicitId)) {
+          return _selectSemesterById(catalog, explicitId);
+        }
+        final hasSelected = options.any((option) => option.selected);
+        return [
+          ...options,
+          for (final option in catalog)
+            AcademicSemesterOption(
+              id: option.id,
+              label: option.label,
+              selected: hasSelected ? false : option.selected,
+            ),
+        ];
+      }
+
+      final currentTermLabel = await _resolveCurrentTermLabel();
+      if (currentTermLabel != null && currentTermLabel.trim().isNotEmpty) {
+        final matched =
+            catalog
+                .where(
+                  (option) => academicSemesterLabelsMatch(
+                    currentTermLabel,
+                    option.label,
+                  ),
+                )
+                .firstOrNull;
+        if (matched != null) {
+          return _selectSemesterById(catalog, matched.id);
+        }
+      }
+
+      final inferredLabel = _inferredAcademicTermLabel(_clock());
+      final inferred =
+          catalog
+              .where(
+                (option) =>
+                    academicSemesterLabelsMatch(inferredLabel, option.label),
+              )
+              .firstOrNull;
+      if (inferred != null) {
+        return _selectSemesterById(catalog, inferred.id);
+      }
+
+      return catalog;
+    } catch (error, stack) {
+      if (error is AcademicAffairsAuthenticationException ||
+          error is StaleSessionResultException ||
+          options.isEmpty) {
+        rethrow;
+      }
+      AppLogger.error(
+        error,
+        stackTrace: stack,
+        context: 'academic.exams.semesters',
+      );
+      return options;
+    }
+  }
+
+  Future<String?> _resolveCurrentTermLabel() async {
+    final loader = _currentTermLabelLoader;
+    if (loader != null) {
+      try {
+        return await loader();
+      } catch (error, stack) {
+        AppLogger.error(
+          error,
+          stackTrace: stack,
+          context: 'academic.exams.current_term',
+        );
+        return null;
+      }
+    }
+    if (_documentLoader != null) return null;
+    try {
+      return (await AcademicCalendarService().fetchCurrentCalendarState()).term;
+    } catch (error, stack) {
+      AppLogger.error(
+        error,
+        stackTrace: stack,
+        context: 'academic.exams.current_term',
+      );
+      return null;
+    }
+  }
+
+  static String _inferredAcademicTermLabel(DateTime now) {
+    if (now.month >= 8) {
+      return '${now.year}-${now.year + 1} 学年1 学期';
+    }
+    if (now.month == 1) {
+      return '${now.year - 1}-${now.year} 学年1 学期';
+    }
+    return '${now.year - 1}-${now.year} 学年2 学期';
+  }
+
+  static List<AcademicSemesterOption> _selectSemesterById(
+    List<AcademicSemesterOption> options,
+    String id,
+  ) => [
+    for (final option in options)
+      AcademicSemesterOption(
+        id: option.id,
+        label: option.label,
+        selected: option.id == id,
+      ),
+  ];
 
   /// 拉取指定学期**全部考试批次**（浏览器请求 `examBatch.id=0`），供考试页
   /// 的批次筛选使用。
@@ -505,10 +709,11 @@ class AcademicAffairsService {
       rethrow;
     }
     final fields = AcademicAffairsHtmlParser.formValues(overview);
+    final normalizedSemester = semesterId?.trim() ?? '';
     final targetSemester =
-        semesterId == null || semesterId.isEmpty
+        normalizedSemester.isEmpty
             ? (fields['semester.id'] ?? '')
-            : semesterId;
+            : normalizedSemester;
 
     final queryParameters = <String, String>{};
     if (targetSemester.isNotEmpty) {
@@ -531,7 +736,15 @@ class AcademicAffairsService {
       // 明细接口不可用时，回退解析查询页自带的表格，避免整个考试分区报错。
       detailError = error;
     }
-    if (AcademicAffairsHtmlParser.hasExams(overview)) {
+    final overviewSemester =
+        fields['semester.id'] ??
+        AcademicAffairsHtmlParser.semesterOptions(
+          overview,
+        ).where((option) => option.selected).firstOrNull?.id;
+    if (batchId == '0' &&
+        (normalizedSemester.isEmpty ||
+            normalizedSemester == overviewSemester) &&
+        AcademicAffairsHtmlParser.hasExams(overview)) {
       return AcademicAffairsHtmlParser.parseExams(overview);
     }
     if (detailError != null) throw detailError;

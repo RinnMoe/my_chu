@@ -478,16 +478,22 @@ class HomeFocusService {
     DateTime now, {
     HomeFocusItem? earlyClass,
   }) {
-    final examWindowEnd = now.add(const Duration(days: 7));
+    final nowInstant = east8WallClockToUtcInstant(now);
+    final examWindowEnd = nowInstant.add(const Duration(days: 7));
     final todoWindowEnd = now.add(const Duration(hours: 72));
     final overdueWindowStart = now.subtract(const Duration(hours: 24));
     final items = <HomeFocusItem>[if (earlyClass != null) earlyClass];
 
     for (final exam in exams) {
-      final start = academicExamStart(exam);
-      if (start == null ||
-          start.isBefore(now) ||
-          start.isAfter(examWindowEnd)) {
+      final explicitStart = academicExamStart(exam, requireExplicitTime: true);
+      final start = explicitStart ?? academicExamStart(exam);
+      if (start == null) continue;
+      final startInstant = east8WallClockToUtcInstant(start);
+      final endInstant = east8WallClockToUtcInstant(
+        academicExamEnd(exam, start),
+      );
+      if (!endInstant.isAfter(nowInstant) ||
+          startInstant.isAfter(examWindowEnd)) {
         continue;
       }
       final examKey = 'exam:${exam.courseSequence}:${exam.examDate}';
@@ -497,7 +503,7 @@ class HomeFocusService {
           kind: HomeFocusKind.exam,
           title: exam.courseName.ifEmpty(exam.courseSequence),
           subtitle: [
-            _actionDeadline(start, now),
+            _actionDeadline(start, now, includeTime: explicitStart != null),
             if (exam.location.isNotEmpty) exam.location,
           ].join(' · '),
           priority: HomeFocusPriority.p1,
@@ -560,14 +566,20 @@ class HomeFocusService {
       '${date.month.toString().padLeft(2, '0')}-'
       '${date.day.toString().padLeft(2, '0')}';
 
-  static String _actionDeadline(DateTime time, DateTime now) {
+  static String _actionDeadline(
+    DateTime time,
+    DateTime now, {
+    bool includeTime = true,
+  }) {
     final today = DateTime(now.year, now.month, now.day);
     final target = DateTime(time.year, time.month, time.day);
     final days = target.difference(today).inDays;
-    final timeLabel = _timeLabel(time);
-    if (days == 0) return '今天 $timeLabel';
-    if (days == 1) return '明天 $timeLabel';
-    return '${time.month}月${time.day}日 $timeLabel';
+    final dateLabel = switch (days) {
+      0 => '今天',
+      1 => '明天',
+      _ => '${time.month}月${time.day}日',
+    };
+    return includeTime ? '$dateLabel ${_timeLabel(time)}' : dateLabel;
   }
 
   static String _homeActivityLabel(String raw) {
