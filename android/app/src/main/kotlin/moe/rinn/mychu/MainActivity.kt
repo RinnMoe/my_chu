@@ -3,10 +3,13 @@ package moe.rinn.mychu
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Context
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.webkit.CookieManager
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -43,6 +46,20 @@ class MainActivity : FlutterActivity() {
     private var appUpdateChannel: AppUpdateChannel? = null
     private val desktopWidgetScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val desktopWidgetUpdateMutex = Mutex()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // FlutterActivity.onCreate 会重置 SYSTEM_UI_FLAG_LIGHT_STATUS_BAR，
+        // 在首帧 Flutter AnnotatedRegion 生效前按系统明暗恢复状态栏/导航栏图标外观。
+        val isNightMode =
+            (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.isAppearanceLightStatusBars = !isNightMode
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            controller.isAppearanceLightNavigationBars = !isNightMode
+        }
+    }
 
     /**
      * 关闭 Flutter 的自动插件注册，改由 [MyChuPluginRegistrant] 注册除 Mapbox

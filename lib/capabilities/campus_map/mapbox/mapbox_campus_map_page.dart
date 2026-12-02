@@ -14,6 +14,7 @@ import "../../../services/campus_settings_service.dart";
 import "../../../services/host_platform.dart";
 import "../../../pages/host_permission_purpose_overlay.dart";
 import "../../../services/platform_environment.dart";
+import "../../../theme/system_ui_style.dart";
 import "../../../widgets/glass_surface.dart";
 import "../campus_map_controller.dart";
 import "../campus_map_models.dart";
@@ -549,20 +550,12 @@ class _MapboxCampusMapPageState extends State<MapboxCampusMapPage> {
                   _placesService.campusById(selection.campusId)?.displayName,
             );
 
-    final brightness = Theme.of(context).brightness;
     return Scaffold(
       resizeToAvoidBottomInset: false,
       body: AnnotatedRegion<SystemUiOverlayStyle>(
         // 地图页没有 AppBar，状态栏图标不会自动跟随主题切换；画布是沉浸式的，
         // 按当前主题决定明暗，避免浅色地图上出现浅色图标。
-        value: SystemUiOverlayStyle(
-          statusBarColor: Colors.transparent,
-          statusBarIconBrightness:
-              brightness == Brightness.dark
-                  ? Brightness.light
-                  : Brightness.dark,
-          statusBarBrightness: brightness,
-        ),
+        value: appSystemUiOverlayStyleForTheme(Theme.of(context)),
         child: _buildMapBody(
           context,
           mapReady,

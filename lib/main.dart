@@ -56,6 +56,7 @@ import 'services/remote_feature_policy/remote_feature_policy_service.dart';
 import 'services/guide_preferences.dart';
 import 'services/onboarding_flow_service.dart';
 import 'theme/app_palette.dart';
+import 'theme/system_ui_style.dart';
 import 'pages/app_update_prompts.dart';
 import 'services/updates/app_update_service.dart';
 import 'pages/privacy_agreement_dialog.dart';
@@ -77,6 +78,12 @@ Future<void> _bootstrap() async {
   RuntimeErrorReporter.install();
   await AppLogger.startHostErrors();
   await AppLogger.restoreCrashRecording();
+  if (PlatformCompatibilityService.isAndroid) {
+    configureSystemUiAndroidSdkInt(
+      await PlatformCompatibilityService.androidSdkInt(),
+    );
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+  }
   // Plugin debug callbacks serialize complete navigation requests, including
   // CAS tickets and short-lived access-token URLs. MyCHU emits its own
   // credential-free WebView lifecycle logs instead.
@@ -160,9 +167,13 @@ class MyApp extends StatelessWidget {
       title: 'MyCHU',
       debugShowCheckedModeBanner: false,
       navigatorObservers: [AppRouteTracker.instance],
-      builder:
-          (context, child) =>
-              ScaffoldMessenger(child: child ?? const SizedBox.shrink()),
+      builder: (context, child) {
+        final theme = Theme.of(context);
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: appSystemUiOverlayStyleForTheme(theme),
+          child: ScaffoldMessenger(child: child ?? const SizedBox.shrink()),
+        );
+      },
       themeMode: preferences.mode.materialThemeMode,
       theme: _buildTheme(
         Brightness.light,

@@ -13,6 +13,7 @@ import '../../services/logging/logger.dart';
 import '../../widgets/adaptive_feedback.dart';
 import '../../pages/deepseek_api_settings_page.dart';
 import '../../services/host_permission_service.dart';
+import '../../theme/system_ui_style.dart';
 import 'chat_demo_brand.dart';
 import 'chat_demo_bridge.dart';
 import 'chat_demo_storage.dart';
@@ -381,16 +382,8 @@ return await window.__MYCHU_SETTINGS__?.clearHistory();
   }
 
   Widget _systemUi(Widget child) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
-        statusBarBrightness: dark ? Brightness.dark : Brightness.light,
-        systemNavigationBarColor: Theme.of(context).colorScheme.surface,
-        systemNavigationBarIconBrightness:
-            dark ? Brightness.light : Brightness.dark,
-      ),
+      value: appSystemUiOverlayStyleForTheme(Theme.of(context)),
       child: child,
     );
   }

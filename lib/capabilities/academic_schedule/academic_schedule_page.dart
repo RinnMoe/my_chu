@@ -36,6 +36,7 @@ import '../east8_time.dart';
 import '../../services/platform_environment.dart';
 import '../../widgets/glass_surface.dart';
 import '../../theme/app_glass.dart';
+import '../../theme/system_ui_style.dart';
 import '../../widgets/adaptive_action_sheet.dart';
 import '../../widgets/adaptive_confirmation_dialog.dart';
 import '../../widgets/coach_mark_presenter.dart';
@@ -1044,13 +1045,12 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
             builder: (context) {
               final topInset = MediaQuery.paddingOf(context).top + 60;
               return AnnotatedRegion<SystemUiOverlayStyle>(
-                value: SystemUiOverlayStyle(
-                  statusBarColor: Colors.transparent,
+                value: appSystemUiOverlayStyleForTheme(
+                  Theme.of(context),
                   statusBarIconBrightness:
                       foreground.computeLuminance() > .5
                           ? Brightness.light
                           : Brightness.dark,
-                  statusBarBrightness: Theme.of(context).brightness,
                 ),
                 child: Scaffold(
                   backgroundColor: hasImage ? Colors.transparent : canvas,
