@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../logging/logger.dart';
 import 'mail_models.dart';
 
 class MailCacheStats {
@@ -52,6 +53,7 @@ class MailCache {
   static const focusUnreadTtl = Duration(hours: 24);
   static const attachmentTtl = Duration(days: 7);
   static const maxAttachmentBytes = 50 * 1024 * 1024;
+  static int _tempSequence = 0;
 
   final Future<Directory> Function() _rootProvider;
 
@@ -111,8 +113,8 @@ class MailCache {
         'folders': [for (final folder in folders) _folderToJson(folder)],
       };
       await _writeJsonAtomic(file, payload);
-    } on Object {
-      // 缓存写入失败可忽略。
+    } on Object catch (error, stackTrace) {
+      _logError(error, stackTrace);
     }
   }
 
@@ -140,7 +142,8 @@ class MailCache {
         folders: folders,
         fetchedAt: DateTime.parse(payload['fetchedAt'] as String),
       );
-    } on Object {
+    } on Object catch (error, stackTrace) {
+      _logError(error, stackTrace);
       return null;
     }
   }
@@ -164,8 +167,8 @@ class MailCache {
         File('${directory.path}${Platform.pathSeparator}$startUid.json'),
         payload,
       );
-    } on Object {
-      // 忽略缓存写入失败。
+    } on Object catch (error, stackTrace) {
+      _logError(error, stackTrace);
     }
   }
 
@@ -195,7 +198,8 @@ class MailCache {
         items: items,
         fetchedAt: DateTime.parse(payload['fetchedAt'] as String),
       );
-    } on Object {
+    } on Object catch (error, stackTrace) {
+      _logError(error, stackTrace);
       return null;
     }
   }
@@ -225,8 +229,8 @@ class MailCache {
         File('${directory.path}${Platform.pathSeparator}$uid.json'),
         payload,
       );
-    } on Object {
-      // 忽略缓存写入失败。
+    } on Object catch (error, stackTrace) {
+      _logError(error, stackTrace);
     }
   }
 
@@ -259,7 +263,8 @@ class MailCache {
         truncated: payload['truncated'] == true,
         attachments: attachments,
       );
-    } on Object {
+    } on Object catch (error, stackTrace) {
+      _logError(error, stackTrace);
       return null;
     }
   }
@@ -279,8 +284,8 @@ class MailCache {
       );
       await file.writeAsBytes(bytes, flush: true);
       await trimAttachments(email);
-    } on Object {
-      // 忽略缓存写入失败。
+    } on Object catch (error, stackTrace) {
+      _logError(error, stackTrace);
     }
   }
 
@@ -305,7 +310,8 @@ class MailCache {
         return null;
       }
       return await file.readAsBytes();
-    } on Object {
+    } on Object catch (error, stackTrace) {
+      _logError(error, stackTrace);
       return null;
     }
   }
@@ -319,17 +325,18 @@ class MailCache {
     try {
       final directory = await _accountDir(email);
       await _ensureDir(directory.path);
+      final timestamp = (checkedAt ?? DateTime.now()).toIso8601String();
       await _writeJsonAtomic(
         File('${directory.path}${Platform.pathSeparator}focus_unread.json'),
         {
           'schema': 1,
-          'fetchedAt': (checkedAt ?? DateTime.now()).toIso8601String(),
+          'fetchedAt': timestamp,
           'unread': unread,
-          'checkedAt': (checkedAt ?? DateTime.now()).toIso8601String(),
+          'checkedAt': timestamp,
         },
       );
-    } on Object {
-      // 忽略缓存写入失败。
+    } on Object catch (error, stackTrace) {
+      _logError(error, stackTrace);
     }
   }
 
@@ -350,8 +357,64 @@ class MailCache {
         unread: _asInt(payload['unread']),
         checkedAt: DateTime.tryParse(payload['checkedAt']?.toString() ?? ''),
       );
-    } on Object {
+    } on Object catch (error, stackTrace) {
+      _logError(error, stackTrace);
       return null;
+    }
+  }
+
+  /// 原地更新首页邮件头缓存中指定邮件的已读标记。
+  Future<void> updateHeaderSeen(
+    String email,
+    String folderPath,
+    int uid,
+    bool seen, {
+    DateTime? now,
+  }) async {
+    try {
+      final directory = await _headersDir(email, folderPath);
+      final file = File('${directory.path}${Platform.pathSeparator}0.json');
+      final payload = await _readPayload(file, ttl: headersTtl, now: now);
+      if (payload == null) return;
+      final raw = payload['items'];
+      if (raw is! List) return;
+      var updated = false;
+      final next = <Map<String, dynamic>>[];
+      for (final item in raw) {
+        if (item is! Map) continue;
+        final map = Map<String, dynamic>.from(item);
+        if (_asInt(map['uid']) == uid && map['isRead'] != seen) {
+          map['isRead'] = seen;
+          updated = true;
+        }
+        next.add(map);
+      }
+      if (!updated) return;
+      payload['items'] = next;
+      await _writeJsonAtomic(file, payload);
+    } on Object catch (error, stackTrace) {
+      _logError(error, stackTrace);
+    }
+  }
+
+  /// 清理指定文件夹的邮件头分页缓存（如删除邮件后）。
+  Future<void> clearFolderHeaders(String email, String folderPath) async {
+    try {
+      final headers = await _headersDir(email, folderPath);
+      if (await headers.exists()) await headers.delete(recursive: true);
+    } on Object catch (error, stackTrace) {
+      _logError(error, stackTrace);
+    }
+  }
+
+  /// 删除单封邮件的正文缓存。
+  Future<void> deleteBody(String email, String folderPath, int uid) async {
+    try {
+      final directory = await _bodyDir(email, folderPath);
+      final file = File('${directory.path}${Platform.pathSeparator}$uid.json');
+      if (await file.exists()) await file.delete();
+    } on Object catch (error, stackTrace) {
+      _logError(error, stackTrace);
     }
   }
 
@@ -362,8 +425,8 @@ class MailCache {
       if (await directory.exists()) {
         await directory.delete(recursive: true);
       }
-    } on Object {
-      // 忽略清理失败。
+    } on Object catch (error, stackTrace) {
+      _logError(error, stackTrace);
     }
   }
 
@@ -379,7 +442,8 @@ class MailCache {
         bytes += await entity.length();
       }
       return MailCacheStats(bytes: bytes, files: files);
-    } on Object {
+    } on Object catch (error, stackTrace) {
+      _logError(error, stackTrace);
       return MailCacheStats.empty;
     }
   }
@@ -409,12 +473,12 @@ class MailCache {
         try {
           await entry.file.delete();
           total -= entry.size;
-        } on Object {
-          // 单个文件删除失败时继续尝试下一个。
+        } on Object catch (error, stackTrace) {
+          _logError(error, stackTrace);
         }
       }
-    } on Object {
-      // 忽略裁剪失败。
+    } on Object catch (error, stackTrace) {
+      _logError(error, stackTrace);
     }
   }
 
@@ -463,7 +527,8 @@ class MailCache {
         if (folder != null) folders.add(folder);
       }
       return folders;
-    } on Object {
+    } on Object catch (error, stackTrace) {
+      _logError(error, stackTrace);
       return null;
     }
   }
@@ -482,11 +547,20 @@ class MailCache {
   }
 
   Future<void> _writeJsonAtomic(File file, Map<String, dynamic> payload) async {
-    final temporary = File('${file.path}.tmp');
-    await temporary.writeAsString(jsonEncode(payload), flush: true);
-    // Windows 上 rename 不会覆盖已存在的目标文件。
-    if (await file.exists()) await file.delete();
-    await temporary.rename(file.path);
+    final suffix = '${DateTime.now().microsecondsSinceEpoch}_${++_tempSequence}';
+    final temporary = File('${file.path}.$suffix.tmp');
+    try {
+      await temporary.writeAsString(jsonEncode(payload), flush: true);
+      // Windows 上 rename 不会覆盖已存在的目标文件。
+      if (await file.exists()) await file.delete();
+      await temporary.rename(file.path);
+    } finally {
+      try {
+        if (await temporary.exists()) await temporary.delete();
+      } on Object catch (error, stackTrace) {
+        _logError(error, stackTrace);
+      }
+    }
   }
 
   Future<Map<String, dynamic>?> _readPayload(
@@ -609,6 +683,10 @@ class MailCache {
       mimeType: (json['mimeType'] ?? 'application/octet-stream').toString(),
       size: _asInt(json['size']),
     );
+  }
+
+  static void _logError(Object error, StackTrace stackTrace) {
+    AppLogger.error(error, stackTrace: stackTrace, context: '邮箱缓存操作失败');
   }
 
   static int _asInt(Object? value) => switch (value) {

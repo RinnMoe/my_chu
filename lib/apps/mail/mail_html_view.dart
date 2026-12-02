@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import '../../capabilities/web_view_rendering_policy.dart';
+import '../../services/logging/logger.dart';
 
 /// 承载邮件 HTML 文档的 WebView。
 ///
@@ -31,7 +32,15 @@ class MailHtmlView extends StatefulWidget {
 
 class _MailHtmlViewState extends State<MailHtmlView> {
   InAppWebViewController? _controller;
-  String? _loaded;
+  late final String _initialDocument = widget.document;
+
+  @override
+  void didUpdateWidget(covariant MailHtmlView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.document != oldWidget.document) {
+      unawaited(_reload());
+    }
+  }
 
   @override
   void dispose() {
@@ -41,22 +50,19 @@ class _MailHtmlViewState extends State<MailHtmlView> {
 
   @override
   Widget build(BuildContext context) {
-    final document = widget.document;
-    if (document != _loaded) {
-      _loaded = document;
-      if (_controller != null) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => _reload());
-      }
-    }
-
     return InAppWebView(
       initialData: InAppWebViewInitialData(
-        data: document,
+        data: _initialDocument,
         mimeType: 'text/html',
         encoding: 'utf-8',
       ),
       initialSettings: _settings(),
-      onWebViewCreated: (controller) => _controller = controller,
+      onWebViewCreated: (controller) {
+        _controller = controller;
+        if (widget.document != _initialDocument) {
+          unawaited(_reload());
+        }
+      },
       shouldOverrideUrlLoading: (_, action) => _handleNavigation(action),
     );
   }
@@ -69,8 +75,8 @@ class _MailHtmlViewState extends State<MailHtmlView> {
       verticalScrollBarEnabled: false,
       horizontalScrollBarEnabled: false,
       overScrollMode: OverScrollMode.NEVER,
-      supportZoom: false,
-      builtInZoomControls: false,
+      supportZoom: true,
+      builtInZoomControls: true,
       displayZoomControls: false,
       useShouldOverrideUrlLoading: true,
       useOnDownloadStart: false,
@@ -106,8 +112,9 @@ class _MailHtmlViewState extends State<MailHtmlView> {
         mimeType: 'text/html',
         encoding: 'utf-8',
       );
-    } on Object {
+    } on Object catch (error, stackTrace) {
       // 重新加载失败时保留当前内容。
+      AppLogger.error(error, stackTrace: stackTrace, context: '邮件正文重新加载失败');
     }
   }
 

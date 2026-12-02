@@ -15,7 +15,7 @@ class MailAttachmentLabel {
   const MailAttachmentLabel({required this.name, required this.size});
 }
 
-/// 邮件文档配色。浅色主题跟随应用，深色主题回落到浅色纸面。
+/// 邮件文档配色，浅色与深色模式均跟随应用主题。
 class MailDocumentTheme {
   final Color textColor;
   final Color mutedColor;
@@ -26,7 +26,7 @@ class MailDocumentTheme {
   final Color onAccentColor;
   final Color avatarColor;
   final Color onAvatarColor;
-  final Color? paperColor;
+  final bool isDark;
 
   const MailDocumentTheme({
     required this.textColor,
@@ -38,7 +38,7 @@ class MailDocumentTheme {
     required this.onAccentColor,
     required this.avatarColor,
     required this.onAvatarColor,
-    this.paperColor,
+    this.isDark = false,
   });
 }
 
@@ -62,6 +62,7 @@ class MailHtmlDocument {
     required String senderInitial,
     required String dateText,
     required String recipientsText,
+    String ccText = '',
     required String bodyHtml,
     required String bodyText,
     required bool truncated,
@@ -72,11 +73,15 @@ class MailHtmlDocument {
     required Map<String, Uint8List> inlineImages,
     required MailDocumentTheme theme,
     required double availableWidth,
+    bool forceLightBody = false,
   }) {
+    final adaptDark = theme.isDark && !forceLightBody;
     final prepared = _prepareBody(
       bodyHtml,
       allowRemoteImages: allowRemoteImages,
       inlineImages: inlineImages,
+      adaptDark: adaptDark,
+      theme: theme,
     );
     final body = prepared.html;
     final content =
@@ -86,7 +91,8 @@ class MailHtmlDocument {
             ? '<p class="empty">这封邮件没有可显示的正文</p>'
             : '<div class="plain">${_textEscape.convert(bodyText.trim())}</div>';
     final imgSources = allowRemoteImages ? 'data: https: http:' : 'data:';
-    final paper = theme.paperColor != null;
+    final colorScheme = theme.isDark ? 'dark' : 'light';
+    final lightBody = theme.isDark && forceLightBody && body.isNotEmpty;
     final sizing = _bodySizing(prepared.designWidth, availableWidth);
 
     return '''
@@ -95,8 +101,10 @@ class MailHtmlDocument {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="$colorScheme">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src $imgSources; style-src 'unsafe-inline'; font-src data:; script-src 'none'; form-action 'none'; base-uri 'none'">
 <style>
+:root { color-scheme: $colorScheme; }
 html, body { margin: 0; padding: 0; background: transparent; }
 body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
@@ -107,19 +115,25 @@ body {
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
 }
-main.sheet { padding: 10px 20px 32px; box-sizing: border-box; max-width: 100%; }
-main.sheet.paper {
-  background: ${_hex(theme.paperColor ?? const Color(0xFFFFFFFF))};
+main.sheet { padding: 10px 16px 32px; box-sizing: border-box; max-width: 100%; }
+${lightBody ? '''
+.body.body-light {
+  background: #ffffff;
+  color: #1f1f1f;
+  color-scheme: light;
   border-radius: 12px;
-  margin: 8px 12px 24px;
-  padding: 16px;
+  padding: 14px;
+  box-sizing: border-box;
 }
-.subject { font-size: 22px; font-weight: 700; line-height: 1.3; margin: 0 0 14px; }
+.body.body-light a { color: #0b57d0; }
+.body.body-light blockquote { border-left-color: #dadce0; color: #5f6368; }
+''' : ''}
+.subject { font-size: 20px; font-weight: 700; line-height: 1.35; margin: 0 0 14px; }
 .meta { display: flex; align-items: flex-start; gap: 12px; }
 .avatar {
   flex: 0 0 auto;
-  width: 42px;
-  height: 42px;
+  width: 40px;
+  height: 40px;
   border-radius: 12px;
   background: ${_hex(theme.avatarColor)};
   color: ${_hex(theme.onAvatarColor)};
@@ -133,7 +147,8 @@ main.sheet.paper {
 .name { display: block; font-size: 14px; font-weight: 700; }
 .addr { display: block; font-size: 12px; color: ${_hex(theme.mutedColor)}; overflow-wrap: anywhere; }
 .date { flex: 0 0 auto; font-size: 12px; color: ${_hex(theme.mutedColor)}; white-space: nowrap; }
-.to { font-size: 12px; color: ${_hex(theme.mutedColor)}; margin: 10px 0 0; }
+.meta-extra { margin-top: 10px; }
+.to { font-size: 12px; color: ${_hex(theme.mutedColor)}; margin: 3px 0 0; line-height: 1.45; overflow-wrap: anywhere; }
 hr { border: 0; border-top: 1px solid ${_hex(theme.borderColor)}; margin: 14px 0; }
 /* 正文自成一块：越界内容裁在正文里，不会盖住页头与操作区。 */
 .body {
@@ -163,18 +178,30 @@ $sizing
   font-size: 12px;
   color: ${_hex(theme.mutedColor)};
   background: ${_hex(theme.surfaceColor)};
-  border-radius: 10px;
+  border-radius: 12px;
   padding: 10px 12px;
   margin: 0 0 12px;
 }
+.notice-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.notice-link {
+  flex: 0 0 auto;
+  color: ${_hex(theme.accentColor)};
+  font-weight: 600;
+  text-decoration: none;
+}
 .mychu-blocked {
   display: inline-block;
-  padding: 2px 8px;
+  padding: 1px 6px;
   border: 1px solid ${_hex(theme.borderColor)};
   border-radius: 6px;
   background: ${_hex(theme.surfaceColor)};
   color: ${_hex(theme.mutedColor)};
-  font-size: 12px;
+  font-size: 11px;
 }
 .files { margin-top: 24px; }
 .files h2 { font-size: 14px; font-weight: 700; margin: 0 0 8px; }
@@ -183,24 +210,35 @@ $sizing
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px;
+  padding: 12px 14px;
   margin-bottom: 8px;
-  border-radius: 12px;
+  border-radius: 14px;
   background: ${_hex(theme.surfaceColor)};
   color: ${_hex(theme.textColor)};
   text-decoration: none;
 }
+.file:active, .action:active, .notice-link:active { opacity: 0.72; }
 .file-name { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file-size { flex: 0 0 auto; font-size: 12px; color: ${_hex(theme.mutedColor)}; }
+.file-meta { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; font-size: 12px; color: ${_hex(theme.mutedColor)}; }
 .action {
-  display: inline-block;
-  padding: 10px 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 8px 20px;
   border-radius: 20px;
   background: ${_hex(theme.accentColor)};
   color: ${_hex(theme.onAccentColor)};
   font-size: 14px;
   font-weight: 600;
   text-decoration: none;
+  box-sizing: border-box;
+}
+.action.secondary {
+  border: 1px solid ${_hex(theme.borderColor)};
+  background: transparent;
+  color: ${_hex(theme.accentColor)};
+  font-weight: 500;
 }
 .actions {
   display: flex;
@@ -208,18 +246,10 @@ $sizing
   gap: 8px;
   margin-top: 24px;
 }
-.action.ghost {
-  margin: 0 0 12px;
-  padding: 6px 14px;
-  border: 1px solid ${_hex(theme.borderColor)};
-  background: transparent;
-  color: ${_hex(theme.accentColor)};
-  font-weight: 500;
-}
 </style>
 </head>
 <body>
-<main class="sheet${paper ? ' paper' : ''}">
+<main class="sheet">
 <h1 class="subject">${_textEscape.convert(subject)}</h1>
 <div class="meta">
   <div class="avatar">${_textEscape.convert(senderInitial)}</div>
@@ -229,16 +259,16 @@ $sizing
   </div>
   <span class="date">${_textEscape.convert(dateText)}</span>
 </div>
-${recipientsText.isEmpty ? '' : '<p class="to">收件人：${_textEscape.convert(recipientsText)}</p>'}
+${(recipientsText.isEmpty && ccText.isEmpty) ? '' : '<div class="meta-extra">${recipientsText.isEmpty ? '' : '<p class="to">收件人：${_textEscape.convert(recipientsText)}</p>'}${ccText.isEmpty ? '' : '<p class="to">抄送：${_textEscape.convert(ccText)}</p>'}</div>'}
 <hr>
 ${truncated ? '<p class="notice">内容较长，已截断显示</p>' : ''}
-${showImageAction ? '<a class="action ghost" href="mychu://show-images">显示图片</a>' : ''}
-<section class="body">$content</section>
+${showImageAction ? '<div class="notice notice-action"><span>已隐藏远程图片</span><a class="notice-link" href="mychu://show-images">显示图片</a></div>' : ''}
+<section class="body${lightBody ? ' body-light' : ''}">$content</section>
 ${_attachments(attachments)}
 <div class="actions">
 <a class="action" href="mychu://reply">回复</a>
-${allowReplyAll ? '<a class="action" href="mychu://reply-all">回复全部</a>' : ''}
-<a class="action" href="mychu://forward">转发</a>
+${allowReplyAll ? '<a class="action secondary" href="mychu://reply-all">回复全部</a>' : ''}
+<a class="action secondary" href="mychu://forward">转发</a>
 </div>
 </main>
 </body>
@@ -254,7 +284,7 @@ ${allowReplyAll ? '<a class="action" href="mychu://reply-all">回复全部</a>' 
       items.add(
         '<a class="file" href="mychu://attachment?index=$index">'
         '<span class="file-name">${_textEscape.convert(attachment.name)}</span>'
-        '${attachment.size.isEmpty ? '' : '<span class="file-size">${_textEscape.convert(attachment.size)}</span>'}'
+        '<span class="file-meta">${attachment.size.isEmpty ? '下载' : '${_textEscape.convert(attachment.size)} · 下载'}</span>'
         '</a>',
       );
     }
@@ -267,6 +297,8 @@ ${allowReplyAll ? '<a class="action" href="mychu://reply-all">回复全部</a>' 
     String html, {
     required bool allowRemoteImages,
     required Map<String, Uint8List> inlineImages,
+    required bool adaptDark,
+    required MailDocumentTheme theme,
   }) {
     if (html.trim().isEmpty) return (html: '', designWidth: null);
     final container = dom.Element.tag('div')..innerHtml = html;
@@ -275,9 +307,14 @@ ${allowReplyAll ? '<a class="action" href="mychu://reply-all">回复全部</a>' 
     // 邮件自带的样式表作用于整个文档，会改到页头、附件与回复区。
     // 统一加上 `.body` 前缀，把它的影响范围收回到正文容器内。
     for (final style in container.querySelectorAll('style')) {
-      final scoped = _scopeCss(style.text);
+      final raw = adaptDark ? _adaptCssText(style.text, theme) : style.text;
+      final scoped = _scopeCss(raw);
       style.nodes.clear();
       style.append(dom.Text(scoped));
+    }
+
+    if (adaptDark) {
+      _adaptDarkElement(container, theme);
     }
 
     for (final image in container.querySelectorAll('img')) {
@@ -299,6 +336,10 @@ ${allowReplyAll ? '<a class="action" href="mychu://reply-all">回复全部</a>' 
       } else if (src.isEmpty) {
         placeholder = alt.isEmpty ? '图片' : alt;
       } else if (!allowRemoteImages) {
+        if (_isTrackingPixel(image, alt)) {
+          image.remove();
+          continue;
+        }
         placeholder = '图片已隐藏';
       }
 
@@ -312,6 +353,25 @@ ${allowReplyAll ? '<a class="action" href="mychu://reply-all">回复全部</a>' 
     }
 
     return (html: container.innerHtml, designWidth: _designWidth(container));
+  }
+
+  static bool _isTrackingPixel(dom.Element image, String alt) {
+    if (alt.isNotEmpty) return false;
+    bool isTiny(String? raw) {
+      if (raw == null) return false;
+      final value = raw.trim().toLowerCase();
+      return value == '0' || value == '1' || value == '0px' || value == '1px';
+    }
+
+    if (isTiny(image.attributes['width']) ||
+        isTiny(image.attributes['height'])) {
+      return true;
+    }
+    final style = image.attributes['style'] ?? '';
+    return RegExp(
+      r'(?:^|[;\s])(width|height)\s*:\s*[01](?:px)?\b',
+      caseSensitive: false,
+    ).hasMatch(style);
   }
 
   /// 取邮件自身的设计宽度（常见 600/640/750），用于整体缩放而不是强行 reflow。
@@ -364,7 +424,8 @@ ${allowReplyAll ? '<a class="action" href="mychu://reply-all">回复全部</a>' 
   ///
   /// 邮件模板普遍写 `body{...}`、`*{...}`、`table{width:750px}` 这类全局规则，
   /// 不隔离就会把页头、附件行和回复按钮一起改掉，出现错位。
-  static String _scopeCss(String css) {
+  static String _scopeCss(String rawCss) {
+    final css = rawCss.replaceAll(RegExp(r'/\*[\s\S]*?\*/'), '');
     final output = StringBuffer();
     var index = 0;
     while (index < css.length) {
@@ -484,4 +545,539 @@ ${allowReplyAll ? '<a class="action" href="mychu://reply-all">回复全部</a>' 
     final value = color.toARGB32() & 0xFFFFFF;
     return '#${value.toRadixString(16).padLeft(6, '0')}';
   }
+
+  static void _adaptDarkElement(dom.Element root, MailDocumentTheme theme) {
+    for (final element in root.querySelectorAll('*')) {
+      var keepMediumBg = false;
+      final styleAttr = element.attributes['style'];
+      if (styleAttr != null && styleAttr.trim().isNotEmpty) {
+        final rewritten = _rewriteStyleDeclarations(styleAttr, theme);
+        keepMediumBg = rewritten.keepMediumBackground;
+        if (rewritten.css.isEmpty) {
+          element.attributes.remove('style');
+        } else {
+          element.attributes['style'] = rewritten.css;
+        }
+      }
+
+      final bgColorAttr = element.attributes['bgcolor'];
+      if (bgColorAttr != null) {
+        final parsed = _parseCssColor(bgColorAttr);
+        if (parsed != null) {
+          final adapted = _adaptDarkBackground(parsed, theme);
+          if (adapted == 'transparent') {
+            element.attributes.remove('bgcolor');
+          } else if (adapted != null) {
+            element.attributes['bgcolor'] = adapted;
+          } else if (parsed.a >= 0.99 && _isMediumBright(parsed)) {
+            keepMediumBg = true;
+          }
+        }
+      }
+
+      if (!keepMediumBg) {
+        for (final attr in const ['color', 'text']) {
+          final raw = element.attributes[attr];
+          if (raw == null) continue;
+          final parsed = _parseCssColor(raw);
+          if (parsed == null) continue;
+          final adapted = _adaptDarkForeground(parsed, theme);
+          if (adapted != null) {
+            element.attributes[attr] = adapted;
+          }
+        }
+      }
+    }
+  }
+
+  static String _adaptCssText(String rawCss, MailDocumentTheme theme) {
+    final css = rawCss.replaceAll(RegExp(r'/\*[\s\S]*?\*/'), '');
+    final output = StringBuffer();
+    var index = 0;
+    while (index < css.length) {
+      final brace = css.indexOf('{', index);
+      if (brace < 0) break;
+      final semicolon = css.indexOf(';', index);
+      if (semicolon >= 0 && semicolon < brace) {
+        output.write(css.substring(index, semicolon + 1));
+        index = semicolon + 1;
+        continue;
+      }
+      final close = _matchingBrace(css, brace);
+      if (close < 0) break;
+      final prelude = css.substring(index, brace).trim();
+      final block = css.substring(brace + 1, close);
+      index = close + 1;
+      if (prelude.isEmpty) continue;
+
+      if (prelude.startsWith('@')) {
+        final name = prelude.toLowerCase();
+        if (name.startsWith('@media') ||
+            name.startsWith('@supports') ||
+            name.startsWith('@layer') ||
+            name.startsWith('@container')) {
+          output.write('$prelude{${_adaptCssText(block, theme)}}');
+        } else {
+          output.write('$prelude{$block}');
+        }
+        continue;
+      }
+
+      final rewritten = _rewriteStyleDeclarations(block, theme);
+      output.write('$prelude{${rewritten.css}}');
+    }
+    return output.toString();
+  }
+
+  static ({String css, bool keepMediumBackground}) _rewriteStyleDeclarations(
+    String rawBlock,
+    MailDocumentTheme theme,
+  ) {
+    final declarations = _splitDeclarations(rawBlock);
+    final entries =
+        <({String prop, String value, bool important})>[];
+    var keepMediumBackground = false;
+
+    for (final raw in declarations) {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) continue;
+      final colon = trimmed.indexOf(':');
+      if (colon <= 0) {
+        entries.add((prop: trimmed, value: '', important: false));
+        continue;
+      }
+      final prop = trimmed.substring(0, colon).trim().toLowerCase();
+      var value = trimmed.substring(colon + 1).trim();
+      var important = false;
+      final importantMatch = RegExp(
+        r'\s*!\s*important\s*$',
+        caseSensitive: false,
+      ).firstMatch(value);
+      if (importantMatch != null) {
+        important = true;
+        value = value.substring(0, importantMatch.start).trim();
+      }
+      if (prop == 'background-color' || prop == 'background') {
+        final result = _rewriteBackgroundValue(
+          value,
+          theme,
+          shorthand: prop == 'background',
+        );
+        value = result.value;
+        if (result.keepMediumBackground) {
+          keepMediumBackground = true;
+        }
+      }
+      entries.add((prop: prop, value: value, important: important));
+    }
+
+    final out = <String>[];
+    for (final entry in entries) {
+      if (entry.value.isEmpty && !entry.prop.contains(':')) {
+        if (entry.prop.isNotEmpty) out.add(entry.prop);
+        continue;
+      }
+      var value = entry.value;
+      if (entry.prop == 'color' && !keepMediumBackground) {
+        final parsed = _parseCssColor(value);
+        if (parsed != null) {
+          value = _adaptDarkForeground(parsed, theme) ?? value;
+        }
+      } else if (entry.prop == 'border-color' ||
+          RegExp(r'^border-(top|right|bottom|left)-color$').hasMatch(
+            entry.prop,
+          )) {
+        final adapted = _rewriteBorderColors(value, theme);
+        if (adapted != null) value = adapted;
+      } else if (entry.prop == 'border' ||
+          RegExp(r'^border-(top|right|bottom|left)$').hasMatch(entry.prop)) {
+        final adapted = _rewriteBorderColors(value, theme);
+        if (adapted != null) value = adapted;
+      }
+      final suffix = entry.important ? ' !important' : '';
+      out.add('${entry.prop}:$value$suffix');
+    }
+
+    return (
+      css: out.join(';'),
+      keepMediumBackground: keepMediumBackground,
+    );
+  }
+
+  static ({String value, bool keepMediumBackground}) _rewriteBackgroundValue(
+    String value,
+    MailDocumentTheme theme, {
+    required bool shorthand,
+  }) {
+    final lower = value.toLowerCase();
+    if (lower.contains('url(') || lower.contains('gradient(')) {
+      return (value: value, keepMediumBackground: false);
+    }
+    if (!shorthand) {
+      final parsed = _parseCssColor(value);
+      if (parsed == null) return (value: value, keepMediumBackground: false);
+      final adapted = _adaptDarkBackground(parsed, theme);
+      if (adapted != null) {
+        return (value: adapted, keepMediumBackground: false);
+      }
+      return (
+        value: value,
+        keepMediumBackground: parsed.a >= 0.99 && _isMediumBright(parsed),
+      );
+    }
+
+    final tokens = _splitCssTokens(value);
+    var changed = false;
+    var keepMedium = false;
+    final nextTokens = <String>[];
+    for (final token in tokens) {
+      final parsed = _parseCssColor(token);
+      if (parsed != null && token.trim().toLowerCase() != 'transparent') {
+        final adapted = _adaptDarkBackground(parsed, theme);
+        if (adapted != null) {
+          changed = true;
+          nextTokens.add(adapted);
+          continue;
+        }
+        if (parsed.a >= 0.99 && _isMediumBright(parsed)) {
+          keepMedium = true;
+        }
+      }
+      nextTokens.add(token);
+    }
+    return (
+      value: changed ? nextTokens.join(' ') : value,
+      keepMediumBackground: keepMedium,
+    );
+  }
+
+  static String? _rewriteBorderColors(String value, MailDocumentTheme theme) {
+    final tokens = _splitCssTokens(value);
+    var changed = false;
+    final nextTokens = <String>[];
+    for (final token in tokens) {
+      final parsed = _parseCssColor(token);
+      if (parsed != null) {
+        final adapted = _adaptDarkBorderColor(parsed, theme);
+        if (adapted != null) {
+          changed = true;
+          nextTokens.add(adapted);
+          continue;
+        }
+      }
+      nextTokens.add(token);
+    }
+    return changed ? nextTokens.join(' ') : null;
+  }
+
+  static List<String> _splitDeclarations(String raw) {
+    final result = <String>[];
+    var depth = 0;
+    var quote = '';
+    var start = 0;
+    for (var i = 0; i < raw.length; i++) {
+      final ch = raw[i];
+      if (quote.isNotEmpty) {
+        if (ch == quote) quote = '';
+        continue;
+      }
+      if (ch == '"' || ch == "'") {
+        quote = ch;
+        continue;
+      }
+      if (ch == '(') {
+        depth++;
+      } else if (ch == ')') {
+        if (depth > 0) depth--;
+      } else if (ch == ';' && depth == 0) {
+        result.add(raw.substring(start, i));
+        start = i + 1;
+      }
+    }
+    if (start < raw.length) {
+      result.add(raw.substring(start));
+    }
+    return result;
+  }
+
+  static List<String> _splitCssTokens(String value) {
+    final tokens = <String>[];
+    var depth = 0;
+    var start = -1;
+    for (var i = 0; i < value.length; i++) {
+      final ch = value[i];
+      if (ch == '(') {
+        depth++;
+        start = start < 0 ? i : start;
+      } else if (ch == ')') {
+        if (depth > 0) depth--;
+        start = start < 0 ? i : start;
+      } else if (depth == 0 && ch.trim().isEmpty) {
+        if (start >= 0) {
+          tokens.add(value.substring(start, i));
+          start = -1;
+        }
+      } else {
+        start = start < 0 ? i : start;
+      }
+    }
+    if (start >= 0) {
+      tokens.add(value.substring(start));
+    }
+    return tokens;
+  }
+
+  static bool _isMediumBright(Color color) {
+    final lum = color.computeLuminance();
+    return lum >= 0.25 && lum < 0.45;
+  }
+
+  static String? _adaptDarkForeground(Color color, MailDocumentTheme theme) {
+    if (color.a == 0 || color.computeLuminance() >= 0.30) return null;
+    final hsl = _toHsl(color);
+    if (hsl.s <= 0.16) {
+      final target = hsl.l <= 0.28 ? theme.textColor : theme.mutedColor;
+      return _formatColor(target, alpha: color.a);
+    }
+    final nextL = (0.76 - hsl.l * 0.20).clamp(0.62, 0.78);
+    final nextS = hsl.s.clamp(0.35, 0.85);
+    var lifted = _fromHsl(hsl.h, nextS, nextL);
+    if (lifted.computeLuminance() < 0.32) {
+      lifted = _fromHsl(hsl.h, nextS, 0.74);
+    }
+    return _formatColor(lifted, alpha: color.a);
+  }
+
+  static String? _adaptDarkBackground(Color color, MailDocumentTheme theme) {
+    if (color.a < 0.08 || color.computeLuminance() < 0.45) return null;
+    final hsl = _toHsl(color);
+    if (hsl.s <= 0.14) {
+      if (hsl.l >= 0.97) return 'transparent';
+      return _formatColor(theme.surfaceColor, alpha: color.a);
+    }
+    final nextL = (1.0 - hsl.l).clamp(0.16, 0.26);
+    final nextS = (hsl.s * 0.55).clamp(0.15, 0.55);
+    return _formatColor(_fromHsl(hsl.h, nextS, nextL), alpha: color.a);
+  }
+
+  static String? _adaptDarkBorderColor(Color color, MailDocumentTheme theme) {
+    if (color.a == 0) return null;
+    final hsl = _toHsl(color);
+    if (hsl.s <= 0.15 && (hsl.l <= 0.25 || hsl.l >= 0.75)) {
+      return _formatColor(theme.borderColor, alpha: color.a);
+    }
+    return null;
+  }
+
+  static String _formatColor(Color color, {double? alpha}) {
+    final a = (alpha ?? color.a).clamp(0.0, 1.0);
+    if (a >= 0.999) return _hex(color);
+    final r = (color.r * 255).round().clamp(0, 255);
+    final g = (color.g * 255).round().clamp(0, 255);
+    final b = (color.b * 255).round().clamp(0, 255);
+    return 'rgba($r, $g, $b, ${a.toStringAsFixed(2)})';
+  }
+
+  static ({double h, double s, double l}) _toHsl(Color color) {
+    final r = color.r;
+    final g = color.g;
+    final b = color.b;
+    final max = math.max(r, math.max(g, b));
+    final min = math.min(r, math.min(g, b));
+    final l = (max + min) / 2;
+    if (max == min) return (h: 0, s: 0, l: l);
+    final d = max - min;
+    final s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    double h;
+    if (max == r) {
+      h = (g - b) / d + (g < b ? 6 : 0);
+    } else if (max == g) {
+      h = (b - r) / d + 2;
+    } else {
+      h = (r - g) / d + 4;
+    }
+    return (h: h / 6, s: s, l: l);
+  }
+
+  static Color _fromHsl(double h, double s, double l) {
+    if (s == 0) {
+      final v = (l * 255).round().clamp(0, 255);
+      return Color.fromARGB(255, v, v, v);
+    }
+    double hueToRgb(double p, double q, double t) {
+      var x = t;
+      if (x < 0) x += 1;
+      if (x > 1) x -= 1;
+      if (x < 1 / 6) return p + (q - p) * 6 * x;
+      if (x < 1 / 2) return q;
+      if (x < 2 / 3) return p + (q - p) * (2 / 3 - x) * 6;
+      return p;
+    }
+
+    final q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    final p = 2 * l - q;
+    final r = (hueToRgb(p, q, h + 1 / 3) * 255).round().clamp(0, 255);
+    final g = (hueToRgb(p, q, h) * 255).round().clamp(0, 255);
+    final b = (hueToRgb(p, q, h - 1 / 3) * 255).round().clamp(0, 255);
+    return Color.fromARGB(255, r, g, b);
+  }
+
+  static Color? _parseCssColor(String raw) {
+    final text = raw.trim().toLowerCase();
+    if (text.isEmpty) return null;
+
+    if (text.startsWith('#')) {
+      final hex = text.substring(1);
+      if (!RegExp(r'^[0-9a-f]+$').hasMatch(hex)) return null;
+      if (hex.length == 3 || hex.length == 4) {
+        final r = int.parse(hex[0] * 2, radix: 16);
+        final g = int.parse(hex[1] * 2, radix: 16);
+        final b = int.parse(hex[2] * 2, radix: 16);
+        final a = hex.length == 4 ? int.parse(hex[3] * 2, radix: 16) : 255;
+        return Color.fromARGB(a, r, g, b);
+      }
+      if (hex.length == 6 || hex.length == 8) {
+        final r = int.parse(hex.substring(0, 2), radix: 16);
+        final g = int.parse(hex.substring(2, 4), radix: 16);
+        final b = int.parse(hex.substring(4, 6), radix: 16);
+        final a = hex.length == 8 ? int.parse(hex.substring(6, 8), radix: 16) : 255;
+        return Color.fromARGB(a, r, g, b);
+      }
+      return null;
+    }
+
+    final rgbMatch = RegExp(
+      r'^rgba?\(\s*([^)]+)\s*\)$',
+    ).firstMatch(text);
+    if (rgbMatch != null) {
+      return _parseRgbBody(rgbMatch.group(1)!);
+    }
+
+    return _namedCssColors[text];
+  }
+
+  static Color? _parseRgbBody(String body) {
+    var normalized = body.trim();
+    String? alphaPart;
+    final slash = normalized.indexOf('/');
+    if (slash >= 0) {
+      alphaPart = normalized.substring(slash + 1).trim();
+      normalized = normalized.substring(0, slash).trim();
+    }
+    final parts =
+        normalized.contains(',')
+            ? normalized.split(',').map((item) => item.trim()).toList()
+            : normalized.split(RegExp(r'\s+')).where((s) => s.isNotEmpty).toList();
+    if (parts.length < 3 || parts.length > 4) return null;
+    if (parts.length == 4) alphaPart ??= parts[3];
+
+    final r = _parseChannel(parts[0]);
+    final g = _parseChannel(parts[1]);
+    final b = _parseChannel(parts[2]);
+    if (r == null || g == null || b == null) return null;
+    final a = alphaPart == null ? 255 : _parseAlpha(alphaPart);
+    if (a == null) return null;
+    return Color.fromARGB(a, r, g, b);
+  }
+
+  static int? _parseChannel(String raw) {
+    final text = raw.trim();
+    if (text.endsWith('%')) {
+      final pct = double.tryParse(text.substring(0, text.length - 1).trim());
+      if (pct == null) return null;
+      return ((pct / 100) * 255).round().clamp(0, 255);
+    }
+    final numVal = double.tryParse(text);
+    if (numVal == null) return null;
+    return numVal.round().clamp(0, 255);
+  }
+
+  static int? _parseAlpha(String raw) {
+    final text = raw.trim();
+    if (text.endsWith('%')) {
+      final pct = double.tryParse(text.substring(0, text.length - 1).trim());
+      if (pct == null) return null;
+      return ((pct / 100) * 255).round().clamp(0, 255);
+    }
+    final val = double.tryParse(text);
+    if (val == null) return null;
+    return (val * 255).round().clamp(0, 255);
+  }
+
+  static const _namedCssColors = <String, Color>{
+    'transparent': Color(0x00000000),
+    'black': Color(0xFF000000),
+    'windowtext': Color(0xFF000000),
+    'white': Color(0xFFFFFFFF),
+    'gray': Color(0xFF808080),
+    'grey': Color(0xFF808080),
+    'silver': Color(0xFFC0C0C0),
+    'whitesmoke': Color(0xFFF5F5F5),
+    'gainsboro': Color(0xFFDCDCDC),
+    'lightgray': Color(0xFFD3D3D3),
+    'lightgrey': Color(0xFFD3D3D3),
+    'darkgray': Color(0xFFA9A9A9),
+    'darkgrey': Color(0xFFA9A9A9),
+    'dimgray': Color(0xFF696969),
+    'dimgrey': Color(0xFF696969),
+    'red': Color(0xFFFF0000),
+    'darkred': Color(0xFF8B0000),
+    'maroon': Color(0xFF800000),
+    'crimson': Color(0xFFDC143C),
+    'blue': Color(0xFF0000FF),
+    'darkblue': Color(0xFF00008B),
+    'navy': Color(0xFF000080),
+    'mediumblue': Color(0xFF0000CD),
+    'royalblue': Color(0xFF4169E1),
+    'green': Color(0xFF008000),
+    'darkgreen': Color(0xFF006400),
+    'forestgreen': Color(0xFF228B22),
+    'purple': Color(0xFF800080),
+    'indigo': Color(0xFF4B0082),
+    'teal': Color(0xFF008080),
+    'darkcyan': Color(0xFF008B8B),
+    'brown': Color(0xFFA52A2A),
+    'saddlebrown': Color(0xFF8B4513),
+    'sienna': Color(0xFFA0522D),
+    'olive': Color(0xFF808000),
+    'orange': Color(0xFFFFA500),
+    'darkorange': Color(0xFFFF8C00),
+    'gold': Color(0xFFFFD700),
+    'yellow': Color(0xFFFFFF00),
+    'cyan': Color(0xFF00FFFF),
+    'aqua': Color(0xFF00FFFF),
+    'magenta': Color(0xFFFF00FF),
+    'fuchsia': Color(0xFFFF00FF),
+    'aliceblue': Color(0xFFF0F8FF),
+    'antiquewhite': Color(0xFFFAEBD7),
+    'azure': Color(0xFFF0FFFF),
+    'beige': Color(0xFFF5F5DC),
+    'bisque': Color(0xFFFFE4C4),
+    'blanchedalmond': Color(0xFFFFEBCD),
+    'cornsilk': Color(0xFFFFF8DC),
+    'floralwhite': Color(0xFFFFFAF0),
+    'ghostwhite': Color(0xFFF8F8FF),
+    'honeydew': Color(0xFFF0FFF0),
+    'ivory': Color(0xFFFFFFF0),
+    'lavender': Color(0xFFE6E6FA),
+    'lavenderblush': Color(0xFFFFF0F5),
+    'lemonchiffon': Color(0xFFFFFACD),
+    'linen': Color(0xFFFAF0E6),
+    'mintcream': Color(0xFFF5FFFA),
+    'mistyrose': Color(0xFFFFE4E1),
+    'moccasin': Color(0xFFFFE4B5),
+    'oldlace': Color(0xFFFDF5E6),
+    'papayawhip': Color(0xFFFFEFD5),
+    'peachpuff': Color(0xFFFFDAB9),
+    'seashell': Color(0xFFFFF5EE),
+    'snow': Color(0xFFFFFAFA),
+    'wheat': Color(0xFFF5DEB3),
+    'lightyellow': Color(0xFFFFFFE0),
+    'lightcyan': Color(0xFFE0FFFF),
+    'lightblue': Color(0xFFADD8E6),
+    'lightgreen': Color(0xFF90EE90),
+    'lightpink': Color(0xFFFFB6C1),
+    'pink': Color(0xFFFFC0CB),
+    'tan': Color(0xFFD2B48C),
+  };
 }

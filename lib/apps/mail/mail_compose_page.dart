@@ -1,14 +1,15 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-import '../../services/reliability_event.dart';
+import '../../services/logging/logger.dart';
 import '../../services/mail/mail_compose.dart';
 import '../../services/mail/mail_error.dart';
 import '../../services/mail/mail_models.dart';
 import '../../services/mail/mail_session.dart';
+import '../../services/reliability_event.dart';
 import '../../services/user_error_message.dart';
 import '../../widgets/adaptive_confirmation_dialog.dart';
 import 'mail_widgets.dart';
@@ -48,7 +49,7 @@ class _MailComposePageState extends State<MailComposePage> {
   late final String _initialBcc;
   late final String _initialSubject;
   late final String _initialBody;
-  late final int _initialAttachmentCount;
+  late final List<OutgoingAttachment> _initialAttachments;
 
   final List<OutgoingAttachment> _attachments = [];
   bool _showCcBcc = false;
@@ -67,9 +68,11 @@ class _MailComposePageState extends State<MailComposePage> {
     _initialBcc = _formatAddresses(draft?.bcc ?? const []);
     _initialSubject = draft?.subject ?? '';
     _initialBody = draft?.text ?? '';
-    _initialAttachmentCount = draft?.attachments.length ?? 0;
-    if (_initialAttachmentCount > 0) {
-      _attachments.addAll(draft!.attachments);
+    _initialAttachments = List<OutgoingAttachment>.unmodifiable(
+      draft?.attachments ?? const [],
+    );
+    if (_initialAttachments.isNotEmpty) {
+      _attachments.addAll(_initialAttachments);
     }
     _showCcBcc = _initialCc.isNotEmpty || _initialBcc.isNotEmpty;
     _toController = TextEditingController(text: _initialTo);
@@ -77,9 +80,12 @@ class _MailComposePageState extends State<MailComposePage> {
     _bccController = TextEditingController(text: _initialBcc);
     _subjectController = TextEditingController(text: _initialSubject);
     _bodyController = TextEditingController(text: _initialBody);
+    if (_initialBody.startsWith('\n\n')) {
+      _bodyController.selection = const TextSelection.collapsed(offset: 0);
+    }
     _dirty = _computeDirty();
     for (final controller in _controllers) {
-      controller.addListener(_syncDirty);
+      controller.addListener(_onFieldChanged);
     }
   }
 
@@ -94,10 +100,19 @@ class _MailComposePageState extends State<MailComposePage> {
   @override
   void dispose() {
     for (final controller in _controllers) {
-      controller.removeListener(_syncDirty);
+      controller.removeListener(_onFieldChanged);
       controller.dispose();
     }
     super.dispose();
+  }
+
+  void _onFieldChanged() {
+    final dirty = _computeDirty();
+    if (dirty == _dirty && _error == null) return;
+    setState(() {
+      _dirty = dirty;
+      _error = null;
+    });
   }
 
   /// 输入变化只在实际变脏/复原时重建，`canPop` 才能跟随未保存状态。
@@ -113,22 +128,26 @@ class _MailComposePageState extends State<MailComposePage> {
       _bccController.text != _initialBcc ||
       _subjectController.text != _initialSubject ||
       _bodyController.text != _initialBody ||
-      _attachments.length != _initialAttachmentCount;
+      !listEquals(_attachments, _initialAttachments);
+
+  List<MailAddress>? _parseRecipients(String raw, String fieldName) {
+    try {
+      return parseMailRecipientList(raw);
+    } on FormatException {
+      setState(() => _error = '$fieldName地址格式不正确，请检查后重试');
+      return null;
+    }
+  }
 
   Future<void> _send() async {
     if (_sending) return;
 
-    List<MailAddress> to;
-    List<MailAddress> cc;
-    List<MailAddress> bcc;
-    try {
-      to = parseMailRecipientList(_toController.text);
-      cc = parseMailRecipientList(_ccController.text);
-      bcc = parseMailRecipientList(_bccController.text);
-    } on FormatException {
-      setState(() => _error = '收件地址格式不正确，请检查后重试');
-      return;
-    }
+    final to = _parseRecipients(_toController.text, '收件人');
+    if (to == null) return;
+    final cc = _parseRecipients(_ccController.text, '抄送');
+    if (cc == null) return;
+    final bcc = _parseRecipients(_bccController.text, '密送');
+    if (bcc == null) return;
 
     final draft = MailDraft(
       to: to,
@@ -154,7 +173,7 @@ class _MailComposePageState extends State<MailComposePage> {
       final result = await _session.send(draft);
       if (!mounted) return;
       Navigator.of(context).pop(result);
-    } on MailException catch (error) {
+    } on MailException catch (error, stackTrace) {
       if (!mounted) return;
       setState(() {
         _error = error.userMessage;
@@ -163,9 +182,10 @@ class _MailComposePageState extends State<MailComposePage> {
       logUserFacingError(
         UserErrorContext.network,
         error,
+        stackTrace: stackTrace,
         operationId: UserOperationId.mailSend,
       );
-    } on Object catch (error) {
+    } on Object catch (error, stackTrace) {
       if (!mounted) return;
       setState(() {
         _error = '发送失败，请稍后重试';
@@ -174,13 +194,14 @@ class _MailComposePageState extends State<MailComposePage> {
       logUserFacingError(
         UserErrorContext.network,
         error,
+        stackTrace: stackTrace,
         operationId: UserOperationId.mailSend,
       );
     }
   }
 
   Future<void> _pickAttachments() async {
-    if (_picking) return;
+    if (_picking || _sending) return;
     setState(() {
       _picking = true;
       _error = null;
@@ -191,7 +212,8 @@ class _MailComposePageState extends State<MailComposePage> {
         if (!mounted) return;
         await _addAttachment(file);
       }
-    } on Object {
+    } on Object catch (error, stackTrace) {
+      AppLogger.error(error, stackTrace: stackTrace, context: '打开文件选择器失败');
       if (mounted) setState(() => _error = '无法打开文件选择器，请重试');
     } finally {
       if (mounted) setState(() => _picking = false);
@@ -219,7 +241,8 @@ class _MailComposePageState extends State<MailComposePage> {
         return;
       }
       bytes = await file.readAsBytes();
-    } on Object {
+    } on Object catch (error, stackTrace) {
+      AppLogger.error(error, stackTrace: stackTrace, context: '读取邮件附件失败');
       if (mounted) setState(() => _error = '无法读取「${file.name}」，请重新选择');
       return;
     }
@@ -232,6 +255,7 @@ class _MailComposePageState extends State<MailComposePage> {
           bytes: bytes,
         ),
       );
+      _error = null;
     });
     _syncDirty();
   }
@@ -245,7 +269,7 @@ class _MailComposePageState extends State<MailComposePage> {
   }
 
   void _removeAttachment(int index) {
-    if (index < 0 || index >= _attachments.length) return;
+    if (_sending || index < 0 || index >= _attachments.length) return;
     setState(() {
       _attachments.removeAt(index);
       _error = null;
@@ -284,6 +308,11 @@ class _MailComposePageState extends State<MailComposePage> {
         appBar: AppBar(
           title: Text(widget.title),
           actions: [
+            IconButton(
+              tooltip: '添加附件',
+              onPressed: (_sending || _picking) ? null : _pickAttachments,
+              icon: const Icon(Icons.attach_file),
+            ),
             Padding(
               padding: const EdgeInsetsDirectional.only(end: 12),
               child: Center(
@@ -319,110 +348,146 @@ class _MailComposePageState extends State<MailComposePage> {
   }
 
   Widget _buildFields(ThemeData theme, ColorScheme colors) {
+    final senderEmail = _session.state.value.config?.email ?? '';
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: _maxContentWidth),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (senderEmail.isNotEmpty) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                child: Row(
+                  children: [
+                    Text(
+                      '发件人',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        senderEmail,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1, indent: 16, endIndent: 16),
+            ],
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: TextField(
                 controller: _toController,
+                enabled: !_sending,
                 autocorrect: false,
                 keyboardType: TextInputType.emailAddress,
                 textInputAction: TextInputAction.next,
-                decoration: InputDecoration(
+                decoration: _flatDecoration(
                   labelText: '收件人',
-                  prefixIcon: const Icon(Icons.person_outline),
+                  hintText: '多个地址用逗号分隔',
                   suffixIcon: IconButton(
                     tooltip: _showCcBcc ? '收起抄送和密送' : '展开抄送和密送',
-                    onPressed: () => setState(() => _showCcBcc = !_showCcBcc),
+                    onPressed:
+                        _sending
+                            ? null
+                            : () => setState(() => _showCcBcc = !_showCcBcc),
                     icon: Icon(
-                      _showCcBcc ? Icons.unfold_less : Icons.unfold_more,
+                      _showCcBcc ? Icons.expand_less : Icons.expand_more,
                     ),
                   ),
                 ),
               ),
-              if (_showCcBcc) ...[
-                const SizedBox(height: 10),
-                TextField(
+            ),
+            const Divider(height: 1, indent: 16, endIndent: 16),
+            if (_showCcBcc) ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: TextField(
                   controller: _ccController,
+                  enabled: !_sending,
                   autocorrect: false,
                   keyboardType: TextInputType.emailAddress,
                   textInputAction: TextInputAction.next,
-                  decoration: const InputDecoration(labelText: '抄送'),
+                  decoration: _flatDecoration(labelText: '抄送'),
                 ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _bccController,
-                  autocorrect: false,
-                  keyboardType: TextInputType.emailAddress,
-                  textInputAction: TextInputAction.next,
-                  decoration: const InputDecoration(labelText: '密送'),
-                ),
-              ],
-              const SizedBox(height: 10),
-              TextField(
-                controller: _subjectController,
-                textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(labelText: '主题'),
               ),
-              if (_attachments.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
+              const Divider(height: 1, indent: 16, endIndent: 16),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: TextField(
+                  controller: _bccController,
+                  enabled: !_sending,
+                  autocorrect: false,
+                  keyboardType: TextInputType.emailAddress,
+                  textInputAction: TextInputAction.next,
+                  decoration: _flatDecoration(labelText: '密送'),
+                ),
+              ),
+              const Divider(height: 1, indent: 16, endIndent: 16),
+            ],
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: TextField(
+                controller: _subjectController,
+                enabled: !_sending,
+                textInputAction: TextInputAction.next,
+                decoration: _flatDecoration(labelText: '主题'),
+              ),
+            ),
+            const Divider(height: 1, indent: 16, endIndent: 16),
+            if (_attachments.isNotEmpty) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    for (var index = 0; index < _attachments.length; index++)
-                      InputChip(
-                        label: Text(_attachmentLabel(_attachments[index])),
-                        deleteButtonTooltipMessage: '移除附件',
-                        onDeleted: () => _removeAttachment(index),
+                    Text(
+                      '${_attachments.length} 个附件 · ${formatFileSize(_totalAttachmentBytes).isEmpty ? '0 B' : formatFileSize(_totalAttachmentBytes)} / 15 MB',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: colors.onSurfaceVariant,
                       ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (
+                          var index = 0;
+                          index < _attachments.length;
+                          index++
+                        )
+                          InputChip(
+                            label: Text(_attachmentLabel(_attachments[index])),
+                            deleteButtonTooltipMessage: '移除附件',
+                            onDeleted:
+                                _sending
+                                    ? null
+                                    : () => _removeAttachment(index),
+                          ),
+                      ],
+                    ),
                   ],
                 ),
-              ],
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: _picking ? null : _pickAttachments,
-                  icon: const Icon(Icons.attach_file),
-                  label: const Text('添加附件'),
-                ),
               ),
-              if (_error != null) ...[
-                const SizedBox(height: 4),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: colors.errorContainer,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(
-                        Icons.error_outline,
-                        size: 20,
-                        color: colors.onErrorContainer,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _error!,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colors.onErrorContainer,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+              const Divider(height: 1, indent: 16, endIndent: 16),
             ],
-          ),
+            if (_error != null) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: MailInlineErrorBanner(message: _error!),
+              ),
+            ],
+          ],
         ),
       ),
     );
@@ -433,25 +498,48 @@ class _MailComposePageState extends State<MailComposePage> {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: _maxContentWidth),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 240),
             child: TextField(
               controller: _bodyController,
+              enabled: !_sending,
               expands: true,
               minLines: null,
               maxLines: null,
               keyboardType: TextInputType.multiline,
               textAlignVertical: TextAlignVertical.top,
-              decoration: const InputDecoration(
-                hintText: '正文',
-                alignLabelWithHint: true,
-                border: OutlineInputBorder(),
+              decoration: _flatDecoration(
+                hintText: '撰写邮件正文…',
+                contentPadding: const EdgeInsets.symmetric(vertical: 8),
               ),
             ),
           ),
         ),
       ),
+    );
+  }
+
+  static InputDecoration _flatDecoration({
+    String? labelText,
+    String? hintText,
+    Widget? suffixIcon,
+    EdgeInsetsGeometry contentPadding = const EdgeInsets.symmetric(
+      vertical: 14,
+    ),
+  }) {
+    return InputDecoration(
+      labelText: labelText,
+      hintText: hintText,
+      suffixIcon: suffixIcon,
+      filled: false,
+      contentPadding: contentPadding,
+      border: InputBorder.none,
+      enabledBorder: InputBorder.none,
+      focusedBorder: InputBorder.none,
+      disabledBorder: InputBorder.none,
+      errorBorder: InputBorder.none,
+      focusedErrorBorder: InputBorder.none,
     );
   }
 

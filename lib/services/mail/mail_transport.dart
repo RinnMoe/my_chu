@@ -43,6 +43,12 @@ abstract interface class MailConnection {
 
   Future<void> setSeen(String folderPath, int uid, bool seen);
 
+  Future<void> deleteMessage(
+    String folderPath,
+    int uid, {
+    bool permanent = false,
+  });
+
   Future<int> unreadCount(String folderPath);
 
   /// 把已发送邮件追加到服务器「已发送」文件夹。

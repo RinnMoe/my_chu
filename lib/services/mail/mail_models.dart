@@ -23,6 +23,30 @@ class MailFolder {
     this.uidValidity,
   });
 
+  /// 常见系统文件夹在英文 IMAP 名称下统一显示为中文，自定义名称保持原样。
+  String get displayName {
+    final normalized = name.trim().toLowerCase();
+    return switch (role) {
+      MailFolderRole.inbox when normalized == 'inbox' => '收件箱',
+      MailFolderRole.sent
+          when normalized == 'sent' ||
+              normalized == 'sent messages' ||
+              normalized == 'sent items' =>
+        '已发送',
+      MailFolderRole.drafts when normalized == 'drafts' => '草稿箱',
+      MailFolderRole.trash
+          when normalized == 'trash' ||
+              normalized == 'deleted messages' ||
+              normalized == 'deleted items' =>
+        '已删除',
+      MailFolderRole.junk
+          when normalized == 'junk' || normalized == 'spam' =>
+        '垃圾邮件',
+      MailFolderRole.archive when normalized == 'archive' => '归档',
+      _ => name,
+    };
+  }
+
   MailFolder copyWith({
     int? unread,
     int? uidValidity,
@@ -94,11 +118,14 @@ class MailAddress {
     return value.isEmpty ? address : value;
   }
 
-  /// 列表头像使用的首字符，兼容中文与英文。
+  /// 列表头像使用的首字符，兼容中文、emoji 与带引号的显示名。
   String get initial {
-    final value = displayName.trim();
-    if (value.isEmpty) return '?';
-    return value.substring(0, 1).toUpperCase();
+    final raw = displayName.trim();
+    if (raw.isEmpty) return '?';
+    final stripped =
+        raw.replaceFirst(RegExp(r'^["\x27<(\[「【\s]+'), '').trim();
+    final source = stripped.isEmpty ? raw : stripped;
+    return String.fromCharCode(source.runes.first).toUpperCase();
   }
 }
 

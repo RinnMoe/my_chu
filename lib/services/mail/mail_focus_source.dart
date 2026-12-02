@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../logging/logger.dart';
 import '../privacy_agreement_service.dart';
 import 'mail_cache.dart';
 import 'mail_config.dart';
@@ -48,6 +49,7 @@ class MailFocusSource {
   final Duration _checkInterval;
 
   DateTime? _lastCheckAt;
+  String? _lastCheckedEmail;
   bool _checking = false;
   Future<void>? _pendingCheck;
 
@@ -60,14 +62,19 @@ class MailFocusSource {
     final config = await _configStore.read();
     if (config == null) {
       _lastCheckAt = null;
+      _lastCheckedEmail = null;
       return null;
     }
 
     final now = _clock();
     final cached = await _cache.readFocusUnread(config.email, now: now);
     final lastCheck = _lastCheckAt;
-    if (lastCheck == null || now.difference(lastCheck) >= _checkInterval) {
+    final accountChanged = config.email != _lastCheckedEmail;
+    if (accountChanged ||
+        lastCheck == null ||
+        now.difference(lastCheck) >= _checkInterval) {
       _lastCheckAt = now;
+      _lastCheckedEmail = config.email;
       _pendingCheck = _refresh(config);
     }
     if (cached == null) return null;
@@ -86,8 +93,10 @@ class MailFocusSource {
       final current = await _configStore.read();
       if (current?.email != config.email) return;
       await _cache.writeFocusUnread(config.email, unread, checkedAt: _clock());
-    } on Object {
+      _session.notifyUpdated();
+    } on Object catch (error, stackTrace) {
       // 检查失败保留缓存值，不把邮件故障传给焦点。
+      AppLogger.error(error, stackTrace: stackTrace, context: '校园邮箱未读检查失败');
     } finally {
       _checking = false;
     }

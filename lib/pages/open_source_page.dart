@@ -24,6 +24,7 @@ class OpenSourcePage extends StatelessWidget {
     _DependencyEntry('zxing2', '条码编解码'),
     _DependencyEntry('archive', '压缩包处理'),
     _DependencyEntry('file_selector', '文件选择'),
+    _DependencyEntry('enough_mail', '校园邮箱收发协议'),
     _DependencyEntry('dynamic_color', '动态配色'),
     _DependencyEntry('material_symbols_icons', '底栏图标字形'),
   ];

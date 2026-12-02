@@ -150,7 +150,6 @@ class EnoughMailSender implements MailSender {
       ..subject = draft.sanitizedSubject
       ..date = DateTime.now();
     if (draft.cc.isNotEmpty) builder.cc = _toEnoughAddresses(draft.cc);
-    if (draft.bcc.isNotEmpty) builder.bcc = _toEnoughAddresses(draft.bcc);
 
     final replyId = cleanMailMessageId(draft.inReplyTo);
     if (replyId != null) {

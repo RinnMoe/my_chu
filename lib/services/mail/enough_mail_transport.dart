@@ -19,6 +19,7 @@ class EnoughMailTransport implements MailTransport {
   const EnoughMailTransport();
 
   static const maxBodyBytes = 10 * 1024 * 1024;
+  static const _fullFetchThresholdBytes = 2 * 1024 * 1024;
   static const maxAttachmentBytes = 50 * 1024 * 1024;
   static const maxBodyChars = 2 * 1024 * 1024;
   static const maxInlineImages = 10;
@@ -75,6 +76,7 @@ class EnoughMailTransport implements MailTransport {
     return text.contains('AUTHENTICATIONFAILED') ||
         text.contains('AUTHENTICATION FAILED') ||
         text.contains('LOGIN FAILED') ||
+        text.contains('LOGIN FAIL') ||
         text.contains('INVALID CREDENTIALS');
   }
 
@@ -98,6 +100,7 @@ class _EnoughMailConnection implements MailConnection {
   final mail.ImapClient _client;
   final Map<String, mail.Mailbox> _mailboxes = {};
   final Map<String, MailUidIndex> _uidIndex = {};
+  mail.Mailbox? _selectedMailbox;
 
   @override
   Future<List<MailFolder>> listFolders() async {
@@ -157,7 +160,7 @@ class _EnoughMailConnection implements MailConnection {
     int? beforeUid,
     int limit = 20,
   }) async {
-    final box = await _select(folderPath);
+    final box = await _select(folderPath, force: beforeUid == null);
     final index = await _ensureUidIndex(box, folderPath);
     final slice = index.slice(beforeUid: beforeUid, limit: limit);
     if (slice == null) return MailPage.empty;
@@ -222,22 +225,48 @@ class _EnoughMailConnection implements MailConnection {
   Future<MailBody> fetchBody(String folderPath, int uid) async {
     await _select(folderPath);
     final sequence = mail.MessageSequence.fromId(uid, isUid: true);
-    final result = await _guard(
+    final metaResult = await _guard(
       () => _client.uidFetchMessages(
         sequence,
-        '(UID FLAGS RFC822.SIZE BODY.PEEK[])',
+        '(UID FLAGS RFC822.SIZE BODYSTRUCTURE)',
       ),
     );
-    final message = _first(result.messages);
-    if (message == null) {
+    final meta = _first(metaResult.messages);
+    if (meta == null) {
       throw const MailException(MailErrorKind.protocol, '邮件不存在或已被删除');
     }
-    if ((message.size ?? 0) > EnoughMailTransport.maxBodyBytes) {
-      throw MailException.tooLarge();
+
+    final size = meta.size ?? 0;
+    mail.MimeMessage message;
+    if (size > EnoughMailTransport._fullFetchThresholdBytes) {
+      final partIds = _bodyPartFetchIds(meta);
+      if (partIds.isEmpty) {
+        if (size > EnoughMailTransport.maxBodyBytes) {
+          throw MailException.tooLarge();
+        }
+        message = await _fetchFullMessage(sequence);
+      } else {
+        final criteria =
+            '(UID BODYSTRUCTURE ${partIds.map((id) => 'BODY.PEEK[$id]').join(' ')})';
+        final partial = await _guard(
+          () => _client.uidFetchMessages(sequence, criteria),
+        );
+        message = _first(partial.messages) ?? meta;
+      }
+    } else {
+      message = await _fetchFullMessage(sequence);
     }
 
-    var text = message.decodeTextPlainPart();
-    var html = message.decodeTextHtmlPart();
+    var text =
+        message.decodeTextPlainPart() ??
+        message
+            .getPartWithMediaSubtype(mail.MediaSubtype.textPlain)
+            ?.decodeContentText();
+    var html =
+        message.decodeTextHtmlPart() ??
+        message
+            .getPartWithMediaSubtype(mail.MediaSubtype.textHtml)
+            ?.decodeContentText();
     var truncated = false;
     const maxChars = EnoughMailTransport.maxBodyChars;
     if (text != null && text.length > maxChars) {
@@ -252,10 +281,61 @@ class _EnoughMailConnection implements MailConnection {
     return MailBody(
       text: text,
       html: html,
-      attachments: _attachments(message),
+      attachments: _attachments(meta, message),
       inlineImages: _inlineImages(message),
       truncated: truncated,
     );
+  }
+
+  Future<mail.MimeMessage> _fetchFullMessage(
+    mail.MessageSequence sequence,
+  ) async {
+    final result = await _guard(
+      () => _client.uidFetchMessages(
+        sequence,
+        '(UID FLAGS RFC822.SIZE BODY.PEEK[])',
+      ),
+    );
+    final message = _first(result.messages);
+    if (message == null) {
+      throw const MailException(MailErrorKind.protocol, '邮件不存在或已被删除');
+    }
+    if ((message.size ?? 0) > EnoughMailTransport.maxBodyBytes) {
+      throw MailException.tooLarge();
+    }
+    return message;
+  }
+
+  List<String> _bodyPartFetchIds(mail.MimeMessage meta) {
+    final structure = meta.body;
+    if (structure == null) return const [];
+    final ids = <String>{};
+    final plainId = structure.findFirst(mail.MediaSubtype.textPlain)?.fetchId;
+    if (plainId != null && plainId.isNotEmpty) ids.add(plainId);
+    final htmlId = structure.findFirst(mail.MediaSubtype.textHtml)?.fetchId;
+    if (htmlId != null && htmlId.isNotEmpty) ids.add(htmlId);
+
+    var inlineCount = 0;
+    try {
+      for (final info in meta.findContentInfo(
+        disposition: mail.ContentDisposition.inline,
+      )) {
+        if (inlineCount >= EnoughMailTransport.maxInlineImages) break;
+        if (!info.isImage) continue;
+        final cid = normalizeMailCid(info.cid ?? '');
+        if (cid.isEmpty) continue;
+        final partSize =
+            info.size ?? structure.getChildPart(info.fetchId)?.size ?? 0;
+        if (partSize > EnoughMailTransport.maxInlineImageBytes) continue;
+        if (info.fetchId.isNotEmpty) {
+          ids.add(info.fetchId);
+          inlineCount++;
+        }
+      }
+    } catch (_) {
+      // 忽略内嵌图定位失败，保底只拉取文本正文。
+    }
+    return ids.toList(growable: false);
   }
 
   @override
@@ -323,6 +403,66 @@ class _EnoughMailConnection implements MailConnection {
   }
 
   @override
+  Future<void> deleteMessage(
+    String folderPath,
+    int uid, {
+    bool permanent = false,
+  }) async {
+    if (!permanent && _mailboxes.isEmpty) {
+      await _loadMailboxes();
+    }
+    mail.Mailbox? trashBox;
+    if (!permanent) {
+      for (final box in _mailboxes.values) {
+        if (_roleFor(box) == MailFolderRole.trash) {
+          trashBox = box;
+          break;
+        }
+      }
+    }
+
+    await _select(folderPath);
+    final sequence = mail.MessageSequence.fromId(uid, isUid: true);
+    if (!permanent && trashBox != null && trashBox.path != folderPath) {
+      try {
+        await _guard(
+          () => _client.uidMove(sequence, targetMailbox: trashBox),
+        );
+      } on MailException catch (error) {
+        if (error.kind != MailErrorKind.protocol) rethrow;
+        // 服务端不支持 UID MOVE 时回退为 COPY + 标记删除 + EXPUNGE。
+        await _guard(
+          () => _client.uidCopy(sequence, targetMailbox: trashBox),
+        );
+        await _markDeletedAndExpunge(sequence);
+      }
+      _uidIndex.remove(folderPath);
+      _uidIndex.remove(trashBox.path);
+      return;
+    }
+
+    await _markDeletedAndExpunge(sequence);
+    _uidIndex.remove(folderPath);
+  }
+
+  Future<void> _markDeletedAndExpunge(mail.MessageSequence sequence) async {
+    await _guard(
+      () => _client.uidStore(
+        sequence,
+        [mail.MessageFlags.deleted],
+        action: mail.StoreAction.add,
+        silent: true,
+      ),
+    );
+    try {
+      await _guard(() => _client.uidExpunge(sequence));
+    } on MailException catch (error) {
+      if (error.kind != MailErrorKind.protocol) rethrow;
+      await _guard(() => _client.expunge());
+    }
+  }
+
+  @override
   Future<int> unreadCount(String folderPath) async {
     var box = _mailboxes[folderPath];
     if (box == null && folderPath.toUpperCase() == 'INBOX') {
@@ -376,14 +516,23 @@ class _EnoughMailConnection implements MailConnection {
   }
 
   @override
-  Future<void> close() => EnoughMailTransport._closeQuietly(_client);
+  Future<void> close() {
+    _selectedMailbox = null;
+    return EnoughMailTransport._closeQuietly(_client);
+  }
 
-  Future<mail.Mailbox> _select(String folderPath) async {
-    final existing = _mailboxes[folderPath];
-    if (existing != null) {
-      return _guard(() => _client.selectMailbox(existing));
+  Future<mail.Mailbox> _select(String folderPath, {bool force = false}) async {
+    final current = _selectedMailbox;
+    if (!force && current != null && current.path == folderPath) {
+      return current;
     }
-    return _guard(() => _client.selectMailboxByPath(folderPath));
+    final existing = _mailboxes[folderPath];
+    final selected =
+        existing != null
+            ? await _guard(() => _client.selectMailbox(existing))
+            : await _guard(() => _client.selectMailboxByPath(folderPath));
+    _selectedMailbox = selected;
+    return selected;
   }
 
   MailHeader _toHeader(mail.MimeMessage message) {
@@ -409,17 +558,29 @@ class _EnoughMailConnection implements MailConnection {
     );
   }
 
-  List<MailAttachment> _attachments(mail.MimeMessage message) {
+  List<MailAttachment> _attachments(
+    mail.MimeMessage meta,
+    mail.MimeMessage message,
+  ) {
     try {
+      final infos = meta.findContentInfo(
+        disposition: mail.ContentDisposition.attachment,
+      );
+      final target = infos.isNotEmpty
+          ? infos
+          : message.findContentInfo(
+              disposition: mail.ContentDisposition.attachment,
+            );
       return [
-        for (final info in message.findContentInfo(
-          disposition: mail.ContentDisposition.attachment,
-        ))
+        for (final info in target)
           MailAttachment(
             fetchId: info.fetchId,
             fileName: _fileName(info),
             mimeType: info.mediaType?.text ?? 'application/octet-stream',
-            size: info.size ?? 0,
+            size:
+                info.size ??
+                meta.body?.getChildPart(info.fetchId)?.size ??
+                0,
           ),
       ];
     } catch (_) {
@@ -459,8 +620,7 @@ class _EnoughMailConnection implements MailConnection {
 
   static bool _hasAttachments(mail.MimeMessage message) {
     try {
-      return message.hasAttachments() ||
-          message.hasAttachmentsOrInlineNonTextualParts();
+      return message.hasAttachments();
     } catch (_) {
       return false;
     }
@@ -504,13 +664,16 @@ class _EnoughMailConnection implements MailConnection {
     try {
       return await action().timeout(timeout);
     } on MailException {
+      _selectedMailbox = null;
       rethrow;
     } on mail.ImapException catch (error) {
+      _selectedMailbox = null;
       if (EnoughMailTransport._looksLikeAuthFailure(error)) {
         throw MailException.invalidCredentials();
       }
       throw MailException(MailErrorKind.protocol, '邮件服务器拒绝了本次操作', cause: error);
     } catch (error) {
+      _selectedMailbox = null;
       throw MailException.fromError(error);
     }
   }

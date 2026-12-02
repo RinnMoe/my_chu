@@ -394,8 +394,59 @@ String mailPlainTextFromHtml(String html) {
 String? cleanMailMessageId(String? value) {
   final clean = sanitizeMailHeaderText(value ?? '');
   if (clean.isEmpty) return null;
-  if (clean.contains('<') && clean.contains('>')) return clean;
-  return '<$clean>';
+  if (clean.startsWith('<') && clean.endsWith('>') && clean.length > 2) {
+    return clean;
+  }
+  final stripped = clean.replaceAll(RegExp(r'[<>]'), '').trim();
+  if (stripped.isEmpty) return null;
+  return '<$stripped>';
+}
+
+/// 解析 `mailto:` 链接为应用内写信草稿，格式非法或为空时返回 null。
+MailDraft? parseMailtoUri(Uri uri) {
+  if (uri.scheme.toLowerCase() != 'mailto') return null;
+  var rawTo = '';
+  if (uri.path.isNotEmpty) {
+    try {
+      rawTo = Uri.decodeComponent(uri.path);
+    } on ArgumentError {
+      rawTo = uri.path;
+    }
+  }
+  List<MailAddress> to = const [];
+  if (rawTo.trim().isNotEmpty) {
+    try {
+      to = parseMailRecipientList(rawTo);
+    } on FormatException {
+      return null;
+    }
+  }
+  List<MailAddress> parseOptional(String? raw) {
+    final value = (raw ?? '').trim();
+    if (value.isEmpty) return const [];
+    try {
+      return parseMailRecipientList(value);
+    } on FormatException {
+      return const [];
+    }
+  }
+
+  final params = uri.queryParameters;
+  if (to.isEmpty) {
+    to = parseOptional(params['to']);
+  }
+  final cc = parseOptional(params['cc']);
+  final bcc = parseOptional(params['bcc']);
+  final subject = sanitizeMailHeaderText(params['subject'] ?? '');
+  final body = params['body'] ?? '';
+  if (to.isEmpty &&
+      cc.isEmpty &&
+      bcc.isEmpty &&
+      subject.isEmpty &&
+      body.isEmpty) {
+    return null;
+  }
+  return MailDraft(to: to, cc: cc, bcc: bcc, subject: subject, text: body);
 }
 
 String _replyHeaderLine(MailHeader header) {

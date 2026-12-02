@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../logging/logger.dart';
 import '../privacy_agreement_service.dart';
 import 'enough_mail_sender.dart';
 import 'enough_mail_transport.dart';
@@ -61,6 +62,7 @@ class MailSession {
     MailCredentialStore? credentialStore,
     MailCache? cache,
     Future<bool> Function()? isPrivacyAccepted,
+    Listenable? privacyRevision,
     Duration idleTimeout = const Duration(seconds: 60),
   }) : _transport = transport ?? const EnoughMailTransport(),
        _sender = sender ?? const EnoughMailSender(),
@@ -69,9 +71,14 @@ class MailSession {
        _cache = cache ?? MailCache(),
        _isPrivacyAccepted =
            isPrivacyAccepted ?? PrivacyAgreementService.isAccepted,
-       _idleTimeout = idleTimeout;
+       _privacyRevision = privacyRevision,
+       _idleTimeout = idleTimeout {
+    _privacyRevision?.addListener(_onPrivacyChanged);
+  }
 
-  static final MailSession instance = MailSession();
+  static final MailSession instance = MailSession(
+    privacyRevision: PrivacyAgreementService.revision,
+  );
 
   final ValueNotifier<MailSessionState> state = ValueNotifier(
     MailSessionState.initial,
@@ -86,15 +93,41 @@ class MailSession {
   final MailCredentialStore _credentials;
   final MailCache _cache;
   final Future<bool> Function() _isPrivacyAccepted;
+  final Listenable? _privacyRevision;
   final Duration _idleTimeout;
 
   MailAccountConfig? _config;
   MailConnection? _connection;
   Timer? _idleTimer;
-  Future<void> _tail = Future.value();
-  Future<void> _sendTail = Future.value();
+  final _SerialQueue _imapQueue = _SerialQueue();
+  final _SerialQueue _sendQueue = _SerialQueue();
   Future<void>? _initialization;
   int _epoch = 0;
+
+  void dispose() {
+    _privacyRevision?.removeListener(_onPrivacyChanged);
+  }
+
+  void _onPrivacyChanged() {
+    unawaited(_handlePrivacyChanged());
+  }
+
+  Future<void> _handlePrivacyChanged() async {
+    final bool accepted;
+    try {
+      accepted = await _isPrivacyAccepted();
+    } on Object catch (error, stackTrace) {
+      AppLogger.error(error, stackTrace: stackTrace, context: '检查邮箱隐私协议状态失败');
+      return;
+    }
+    if (accepted) return;
+    ++_epoch;
+    await _dropConnection();
+    if (state.value.folders.isNotEmpty) {
+      state.value = state.value.copyWith(folders: const []);
+      _bumpRevision();
+    }
+  }
 
   bool _isCurrentOwner(int epoch, MailAccountConfig? config) =>
       config != null && _epoch == epoch && _config?.email == config.email;
@@ -138,7 +171,7 @@ class MailSession {
       throw const MailException(MailErrorKind.invalidCredentials, '请输入密码');
     }
 
-    await testConnection(config, normalizedSecret);
+    final folders = await testConnection(config, normalizedSecret);
 
     final previousEmail = _config?.email;
     ++_epoch;
@@ -148,16 +181,17 @@ class MailSession {
     if (previousEmail != null && previousEmail != config.email) {
       await _cache.clear(previousEmail);
     }
+    await _cache.writeFolders(config.email, folders);
     _config = config;
     state.value = state.value.copyWith(
       config: config,
       hasCredential: true,
-      folders: const [],
+      folders: folders,
     );
     _bumpRevision();
   }
 
-  /// 修改服务器地址等非机密配置；邮箱不变时保留已保存的密码。
+  /// 修改服务器地址等非机密配置；邮箱不变时保留已保存的密码，保存前先验证连通性。
   Future<void> updateConfig(MailAccountConfig config) async {
     await initialize();
     final validation = config.validationError;
@@ -165,17 +199,48 @@ class MailSession {
       throw MailException(MailErrorKind.notConfigured, validation);
     }
     final existing = _config;
-    final hasSecret = await _credentials.hasCredential(config.email);
-    if (existing?.email != config.email || !hasSecret) {
+    final secret = await _credentials.readSecret(config.email);
+    if (existing?.email != config.email || secret == null) {
       throw const MailException(MailErrorKind.invalidCredentials, '请输入密码');
     }
+
+    final folders = await testConnection(config, secret);
 
     ++_epoch;
     await _dropConnection();
     await _configStore.save(config);
+    await _cache.writeFolders(config.email, folders);
     _config = config;
-    state.value = state.value.copyWith(config: config, hasCredential: true);
+    state.value = state.value.copyWith(
+      config: config,
+      hasCredential: true,
+      folders: folders,
+    );
     _bumpRevision();
+  }
+
+  /// 仅读取本地未过期文件夹缓存，不发起任何网络连接。
+  Future<List<MailFolder>?> readCachedFolders() async {
+    await initialize();
+    if (!await _isPrivacyAccepted()) return null;
+    final config = _config;
+    if (config == null || !state.value.hasCredential) return null;
+    final cached = await _cache.readFolders(config.email);
+    if (cached == null || cached.folders.isEmpty) return null;
+    if (_config?.email == config.email && state.value.folders.isEmpty) {
+      state.value = state.value.copyWith(folders: cached.folders);
+    }
+    return cached.folders;
+  }
+
+  /// 仅读取本地未过期邮件头缓存，不发起任何网络连接。
+  Future<List<MailHeader>?> readCachedHeaders(String folderPath) async {
+    await initialize();
+    if (!await _isPrivacyAccepted()) return null;
+    final config = _config;
+    if (config == null || !state.value.hasCredential) return null;
+    final cached = await _cache.readHeaders(config.email, folderPath, 0);
+    return cached?.items;
   }
 
   /// 仅验证连通性与凭证，不保存任何内容。
@@ -190,8 +255,8 @@ class MailSession {
     } finally {
       try {
         await connection.close();
-      } catch (_) {
-        // 关闭失败不影响验证结果。
+      } on Object catch (error, stackTrace) {
+        AppLogger.error(error, stackTrace: stackTrace, context: '关闭邮箱测试连接失败');
       }
     }
   }
@@ -273,9 +338,21 @@ class MailSession {
     }
   }
 
-  Future<MailBody> loadBody(String folderPath, int uid) async {
+  Future<MailBody> loadBody(
+    String folderPath,
+    int uid, {
+    bool forceRefresh = false,
+  }) async {
     final config = _config;
     final epoch = _epoch;
+    if (!forceRefresh && config != null && _isCurrentOwner(epoch, config)) {
+      final cached = await _cache.readBody(config.email, folderPath, uid);
+      final hasInlineCid =
+          cached?.html?.toLowerCase().contains('cid:') ?? false;
+      if (cached != null && !hasInlineCid && _isCurrentOwner(epoch, config)) {
+        return cached;
+      }
+    }
     try {
       final body = await _withConnection(
         (connection) => connection.fetchBody(folderPath, uid),
@@ -303,6 +380,15 @@ class MailSession {
   ) async {
     final config = _config;
     final epoch = _epoch;
+    if (config != null && _isCurrentOwner(epoch, config)) {
+      final cached = await _cache.readAttachment(
+        config.email,
+        folderPath,
+        uid,
+        attachment.fetchId,
+      );
+      if (cached != null && _isCurrentOwner(epoch, config)) return cached;
+    }
     try {
       final bytes = await _withConnection(
         (connection) => connection.downloadAttachment(
@@ -339,11 +425,82 @@ class MailSession {
     }
   }
 
-  Future<void> setSeen(String folderPath, int uid, bool seen) async {
+  Future<void> setSeen(
+    String folderPath,
+    int uid,
+    bool seen, {
+    bool? previousSeen,
+  }) async {
+    final config = _config;
+    final epoch = _epoch;
     await _withConnection(
       (connection) => connection.setSeen(folderPath, uid, seen),
     );
+    if (config != null && _isCurrentOwner(epoch, config)) {
+      await _cache.updateHeaderSeen(config.email, folderPath, uid, seen);
+      if (previousSeen != null && previousSeen != seen) {
+        await _adjustUnreadCount(
+          config.email,
+          folderPath,
+          seen ? -1 : 1,
+        );
+      }
+    }
     _bumpRevision();
+  }
+
+  /// 删除指定邮件（默认移入已删除；已在已删除或 [permanent] 为真时彻底删除）。
+  Future<void> deleteMessage(
+    String folderPath,
+    int uid, {
+    bool permanent = false,
+    bool wasUnread = false,
+  }) async {
+    final config = _config;
+    final epoch = _epoch;
+    await _withConnection(
+      (connection) =>
+          connection.deleteMessage(folderPath, uid, permanent: permanent),
+    );
+    if (config != null && _isCurrentOwner(epoch, config)) {
+      await _cache.deleteBody(config.email, folderPath, uid);
+      await _cache.clearFolderHeaders(config.email, folderPath);
+      if (wasUnread) {
+        await _adjustUnreadCount(config.email, folderPath, -1);
+      }
+    }
+    _bumpRevision();
+  }
+
+  Future<void> _adjustUnreadCount(
+    String email,
+    String folderPath,
+    int delta,
+  ) async {
+    final folders = state.value.folders;
+    if (folders.isEmpty) return;
+    var changed = false;
+    int? updatedInboxUnread;
+    final updated = [
+      for (final folder in folders)
+        if (folder.path == folderPath)
+          () {
+            final nextUnread = (folder.unread + delta).clamp(0, 999999);
+            if (nextUnread != folder.unread) changed = true;
+            if (folder.role == MailFolderRole.inbox) {
+              updatedInboxUnread = nextUnread;
+            }
+            return folder.copyWith(unread: nextUnread);
+          }()
+        else
+          folder,
+    ];
+    if (!changed) return;
+    await _cache.writeFolders(email, updated);
+    state.value = state.value.copyWith(folders: updated);
+    if (updatedInboxUnread != null) {
+      await _cache.writeFocusUnread(email, updatedInboxUnread!);
+    }
   }
 
   /// 发送一封纯文本邮件。
@@ -351,7 +508,7 @@ class MailSession {
   /// SMTP 使用独立连接与独立串行队列，不阻塞收信；发送成功后尽力把副本
   /// 追加到服务器「已发送」，副本失败不回滚发送结果。
   Future<MailSendResult> send(MailDraft draft) {
-    return _sendSerial(() async {
+    return _sendQueue.run(() async {
       await initialize();
       final config = _config;
       if (config == null) throw MailException.notConfigured();
@@ -380,24 +537,11 @@ class MailSession {
         (connection) => connection.appendToSent(messageText),
         retry: false,
       );
-    } on Object {
+    } on Object catch (error, stackTrace) {
       // 副本写入失败不影响已投递的邮件，页面只提示未保存副本。
+      AppLogger.error(error, stackTrace: stackTrace, context: '保存已发送邮件副本失败');
       return false;
     }
-  }
-
-  Future<T> _sendSerial<T>(Future<T> Function() action) {
-    final completer = Completer<T>();
-    _sendTail = _sendTail
-        .then((_) async {
-          try {
-            completer.complete(await action());
-          } catch (error, stackTrace) {
-            completer.completeError(error, stackTrace);
-          }
-        })
-        .catchError((Object _) {});
-    return completer.future;
   }
 
   /// 首页焦点使用的轻量未读检查：单独短连接，不复用页面连接。
@@ -405,7 +549,6 @@ class MailSession {
     await initialize();
     if (!await _isPrivacyAccepted()) return 0;
     final config = _config;
-    final epoch = _epoch;
     if (config == null) return 0;
     final secret = await _credentials.readSecret(config.email);
     if (secret == null) return 0;
@@ -413,26 +556,31 @@ class MailSession {
     MailConnection? connection;
     try {
       connection = await _transport.connect(config, secret);
-      final unread = await connection.unreadCount('INBOX');
-      if (_isCurrentOwner(epoch, config)) {
-        _bumpRevision();
-      }
-      return unread;
+      return await connection.unreadCount('INBOX');
     } finally {
       try {
         await connection?.close();
-      } catch (_) {
-        // 忽略关闭失败。
+      } on Object catch (error, stackTrace) {
+        AppLogger.error(
+          error,
+          stackTrace: stackTrace,
+          context: '关闭邮箱未读检查连接失败',
+        );
       }
     }
   }
+
+  /// 在焦点摘要等本地持久化更新完成后通知首页监听刷新。
+  void notifyUpdated() => _bumpRevision();
 
   Future<void> signOut() async {
     final init = _initialization;
     if (init != null) {
       try {
         await init;
-      } catch (_) {}
+      } on Object catch (error, stackTrace) {
+        AppLogger.error(error, stackTrace: stackTrace, context: '退出邮箱前等待初始化失败');
+      }
     }
     ++_epoch;
     final config = _config ?? await _configStore.read();
@@ -469,7 +617,7 @@ class MailSession {
     Future<T> Function(MailConnection connection) action, {
     bool retry = false,
   }) {
-    return _serial(() async {
+    return _imapQueue.run(() async {
       _pauseIdle();
       try {
         try {
@@ -485,20 +633,6 @@ class MailSession {
         _resumeIdle();
       }
     });
-  }
-
-  Future<T> _serial<T>(Future<T> Function() action) {
-    final completer = Completer<T>();
-    _tail = _tail
-        .then((_) async {
-          try {
-            completer.complete(await action());
-          } catch (error, stackTrace) {
-            completer.completeError(error, stackTrace);
-          }
-        })
-        .catchError((Object _) {});
-    return completer.future;
   }
 
   Future<MailConnection> _ensureConnection() async {
@@ -517,8 +651,8 @@ class MailSession {
     if (_epoch != epoch || _config?.email != expectedEmail) {
       try {
         await connection.close();
-      } catch (_) {
-        // 连接可能已断开。
+      } on Object catch (error, stackTrace) {
+        AppLogger.error(error, stackTrace: stackTrace, context: '关闭失效邮箱连接失败');
       }
       throw MailException.notConfigured();
     }
@@ -546,10 +680,28 @@ class MailSession {
     if (connection == null) return;
     try {
       await connection.close();
-    } catch (_) {
-      // 连接可能已断开。
+    } on Object catch (error, stackTrace) {
+      AppLogger.error(error, stackTrace: stackTrace, context: '关闭邮箱连接失败');
     }
   }
 
   void _bumpRevision() => revision.value++;
+}
+
+class _SerialQueue {
+  Future<void> _tail = Future.value();
+
+  Future<T> run<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    _tail = _tail
+        .then((_) async {
+          try {
+            completer.complete(await action());
+          } catch (error, stackTrace) {
+            completer.completeError(error, stackTrace);
+          }
+        })
+        .catchError((Object _) {});
+    return completer.future;
+  }
 }

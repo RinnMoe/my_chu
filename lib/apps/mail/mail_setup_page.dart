@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../services/mail/mail_config.dart';
 import '../../services/mail/mail_error.dart';
 import '../../services/mail/mail_session.dart';
 import '../../services/reliability_event.dart';
 import '../../services/user_error_message.dart';
+import '../../widgets/adaptive_settings.dart';
+import 'mail_widgets.dart';
 
 class MailSetupPage extends StatelessWidget {
   final MailAccountConfig? initialConfig;
@@ -18,7 +21,6 @@ class MailSetupPage extends StatelessWidget {
       appBar: AppBar(title: Text(initialConfig == null ? '连接校园邮箱' : '修改账号')),
       body: MailSetupView(
         initialConfig: initialConfig,
-        allowCancel: true,
         session: session,
         onSaved: () => Navigator.of(context).pop(true),
       ),
@@ -28,14 +30,12 @@ class MailSetupPage extends StatelessWidget {
 
 class MailSetupView extends StatefulWidget {
   final MailAccountConfig? initialConfig;
-  final bool allowCancel;
   final VoidCallback? onSaved;
   final MailSession? session;
 
   const MailSetupView({
     super.key,
     this.initialConfig,
-    this.allowCancel = false,
     this.onSaved,
     this.session,
   });
@@ -62,6 +62,8 @@ class _MailSetupViewState extends State<MailSetupView> {
   bool _busy = false;
   bool _canKeepSecret = false;
   String? _error;
+
+  bool get _isEditing => widget.initialConfig != null;
 
   @override
   void initState() {
@@ -91,6 +93,16 @@ class _MailSetupViewState extends State<MailSetupView> {
     _emailController.addListener(_syncSecretHint);
     _hostController.addListener(_syncSmtpHostFromImap);
     _smtpHostController.addListener(_markSmtpHostManual);
+    for (final controller in [
+      _emailController,
+      _secretController,
+      _hostController,
+      _portController,
+      _smtpHostController,
+      _smtpPortController,
+    ]) {
+      controller.addListener(_clearError);
+    }
   }
 
   @override
@@ -98,13 +110,23 @@ class _MailSetupViewState extends State<MailSetupView> {
     _emailController.removeListener(_syncSecretHint);
     _hostController.removeListener(_syncSmtpHostFromImap);
     _smtpHostController.removeListener(_markSmtpHostManual);
-    _emailController.dispose();
-    _secretController.dispose();
-    _hostController.dispose();
-    _portController.dispose();
-    _smtpHostController.dispose();
-    _smtpPortController.dispose();
+    for (final controller in [
+      _emailController,
+      _secretController,
+      _hostController,
+      _portController,
+      _smtpHostController,
+      _smtpPortController,
+    ]) {
+      controller.removeListener(_clearError);
+      controller.dispose();
+    }
     super.dispose();
+  }
+
+  void _clearError() {
+    if (_error == null) return;
+    setState(() => _error = null);
   }
 
   String get _prefix => MailAccountConfig.prefixOf(_emailController.text);
@@ -180,20 +202,22 @@ class _MailSetupViewState extends State<MailSetupView> {
       }
       if (!mounted) return;
       widget.onSaved?.call();
-    } on MailException catch (error) {
+    } on MailException catch (error, stackTrace) {
       if (mounted) setState(() => _error = error.userMessage);
       logUserFacingError(
         UserErrorContext.network,
         error,
+        stackTrace: stackTrace,
         operationId: UserOperationId.mailConnect,
       );
-    } on Object catch (error) {
+    } on Object catch (error, stackTrace) {
       if (mounted) {
         setState(() => _error = '保存失败，请稍后重试');
       }
       logUserFacingError(
         UserErrorContext.network,
         error,
+        stackTrace: stackTrace,
         operationId: UserOperationId.mailConnect,
       );
     } finally {
@@ -201,27 +225,44 @@ class _MailSetupViewState extends State<MailSetupView> {
     }
   }
 
+  void _updatePortForSecurity({
+    required MailSecurity previous,
+    required MailSecurity next,
+    required TextEditingController portController,
+    required int Function(MailSecurity) defaultPortFor,
+  }) {
+    final currentPort = int.tryParse(portController.text.trim());
+    final previousDefault = defaultPortFor(previous);
+    if (currentPort == null || currentPort == previousDefault) {
+      portController.text = defaultPortFor(next).toString();
+    }
+  }
+
   void _changeSecurity(MailSecurity security) {
-    final currentPort = int.tryParse(_portController.text.trim());
-    final previousDefault = MailAccountConfig.defaultPortFor(_security);
+    final previous = _security;
     setState(() {
       _security = security;
-      if (currentPort == null || currentPort == previousDefault) {
-        _portController.text =
-            MailAccountConfig.defaultPortFor(security).toString();
-      }
+      _error = null;
+      _updatePortForSecurity(
+        previous: previous,
+        next: security,
+        portController: _portController,
+        defaultPortFor: MailAccountConfig.defaultPortFor,
+      );
     });
   }
 
   void _changeSmtpSecurity(MailSecurity security) {
-    final currentPort = int.tryParse(_smtpPortController.text.trim());
-    final previousDefault = MailAccountConfig.defaultSmtpPortFor(_smtpSecurity);
+    final previous = _smtpSecurity;
     setState(() {
       _smtpSecurity = security;
-      if (currentPort == null || currentPort == previousDefault) {
-        _smtpPortController.text =
-            MailAccountConfig.defaultSmtpPortFor(security).toString();
-      }
+      _error = null;
+      _updatePortForSecurity(
+        previous: previous,
+        next: security,
+        portController: _smtpPortController,
+        defaultPortFor: MailAccountConfig.defaultSmtpPortFor,
+      );
     });
   }
 
@@ -231,208 +272,228 @@ class _MailSetupViewState extends State<MailSetupView> {
     final colors = theme.colorScheme;
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
       children: [
         Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TextField(
-                  controller: _emailController,
-                  autocorrect: false,
-                  textInputAction: TextInputAction.next,
-                  decoration: InputDecoration(
-                    labelText: '学号',
-                    prefixIcon: const Icon(Icons.alternate_email),
-                    suffixIcon: Padding(
-                      padding: const EdgeInsetsDirectional.only(end: 12),
-                      child: Align(
-                        widthFactor: 1,
-                        child: Text(
-                          '@${MailAccountConfig.chdDomain}',
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: _secretController,
-                  obscureText: _obscureSecret,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  decoration: InputDecoration(
-                    labelText: '密码',
-                    hintText: _canKeepSecret ? '留空则不修改' : null,
-                    prefixIcon: const Icon(Icons.lock_outline),
-                    suffixIcon: IconButton(
-                      onPressed:
-                          () =>
-                              setState(() => _obscureSecret = !_obscureSecret),
-                      icon: Icon(
-                        _obscureSecret
-                            ? Icons.visibility_outlined
-                            : Icons.visibility_off_outlined,
-                      ),
-                    ),
-                  ),
-                  onSubmitted: (_) => _submit(),
-                ),
-                const SizedBox(height: 6),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    onPressed: () => setState(() => _advanced = !_advanced),
-                    icon: Icon(
-                      _advanced ? Icons.expand_less : Icons.expand_more,
-                    ),
-                    label: const Text('高级设置'),
-                  ),
-                ),
-                if (_advanced) ...[
-                  const SizedBox(height: 4),
+            child: AutofillGroup(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
                   TextField(
-                    controller: _hostController,
+                    controller: _emailController,
+                    enabled: !_busy,
                     autocorrect: false,
-                    decoration: const InputDecoration(
-                      labelText: '收件服务器',
-                      prefixIcon: Icon(Icons.download_outlined),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: _portController,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: '收件端口',
-                      prefixIcon: Icon(Icons.numbers),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  SegmentedButton<MailSecurity>(
-                    segments: const [
-                      ButtonSegment(
-                        value: MailSecurity.ssl,
-                        label: Text('SSL'),
-                      ),
-                      ButtonSegment(
-                        value: MailSecurity.starttls,
-                        label: Text('STARTTLS'),
-                      ),
-                    ],
-                    selected: {_security},
-                    onSelectionChanged:
-                        (selection) => _changeSecurity(selection.first),
-                  ),
-                  const SizedBox(height: 22),
-                  TextField(
-                    controller: _smtpHostController,
-                    autocorrect: false,
-                    decoration: const InputDecoration(
-                      labelText: '发件服务器',
-                      prefixIcon: Icon(Icons.upload_outlined),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: _smtpPortController,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: '发件端口',
-                      prefixIcon: Icon(Icons.numbers),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  SegmentedButton<MailSecurity>(
-                    segments: const [
-                      ButtonSegment(
-                        value: MailSecurity.ssl,
-                        label: Text('SSL'),
-                      ),
-                      ButtonSegment(
-                        value: MailSecurity.starttls,
-                        label: Text('STARTTLS'),
-                      ),
-                    ],
-                    selected: {_smtpSecurity},
-                    onSelectionChanged:
-                        (selection) => _changeSmtpSecurity(selection.first),
-                  ),
-                ],
-                if (_error != null) ...[
-                  const SizedBox(height: 16),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: colors.errorContainer,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(
-                          Icons.error_outline,
-                          size: 20,
-                          color: colors.onErrorContainer,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
+                    autofillHints: const [AutofillHints.username],
+                    textInputAction: TextInputAction.next,
+                    decoration: InputDecoration(
+                      labelText: '学号',
+                      prefixIcon: const Icon(Icons.alternate_email),
+                      suffixIcon: Padding(
+                        padding: const EdgeInsetsDirectional.only(end: 12),
+                        child: Align(
+                          widthFactor: 1,
                           child: Text(
-                            _error!,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colors.onErrorContainer,
+                            '@${MailAccountConfig.chdDomain}',
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: colors.onSurfaceVariant,
                             ),
                           ),
                         ),
-                      ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: _secretController,
+                    enabled: !_busy,
+                    obscureText: _obscureSecret,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    autofillHints: const [AutofillHints.password],
+                    decoration: InputDecoration(
+                      labelText: '密码',
+                      hintText: _canKeepSecret ? '留空则不修改' : null,
+                      prefixIcon: const Icon(Icons.lock_outline),
+                      suffixIcon: IconButton(
+                        tooltip: _obscureSecret ? '显示密码' : '隐藏密码',
+                        onPressed:
+                            _busy
+                                ? null
+                                : () => setState(
+                                  () => _obscureSecret = !_obscureSecret,
+                                ),
+                        icon: Icon(
+                          _obscureSecret
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                        ),
+                      ),
+                    ),
+                    onSubmitted: (_) => _submit(),
+                  ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed:
+                          _busy
+                              ? null
+                              : () => setState(() => _advanced = !_advanced),
+                      icon: Icon(
+                        _advanced ? Icons.expand_less : Icons.expand_more,
+                      ),
+                      label: const Text('高级设置'),
+                    ),
+                  ),
+                  if (_advanced) ...[
+                    const SizedBox(height: 8),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _MailServerFields(
+                              title: '收件服务器 (IMAP)',
+                              hostLabel: '收件服务器',
+                              portLabel: '收件端口',
+                              hostIcon: Icons.download_outlined,
+                              hostController: _hostController,
+                              portController: _portController,
+                              security: _security,
+                              enabled: !_busy,
+                              onSecurityChanged: _changeSecurity,
+                            ),
+                            const SizedBox(height: 24),
+                            _MailServerFields(
+                              title: '发件服务器 (SMTP)',
+                              hostLabel: '发件服务器',
+                              portLabel: '发件端口',
+                              hostIcon: Icons.upload_outlined,
+                              hostController: _smtpHostController,
+                              portController: _smtpPortController,
+                              security: _smtpSecurity,
+                              enabled: !_busy,
+                              onSecurityChanged: _changeSmtpSecurity,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (_error != null) ...[
+                    const SizedBox(height: 16),
+                    MailInlineErrorBanner(message: _error!),
+                  ],
+                  const SizedBox(height: 24),
+                  FilledButton.icon(
+                    onPressed: _busy ? null : _submit,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48),
+                    ),
+                    icon:
+                        _busy
+                            ? const SizedBox.square(
+                              dimension: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                            : const Icon(Icons.check),
+                    label: Text(
+                      _busy
+                          ? (_isEditing ? '正在保存…' : '正在连接…')
+                          : (_isEditing ? '保存' : '连接'),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    onPressed:
+                        _busy
+                            ? null
+                            : () => showMailSnackBar(context, '开发中'),
+                    child: const Text('注册指引'),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    '密码与邮件内容只保存在本机。',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
                     ),
                   ),
                 ],
-                const SizedBox(height: 22),
-                FilledButton.icon(
-                  onPressed: _busy ? null : _submit,
-                  icon:
-                      _busy
-                          ? const SizedBox.square(
-                            dimension: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                          : const Icon(Icons.check),
-                  label: Text(_busy ? '正在连接…' : '连接'),
-                ),
-                const SizedBox(height: 8),
-                TextButton(
-                  onPressed: () {
-                    ScaffoldMessenger.of(context)
-                      ..clearSnackBars()
-                      ..showSnackBar(const SnackBar(content: Text('开发中')));
-                  },
-                  child: const Text('注册指引'),
-                ),
-                if (widget.allowCancel) ...[
-                  const SizedBox(height: 4),
-                  TextButton(
-                    onPressed:
-                        _busy ? null : () => Navigator.of(context).maybePop(),
-                    child: const Text('取消'),
-                  ),
-                ],
-                const SizedBox(height: 18),
-                Text(
-                  '密码与邮件内容只保存在本机。',
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
+        ),
+      ],
+    );
+  }
+}
+
+class _MailServerFields extends StatelessWidget {
+  final String title;
+  final String hostLabel;
+  final String portLabel;
+  final IconData hostIcon;
+  final TextEditingController hostController;
+  final TextEditingController portController;
+  final MailSecurity security;
+  final bool enabled;
+  final ValueChanged<MailSecurity> onSecurityChanged;
+
+  const _MailServerFields({
+    required this.title,
+    required this.hostLabel,
+    required this.portLabel,
+    required this.hostIcon,
+    required this.hostController,
+    required this.portController,
+    required this.security,
+    required this.enabled,
+    required this.onSecurityChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppSectionHeading(title),
+        const SizedBox(height: 4),
+        TextField(
+          controller: hostController,
+          enabled: enabled,
+          autocorrect: false,
+          decoration: InputDecoration(
+            labelText: hostLabel,
+            prefixIcon: Icon(hostIcon),
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: portController,
+          enabled: enabled,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          decoration: InputDecoration(
+            labelText: portLabel,
+            prefixIcon: const Icon(Icons.numbers),
+          ),
+        ),
+        const SizedBox(height: 12),
+        SegmentedButton<MailSecurity>(
+          segments: const [
+            ButtonSegment(value: MailSecurity.ssl, label: Text('SSL')),
+            ButtonSegment(
+              value: MailSecurity.starttls,
+              label: Text('STARTTLS'),
+            ),
+          ],
+          selected: {security},
+          onSelectionChanged:
+              enabled ? (selection) => onSecurityChanged(selection.first) : null,
         ),
       ],
     );
