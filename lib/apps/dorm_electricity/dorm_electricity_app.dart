@@ -12,8 +12,6 @@ final dormElectricityApp = AppDefinition(
     iconCodePoint: Icons.bolt_outlined.codePoint,
     category: AppCategory.life,
     developmentFlag: DevelopmentFlag.none,
-    showInNavigation: true,
-    navigationLabel: '电费',
   ),
   builder: (_) => const DormElectricityPage(),
 );

@@ -16,8 +16,6 @@ final AppDefinition aiAssistantApp = AppDefinition(
     category: AppCategory.life,
     developmentFlag: DevelopmentFlag.beta,
     defaultPinned: false,
-    showInNavigation: true,
-    navigationLabel: 'Yui',
   ),
   builder: (_) => const ChatDemoPage(),
   account: DeepSeekAccountProvider(),
