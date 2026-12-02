@@ -153,6 +153,9 @@ class AppMetadata {
     if (iconCodePoint == Icons.ev_station_outlined.codePoint) {
       return Icons.ev_station_outlined;
     }
+    if (iconCodePoint == Icons.assignment_late_outlined.codePoint) {
+      return Icons.assignment_late_outlined;
+    }
     if (iconCodePoint == Icons.camera_alt_outlined.codePoint) {
       return Icons.camera_alt_outlined;
     }
