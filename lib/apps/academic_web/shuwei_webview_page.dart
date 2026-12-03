@@ -39,7 +39,10 @@ class ShuweiWebViewPage extends StatefulWidget {
 class _ShuweiWebViewPageState extends State<ShuweiWebViewPage>
     with CampusAuthRefresh<ShuweiWebViewPage> {
   @override
-  Future<void> onCampusAuthChanged() => _refreshAfterAppResume();
+  void onCampusAuthChanged() {
+    _authRefreshPending = true;
+    _refreshSessionWhenVisible();
+  }
 
   // 直接进入 home.action：避免先加载 eams/ 再跳转产生的连发请求，
   // 首次打开与“刷新”行为一致，不再触发“不要过快点击”风控。
@@ -63,6 +66,7 @@ class _ShuweiWebViewPageState extends State<ShuweiWebViewPage>
   var _rootDestinationActive = true;
   var _routeCurrent = true;
   var _resumeRefreshPending = false;
+  var _authRefreshPending = false;
   var _resumeRefreshRunning = false;
   String? _error;
   AnalyticsOperation? _feedbackAttempt;
@@ -93,16 +97,16 @@ class _ShuweiWebViewPageState extends State<ShuweiWebViewPage>
     super.didChangeDependencies();
     _rootDestinationActive = RootDestinationActiveScope.activeOf(context);
     _routeCurrent = ModalRoute.of(context)?.isCurrent ?? true;
-    _refreshAfterResumeWhenVisible();
+    _refreshSessionWhenVisible();
   }
 
   void _onAppResumeRevisionChanged() {
     _resumeRefreshPending = true;
-    _refreshAfterResumeWhenVisible();
+    _refreshSessionWhenVisible();
   }
 
-  void _refreshAfterResumeWhenVisible() {
-    if (!_resumeRefreshPending ||
+  void _refreshSessionWhenVisible() {
+    if ((!_resumeRefreshPending && !_authRefreshPending) ||
         !_rootDestinationActive ||
         !_routeCurrent ||
         _resumeRefreshRunning ||
@@ -110,34 +114,42 @@ class _ShuweiWebViewPageState extends State<ShuweiWebViewPage>
         !mounted) {
       return;
     }
+    final forceRefresh = _authRefreshPending;
     _resumeRefreshPending = false;
+    _authRefreshPending = false;
     _resumeRefreshRunning = true;
     unawaited(
-      _refreshAfterAppResume().whenComplete(() {
+      _refreshRetainedSession(forceRefresh: forceRefresh).whenComplete(() {
         _resumeRefreshRunning = false;
-        _refreshAfterResumeWhenVisible();
+        _refreshSessionWhenVisible();
       }),
     );
   }
 
-  Future<void> _refreshAfterAppResume() async {
+  Future<void> _refreshRetainedSession({required bool forceRefresh}) async {
     final controller = _webViewController;
     if (controller == null) {
-      await _prepareWebView();
+      if (forceRefresh) await _prepareWebView();
       return;
     }
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    _startFeedbackAttempt();
     var failureStage = FailureStage.sessionPrepare;
     try {
+      if (!forceRefresh && await _proxy.canKeepSession()) return;
+      if (_disposed || !mounted || !identical(_webViewController, controller)) {
+        return;
+      }
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+      _startFeedbackAttempt();
       final binding = await AuthenticatedWebViewCapability.seedServiceSession(
         serviceId: _serviceId,
         entryUri: _entryUri,
       );
-      if (_disposed || !mounted) return;
+      if (_disposed || !mounted || !identical(_webViewController, controller)) {
+        return;
+      }
       _proxy.bindSession(binding);
       failureStage = FailureStage.mainFrame;
       await controller.reload();

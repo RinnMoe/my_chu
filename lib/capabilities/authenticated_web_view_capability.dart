@@ -31,6 +31,7 @@ import 'web_view_error_view.dart';
 import 'web_view_external_navigation.dart';
 import 'web_view_permission_capability.dart';
 import 'web_view_rendering_policy.dart';
+import 'web_view_wechat_capability.dart';
 import '../widgets/root_destination_active_scope.dart';
 
 /// Host-side bridge for authenticated WebViews.
@@ -44,8 +45,7 @@ class AuthenticatedWebViewCapability {
 
   static ValueListenable<int> get resumeNotifier => _appResumeRevision;
 
-  /// Rebuilds retained authenticated WebViews after the root identity has
-  /// been checked by the host resume coordinator.
+  /// Notifies retained WebViews after the host has checked the root identity.
   static void notifyAppResumed() {
     _appResumeRevision.value++;
   }
@@ -251,7 +251,10 @@ class _PreparedWebViewLoad {
 class _AuthenticatedWebViewPageState extends State<AuthenticatedWebViewPage>
     with CampusAuthRefresh<AuthenticatedWebViewPage> {
   @override
-  Future<void> onCampusAuthChanged() => _refreshAfterAppResume();
+  void onCampusAuthChanged() {
+    _authRefreshPending = true;
+    _refreshSessionWhenVisible();
+  }
 
   static final UnmodifiableListView<UserScript> _privacyUserScripts =
       UnmodifiableListView([
@@ -314,6 +317,7 @@ class _AuthenticatedWebViewPageState extends State<AuthenticatedWebViewPage>
     return UnmodifiableListView<UserScript>([
       ..._privacyUserScripts,
       WebViewErrorReporting.script,
+      if (_wechat.script case final script?) script,
       if (jsonTokenSeedScript != null) jsonTokenSeedScript,
       if (identityEpoch != null &&
           _definition.webViewBootstrapMode == WebViewBootstrapMode.browserRelay)
@@ -331,6 +335,9 @@ class _AuthenticatedWebViewPageState extends State<AuthenticatedWebViewPage>
   }
 
   final _webViewPermissions = WebViewPermissionCapability();
+  late final _wechat = WebViewWeChatCapability.forEntryUrl(
+    'https://${_definition.host}',
+  );
   InAppWebViewController? _controller;
   var _disposed = false;
   late bool _useDesktopUA;
@@ -341,6 +348,7 @@ class _AuthenticatedWebViewPageState extends State<AuthenticatedWebViewPage>
   var _recoveryAttempted = false;
   var _recovering = false;
   _PreparedWebViewLoad? _preparedLoad;
+  WebViewSessionBinding? _sessionBinding;
   String? _webViewIdentityEpoch;
   Uri? _sessionLandingUri;
   Map<String, String> _sessionLandingHeaders = const {};
@@ -354,6 +362,7 @@ class _AuthenticatedWebViewPageState extends State<AuthenticatedWebViewPage>
   var _rootDestinationActive = true;
   var _routeCurrent = true;
   var _resumeRefreshPending = false;
+  var _authRefreshPending = false;
   var _resumeRefreshRunning = false;
   AnalyticsOperation? _loadAttempt;
 
@@ -378,16 +387,16 @@ class _AuthenticatedWebViewPageState extends State<AuthenticatedWebViewPage>
     super.didChangeDependencies();
     _rootDestinationActive = RootDestinationActiveScope.activeOf(context);
     _routeCurrent = ModalRoute.of(context)?.isCurrent ?? true;
-    _refreshAfterResumeWhenVisible();
+    _refreshSessionWhenVisible();
   }
 
   void _onAppResumeRevisionChanged() {
     _resumeRefreshPending = true;
-    _refreshAfterResumeWhenVisible();
+    _refreshSessionWhenVisible();
   }
 
-  void _refreshAfterResumeWhenVisible() {
-    if (!_resumeRefreshPending ||
+  void _refreshSessionWhenVisible() {
+    if ((!_resumeRefreshPending && !_authRefreshPending) ||
         !_rootDestinationActive ||
         !_routeCurrent ||
         _resumeRefreshRunning ||
@@ -395,20 +404,36 @@ class _AuthenticatedWebViewPageState extends State<AuthenticatedWebViewPage>
         !mounted) {
       return;
     }
+    final forceRefresh = _authRefreshPending;
     _resumeRefreshPending = false;
+    _authRefreshPending = false;
     _resumeRefreshRunning = true;
     unawaited(
-      _refreshAfterAppResume().whenComplete(() {
+      _refreshRetainedSession(forceRefresh: forceRefresh).whenComplete(() {
         _resumeRefreshRunning = false;
-        _refreshAfterResumeWhenVisible();
+        _refreshSessionWhenVisible();
       }),
     );
   }
 
-  Future<void> _refreshAfterAppResume() async {
+  Future<void> _refreshRetainedSession({required bool forceRefresh}) async {
+    final controller = _controller;
     Uri? currentUri;
     try {
-      final raw = await _controller?.getUrl();
+      if (!forceRefresh) {
+        if (controller == null || _recovering) return;
+        final binding = _sessionBinding;
+        // Returning from a system picker also resumes the app. Keep the
+        // document and its pending file input while the binding is current.
+        if (binding != null &&
+            await CampusWebViewCookieBridge.isBindingCurrent(binding)) {
+          return;
+        }
+        if (!mounted || _disposed || !identical(controller, _controller)) {
+          return;
+        }
+      }
+      final raw = await controller?.getUrl();
       final candidate = raw == null ? null : Uri.tryParse(raw.toString());
       if (candidate != null && _definition.allowsUri(candidate)) {
         currentUri = candidate;
@@ -416,7 +441,7 @@ class _AuthenticatedWebViewPageState extends State<AuthenticatedWebViewPage>
     } catch (diagnosticError, diagnosticStack) {
       AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
     }
-    if (!mounted || _disposed) return;
+    if (!mounted || _disposed || !identical(controller, _controller)) return;
     setState(() {
       _error = null;
       _loading = true;
@@ -448,19 +473,34 @@ class _AuthenticatedWebViewPageState extends State<AuthenticatedWebViewPage>
   );
 
   Future<NavigationActionPolicy> _handleNavigation(
-    InAppWebViewController _,
+    InAppWebViewController controller,
     NavigationAction navigationAction,
   ) async {
     if (_disposed || !mounted) return NavigationActionPolicy.CANCEL;
-    return WebViewExternalNavigationCapability.handle(
-      context,
-      navigationAction,
-    );
+    return _wechat.handleNavigation(
+          context,
+          controller,
+          navigationAction,
+          isActive:
+              () => mounted && !_disposed && identical(_controller, controller),
+        ) ??
+        await WebViewExternalNavigationCapability.handle(
+          context,
+          navigationAction,
+        );
   }
 
   void _onWebViewCreated(InAppWebViewController controller) {
     WebViewErrorReporting.attach(controller);
     _controller = controller;
+    unawaited(
+      _wechat.attach(
+        context,
+        controller,
+        isActive:
+            () => mounted && !_disposed && identical(_controller, controller),
+      ),
+    );
     if (!widget.waitForAuthenticationPage ||
         !widget.autoCompleteAuthentication ||
         _authenticationGateReleased) {
@@ -519,10 +559,13 @@ class _AuthenticatedWebViewPageState extends State<AuthenticatedWebViewPage>
         );
     try {
       final bootstrap = await _prepareSessionBootstrap(presetUri);
+      if (!mounted || _disposed) return;
+      _sessionBinding = CampusWebViewCookieBridge.bindingForBootstrap(
+        bootstrap,
+      );
       _webViewIdentityEpoch = bootstrap.identityEpoch;
       final uri = bootstrap.sessionUri ?? presetUri ?? bootstrap.entryUri;
       _armSessionLanding(presetUri, bootstrap);
-      if (!mounted || _disposed) return;
       setState(() {
         _controller = null;
         _preparedLoad = _PreparedWebViewLoad(
@@ -545,6 +588,7 @@ class _AuthenticatedWebViewPageState extends State<AuthenticatedWebViewPage>
         if (!mounted || _disposed) return;
         setState(() {
           _controller = null;
+          _sessionBinding = null;
           _webViewIdentityEpoch = null;
           _preparedLoad = _PreparedWebViewLoad(
             uri: presetUri!,
@@ -567,6 +611,7 @@ class _AuthenticatedWebViewPageState extends State<AuthenticatedWebViewPage>
       if (!mounted) return;
       setState(() {
         _preparedLoad = null;
+        _sessionBinding = null;
         _error = '无法确认登录状态，请返回后重试。';
         _loading = false;
       });
@@ -779,10 +824,13 @@ class _AuthenticatedWebViewPageState extends State<AuthenticatedWebViewPage>
         originalUri,
         forceRefresh: true,
       );
+      if (!mounted || _disposed || !identical(controller, _controller)) return;
+      _sessionBinding = CampusWebViewCookieBridge.bindingForBootstrap(
+        bootstrap,
+      );
       final uri = bootstrap.sessionUri ?? originalUri ?? bootstrap.entryUri;
       _armSessionLanding(requestedUri, bootstrap);
       if (_definition.sessionMaterializer.tokenMaterializer is TokenFromJson) {
-        if (!mounted || _disposed) return;
         setState(() {
           _controller = null;
           _webViewIdentityEpoch = bootstrap.identityEpoch;

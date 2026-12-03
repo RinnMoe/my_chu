@@ -2,6 +2,12 @@
     xmlns:tools="http://schemas.android.com/tools">
     <queries>
         <package android:name="com.wisdomgarden.trpc" />
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+        <intent>
+            <action android:name="android.media.action.VIDEO_CAPTURE" />
+        </intent>
     </queries>
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- 应用内下载更新包后交给系统安装程序。 -->
@@ -156,6 +162,15 @@
             <meta-data
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
+        </provider>
+        <provider
+            android:name="com.pichillilorenzo.flutter_inappwebview_android.InAppWebViewFileProvider"
+            android:authorities="${applicationId}.flutter_inappwebview_android.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/webview_capture_paths" />
         </provider>
         <receiver
             android:name=".TimeReminderReceiver"

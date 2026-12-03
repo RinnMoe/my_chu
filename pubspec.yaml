@@ -1,7 +1,7 @@
 name: mychu
 description: 长安大学第三方校园助手
 publish_to: 'none'
-version: 1.5.2+32
+version: 1.5.3+33
 
 environment:
   sdk: ^3.7.0

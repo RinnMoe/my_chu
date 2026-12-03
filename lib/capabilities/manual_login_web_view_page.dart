@@ -16,6 +16,7 @@ import 'web_view_error_view.dart';
 import 'web_view_external_navigation.dart';
 import 'web_view_permission_capability.dart';
 import 'web_view_rendering_policy.dart';
+import 'web_view_wechat_capability.dart';
 
 /// 手动登录 WebView 页面（共享能力）。
 ///
@@ -52,6 +53,7 @@ class ManualLoginWebViewPage extends StatefulWidget {
 
 class _ManualLoginWebViewPageState extends State<ManualLoginWebViewPage> {
   final _webViewPermissions = WebViewPermissionCapability();
+  late final _wechat = WebViewWeChatCapability.forEntryUrl(widget.url);
   InAppWebViewController? _controller;
   var _disposed = false;
   var _loading = true;
@@ -99,6 +101,11 @@ class _ManualLoginWebViewPageState extends State<ManualLoginWebViewPage> {
   Future<void> _onWebViewCreated(InAppWebViewController controller) async {
     WebViewErrorReporting.attach(controller);
     _controller = controller;
+    final webViewContext = context;
+    bool isActive() =>
+        mounted && !_disposed && identical(_controller, controller);
+    await _wechat.attach(webViewContext, controller, isActive: isActive);
+    if (!isActive()) return;
     _startFeedbackAttempt();
     try {
       await controller.loadUrl(urlRequest: URLRequest(url: WebUri(widget.url)));
@@ -292,15 +299,23 @@ class _ManualLoginWebViewPageState extends State<ManualLoginWebViewPage> {
               initialSettings: _settings(),
               initialUserScripts: UnmodifiableListView([
                 WebViewErrorReporting.script,
+                if (_wechat.script case final script?) script,
                 ...?widget.initialUserScripts,
               ]),
               onWebViewCreated: _onWebViewCreated,
-              shouldOverrideUrlLoading:
-                  (controller, navigationAction) =>
-                      WebViewExternalNavigationCapability.handle(
-                        context,
-                        navigationAction,
-                      ),
+              shouldOverrideUrlLoading: (controller, navigationAction) async {
+                final policy = _wechat.handleNavigation(
+                  context,
+                  controller,
+                  navigationAction,
+                  isActive: () => mounted && identical(_controller, controller),
+                );
+                return policy ??
+                    await WebViewExternalNavigationCapability.handle(
+                      context,
+                      navigationAction,
+                    );
+              },
               onPermissionRequest:
                   (controller, request) =>
                       _webViewPermissions.handlePermissionRequest(request),

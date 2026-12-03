@@ -58,6 +58,14 @@ class ShuweiRequestProxy {
 
   void bindSession(WebViewSessionBinding binding) => _binding = binding;
 
+  /// Attempts to keep the live document across a same-account cookie refresh.
+  Future<bool> canKeepSession() async {
+    final binding = _binding;
+    if (binding == null) return false;
+    if (await CampusWebViewCookieBridge.isBindingCurrent(binding)) return true;
+    return await _refreshStaleBinding(binding) != null;
+  }
+
   bool _isShuweiHost(String host) {
     final value = host.toLowerCase();
     return value == 'bkjw.chd.edu.cn' || value.endsWith('.chd.edu.cn');
