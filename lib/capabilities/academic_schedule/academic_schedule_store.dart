@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -718,10 +720,73 @@ class AcademicScheduleStore {
   }
 }
 
-/// 显示偏好变更通知与旧版本偏好的兼容读取；新设置由外观存储统一写入。
+class AcademicScheduleVisibility {
+  const AcademicScheduleVisibility({
+    required this.showNonCurrent,
+    required this.showSaturday,
+    required this.showSunday,
+  });
+
+  final bool showNonCurrent;
+  final bool showSaturday;
+  final bool showSunday;
+
+  Map<String, bool> toJson() => {
+    'showNonCurrent': showNonCurrent,
+    'showSaturday': showSaturday,
+    'showSunday': showSunday,
+  };
+}
+
+/// Global appearance supplies defaults until a timetable saves its own choices.
 class AcademicScheduleDisplayPreferences {
   /// Bumped whenever a stored preference changes so pages can rebuild.
   static final ValueNotifier<int> revision = ValueNotifier<int>(0);
+  static const _visibilityPrefix = 'preferences.v1.schedule.visibility.';
+
+  static Future<Map<String, AcademicScheduleVisibility>>
+  readVisibility() async {
+    final prefs = await SharedPreferences.getInstance();
+    final result = <String, AcademicScheduleVisibility>{};
+    for (final key in prefs.getKeys().where(
+      (key) => key.startsWith(_visibilityPrefix),
+    )) {
+      final raw = prefs.get(key);
+      if (raw is! String) continue;
+      try {
+        final value = jsonDecode(raw);
+        if (value is Map &&
+            value['showNonCurrent'] is bool &&
+            value['showSaturday'] is bool &&
+            value['showSunday'] is bool) {
+          result[key.substring(
+            _visibilityPrefix.length,
+          )] = AcademicScheduleVisibility(
+            showNonCurrent: value['showNonCurrent'] as bool,
+            showSaturday: value['showSaturday'] as bool,
+            showSunday: value['showSunday'] as bool,
+          );
+        }
+      } on FormatException {
+        // A damaged local preference falls back to the global appearance.
+      }
+    }
+    return result;
+  }
+
+  static Future<void> saveVisibility(
+    String scheduleKey,
+    AcademicScheduleVisibility value,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setString(
+      '$_visibilityPrefix$scheduleKey',
+      jsonEncode(value.toJson()),
+    )) {
+      throw StateError('schedule_visibility_write_failed');
+    }
+    revision.value++;
+  }
 
   /// Whether the week grid also shows dimmed non-current-week courses.
   /// Defaults to on.

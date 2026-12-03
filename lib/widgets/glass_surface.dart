@@ -104,6 +104,7 @@ class AppGlassButton extends StatelessWidget {
     required this.child,
     required this.onPressed,
     required this.tooltip,
+    this.onLongPress,
     this.width,
     this.height = 44,
     this.shape = const LiquidRoundedRectangle(borderRadius: 22),
@@ -112,6 +113,7 @@ class AppGlassButton extends StatelessWidget {
   });
   final Widget child;
   final VoidCallback? onPressed;
+  final VoidCallback? onLongPress;
   final String tooltip;
   final double? width;
   final double height;
@@ -124,26 +126,33 @@ class AppGlassButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Tooltip(
     message: tooltip,
-    child: GlassButton.custom(
-      onTap: onPressed ?? () {},
-      enabled: onPressed != null,
-      label: tooltip,
-      width: width,
-      height: height,
-      shape: shape,
-      // Disabled opacity layers cannot capture the refractive backdrop.
-      quality: onPressed == null ? GlassQuality.minimal : AppGlassMaterial.quality,
-      useOwnLayer: true,
-      platformViewBackdrop: mapBackdrop && !ImageFilter.isShaderFilterSupported,
-      settings: AppGlassMaterial.settingsFor(
-        Theme.of(context).colorScheme,
-        mapBackdrop: mapBackdrop,
-      ),
-      style:
-          transparent ? GlassButtonStyle.transparent : GlassButtonStyle.filled,
-      child: IconTheme.merge(
-        data: IconThemeData(color: Theme.of(context).colorScheme.onSurface),
-        child: child,
+    child: GestureDetector(
+      onLongPress: onPressed == null ? null : onLongPress,
+      child: GlassButton.custom(
+        onTap: onPressed ?? () {},
+        enabled: onPressed != null,
+        label: tooltip,
+        width: width,
+        height: height,
+        shape: shape,
+        // Disabled opacity layers cannot capture the refractive backdrop.
+        quality:
+            onPressed == null ? GlassQuality.minimal : AppGlassMaterial.quality,
+        useOwnLayer: true,
+        platformViewBackdrop:
+            mapBackdrop && !ImageFilter.isShaderFilterSupported,
+        settings: AppGlassMaterial.settingsFor(
+          Theme.of(context).colorScheme,
+          mapBackdrop: mapBackdrop,
+        ),
+        style:
+            transparent
+                ? GlassButtonStyle.transparent
+                : GlassButtonStyle.filled,
+        child: IconTheme.merge(
+          data: IconThemeData(color: Theme.of(context).colorScheme.onSurface),
+          child: child,
+        ),
       ),
     ),
   );
