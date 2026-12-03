@@ -2,7 +2,8 @@
   "forms": [
     {
       "name": "today_schedule",
-      "description": "Today's MyCHU schedule",
+      "displayName": "$string:today_schedule_widget_label",
+      "description": "$string:today_schedule_widget_description",
       "src": "./ets/widgets/TodayScheduleWidgetCard.ets",
       "uiSyntax": "arkts",
       "colorMode": "auto",
@@ -15,7 +16,30 @@
       "defaultDimension": "2*2",
       "updateEnabled": true,
       "scheduledUpdateTime": "00:05",
-      "updateDuration": 48
+      "updateDuration": 1,
+      "previewImages": [
+        "$media:today_schedule_preview"
+      ]
+    },
+    {
+      "name": "upcoming_schedule",
+      "displayName": "$string:upcoming_schedule_widget_label",
+      "description": "$string:upcoming_schedule_widget_description",
+      "src": "./ets/widgets/UpcomingScheduleWidgetCard.ets",
+      "uiSyntax": "arkts",
+      "colorMode": "auto",
+      "isDefault": false,
+      "isDynamic": true,
+      "supportDimensions": [
+        "2*4"
+      ],
+      "defaultDimension": "2*4",
+      "updateEnabled": true,
+      "scheduledUpdateTime": "00:05",
+      "updateDuration": 1,
+      "previewImages": [
+        "$media:upcoming_schedule_preview"
+      ]
     },
     {
       "name": "week_schedule",
@@ -32,7 +56,7 @@
       "defaultDimension": "4*4",
       "updateEnabled": true,
       "scheduledUpdateTime": "00:05",
-      "updateDuration": 48,
+      "updateDuration": 6,
       "previewImages": [
         "$media:week_schedule_preview"
       ]

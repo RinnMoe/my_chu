@@ -23,11 +23,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import moe.rinn.mychu.desktopwidgets.DesktopWidgetRefreshReceiver
+import moe.rinn.mychu.desktopwidgets.DesktopWidgetRefresher
 import moe.rinn.mychu.desktopwidgets.WidgetSnapshotStore
 
 class MainActivity : FlutterActivity() {
     private var nativeErrorNotification: (() -> Unit)? = null
+    private var desktopWidgetPrefsNotification: (() -> Unit)? = null
     private val CHANNEL = "mychu/cookie"
     private val FILE_CHANNEL = "mychu/file_save"
     private val APP_INSTALLER_CHANNEL = "mychu/app_installer"
@@ -124,39 +125,68 @@ class MainActivity : FlutterActivity() {
             }
         }
 
-        MethodChannel(
+        desktopWidgetPrefsNotification?.let {
+            if (onDesktopWidgetPreferencesChanged === it) {
+                onDesktopWidgetPreferencesChanged = null
+            }
+        }
+        val desktopWidgetChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             DESKTOP_WIDGET_CHANNEL,
-        ).setMethodCallHandler { call, result ->
-            if (call.method != "publishSnapshot") {
-                result.notImplemented()
-                return@setMethodCallHandler
+        )
+        lateinit var notifyDesktopWidgetPrefs: () -> Unit
+        notifyDesktopWidgetPrefs = {
+            mainHandler.post {
+                if (onDesktopWidgetPreferencesChanged === notifyDesktopWidgetPrefs) {
+                    desktopWidgetChannel.invokeMethod("preferencesChanged", null)
+                }
             }
-            val snapshot = call.argument<String>("snapshot")
-            if (snapshot.isNullOrBlank()) {
-                result.error("INVALID_SNAPSHOT", "桌面课表快照无效", null)
-                return@setMethodCallHandler
-            }
-            desktopWidgetScope.launch {
-                try {
-                    desktopWidgetUpdateMutex.withLock {
-                        WidgetSnapshotStore(applicationContext).writeSnapshot(snapshot)
-                        applicationContext.sendBroadcast(
-                            Intent(
-                                applicationContext,
-                                DesktopWidgetRefreshReceiver::class.java,
-                            ).setAction(DesktopWidgetRefreshReceiver.ACTION_REFRESH),
-                        )
+        }
+        desktopWidgetPrefsNotification = notifyDesktopWidgetPrefs
+        onDesktopWidgetPreferencesChanged = notifyDesktopWidgetPrefs
+        desktopWidgetChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "openWallpaperSettings" -> {
+                    val initialKind = call.argument<String>("initialKind")
+                    startActivity(
+                        Intent(
+                            this,
+                            moe.rinn.mychu.desktopwidgets.DesktopWidgetSettingsActivity::class.java,
+                        ).apply {
+                            if (!initialKind.isNullOrBlank()) {
+                                putExtra(
+                                    moe.rinn.mychu.desktopwidgets.DesktopWidgetSettingsActivity.EXTRA_INITIAL_KIND,
+                                    initialKind,
+                                )
+                            }
+                        },
+                    )
+                    result.success(true)
+                }
+                "publishSnapshot" -> {
+                    val snapshot = call.argument<String>("snapshot")
+                    if (snapshot.isNullOrBlank()) {
+                        result.error("INVALID_SNAPSHOT", "桌面课表快照无效", null)
+                        return@setMethodCallHandler
                     }
-                    withContext(Dispatchers.Main.immediate) {
-                        result.success(null)
-                    }
-                } catch (diagnosticError: Exception) {
-                    NativeErrorLog.record(diagnosticError, "MainActivity")
-                    withContext(Dispatchers.Main.immediate) {
-                        result.error("WIDGET_UPDATE_FAILED", "桌面课表更新失败", null)
+                    desktopWidgetScope.launch {
+                        try {
+                            desktopWidgetUpdateMutex.withLock {
+                                WidgetSnapshotStore(applicationContext).writeSnapshot(snapshot)
+                                DesktopWidgetRefresher.refreshAll(applicationContext)
+                            }
+                            withContext(Dispatchers.Main.immediate) {
+                                result.success(null)
+                            }
+                        } catch (diagnosticError: Exception) {
+                            NativeErrorLog.record(diagnosticError, "MainActivity")
+                            withContext(Dispatchers.Main.immediate) {
+                                result.error("WIDGET_UPDATE_FAILED", "桌面课表更新失败", null)
+                            }
+                        }
                     }
                 }
+                else -> result.notImplemented()
             }
         }
         temporalChangeChannel?.dispose()
@@ -367,6 +397,10 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         nativeErrorNotification?.let { if (NativeErrorLog.onChanged === it) NativeErrorLog.onChanged = null }
         nativeErrorNotification = null
+        desktopWidgetPrefsNotification?.let {
+            if (onDesktopWidgetPreferencesChanged === it) onDesktopWidgetPreferencesChanged = null
+        }
+        desktopWidgetPrefsNotification = null
         mapboxLogMessenger?.detach()
         mapboxLogMessenger = null
         appUpdateChannel?.dispose()
@@ -605,5 +639,12 @@ class MainActivity : FlutterActivity() {
         const val EXTRA_COURSE_LIVE_START = "courseLiveStart"
         const val EXTRA_COURSE_LIVE_GENERATION = "courseLiveGeneration"
         private const val WAKE_UP_PACKAGE = "com.suda.yzune.wakeupschedule"
+
+        @Volatile
+        private var onDesktopWidgetPreferencesChanged: (() -> Unit)? = null
+
+        fun notifyDesktopWidgetPreferencesChanged() {
+            onDesktopWidgetPreferencesChanged?.invoke()
+        }
     }
 }

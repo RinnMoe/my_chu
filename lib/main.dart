@@ -19,6 +19,7 @@ import 'capabilities/accounts/account_registry.dart';
 import 'capabilities/time_reminder_registry.dart';
 import 'capabilities/authenticated_web_view_capability.dart';
 import 'pages/apps_page.dart';
+import 'pages/desktop_widget_settings_page.dart';
 import 'pages/home_page.dart';
 import 'pages/profile_page.dart';
 import 'pages/campus_settings_page.dart';
@@ -29,6 +30,7 @@ import 'capabilities/academic_schedule/recent_schedule_repository.dart';
 import 'capabilities/academic_schedule/academic_schedule_alerts.dart';
 import 'capabilities/desktop_widgets/desktop_widget_bridge.dart';
 import 'capabilities/desktop_widgets/desktop_widget_models.dart';
+import 'capabilities/desktop_widgets/desktop_widget_preferences.dart';
 import 'apps/app_registry.dart';
 import 'apps/app_route_tracker.dart';
 import 'apps/map_layer_catalog.dart';
@@ -71,6 +73,41 @@ import 'widgets/root_destination_active_scope.dart';
 
 void main() {
   runZonedGuarded(_bootstrap, RuntimeErrorReporter.handleZoneError);
+}
+
+@pragma('vm:entry-point')
+void desktopWidgetSettingsMain(List<String> args) {
+  final initialKind =
+      desktopWidgetKindFromId(args.isNotEmpty ? args.first : null) ??
+      DesktopWidgetKind.today;
+  runZonedGuarded(
+    () => _bootstrapDesktopWidgetSettings(initialKind: initialKind),
+    RuntimeErrorReporter.handleZoneError,
+  );
+}
+
+Future<void> _bootstrapDesktopWidgetSettings({
+  DesktopWidgetKind initialKind = DesktopWidgetKind.today,
+}) async {
+  WidgetsFlutterBinding.ensureInitialized();
+  if (PlatformCompatibilityService.isAndroid) {
+    configureSystemUiAndroidSdkInt(
+      await PlatformCompatibilityService.androidSdkInt(),
+    );
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+  }
+  await themePreferencesNotifier.initialize();
+  runApp(
+    LiquidGlassWidgets.wrap(
+      child: MyApp(
+        initialHome: DesktopWidgetSettingsPage(
+          transparentWallpaperBackdrop: true,
+          initialKind: initialKind,
+        ),
+      ),
+      brightnessResolver: Theme.maybeBrightnessOf,
+    ),
+  );
 }
 
 Future<void> _bootstrap() async {
@@ -120,6 +157,7 @@ Future<void> _bootstrap() async {
   );
   unawaited(AppLaunchService.initialize());
   TemporalChangeService.initialize();
+  DesktopWidgetBridge.initialize();
   runApp(
     // 玻璃控件按应用主题而不是系统明暗解析亮度：主题与系统设置不一致时，玻璃的
     // 阴影和描边不会消失。材质参数仍由 AppGlassMaterial 统一提供。
@@ -396,8 +434,6 @@ class _AppShellState extends State<AppShell> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || generation != _restoreGeneration) return;
       unawaited(UsageAnalyticsService.initializeIfEnabled());
-      // 协议索引检查与身份探测都放到首帧之后，启动不再等待任何网络。
-      unawaited(_refreshPrivacyPolicy(generation));
       unawaited(HostAuthCoordinator.check());
       unawaited(AccountRegistry.restoreAll());
     });
@@ -433,24 +469,6 @@ class _AppShellState extends State<AppShell> {
         context: '隐私协议本地判定失败 (${error.runtimeType})',
       );
       return true;
-    }
-  }
-
-  /// 首帧后后台检查协议索引；只有发现更高版本才弹出确认。
-  Future<void> _refreshPrivacyPolicy(int generation) async {
-    final document = await PrivacyAgreementService.refreshInBackground();
-    if (document == null || !mounted || generation != _restoreGeneration) {
-      return;
-    }
-    final decision = await presentPrivacyAgreement(
-      context,
-      document,
-      isUpdate: true,
-    );
-    if (decision == PrivacyAgreementDecision.accepted) {
-      await PrivacyAgreementService.accept(document);
-    } else {
-      await SystemNavigator.pop();
     }
   }
 
@@ -512,6 +530,11 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     RootNavigationService.revision.addListener(_handleRootNavigationRequest);
     TemporalChangeService.revision.addListener(_handleTemporalChange);
     AcademicScheduleStore.revision.addListener(_syncDesktopWidgetSnapshot);
+    AcademicScheduleDisplayPreferences.revision.addListener(
+      _syncDesktopWidgetSnapshot,
+    );
+    CampusSettingsService.revision.addListener(_syncDesktopWidgetSnapshot);
+    DesktopWidgetPreferences.revision.addListener(_syncDesktopWidgetSnapshot);
     RecentScheduleRepository.instance.revision.addListener(
       _onRecentScheduleChanged,
     );
@@ -559,11 +582,9 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() => _startupReady = true);
     _handleAppLaunch();
-    // 首页内容优先：更新检查与提醒重算都延后到首屏稳定之后。
+    // 首页稳定后再检查协议和应用更新，并重算提醒。
     _updateCheckTimer = Timer(const Duration(seconds: 2), () {
-      if (mounted) {
-        unawaited(presentAppUpdateCheck(context, forceRefresh: false));
-      }
+      unawaited(_checkStartupUpdates());
     });
     _reminderRefreshTimer = Timer(const Duration(seconds: 2), () async {
       if (!mounted) return;
@@ -571,6 +592,27 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
       if (!mounted) return;
       await CourseLiveActivityService.refreshForCurrentAccount();
     });
+  }
+
+  Future<void> _checkStartupUpdates() async {
+    if (!mounted) return;
+    final document = await PrivacyAgreementService.refreshInBackground();
+    if (!mounted) return;
+    if (document != null) {
+      final decision = await presentPrivacyAgreement(
+        context,
+        document,
+        isUpdate: true,
+      );
+      if (!mounted) return;
+      if (decision != PrivacyAgreementDecision.accepted) {
+        await SystemNavigator.pop();
+        return;
+      }
+      await PrivacyAgreementService.accept(document);
+    }
+    if (!mounted) return;
+    await presentAppUpdateCheck(context, forceRefresh: false);
   }
 
   bool _requestingReminderPermissions = false;
@@ -680,6 +722,13 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     RootNavigationService.revision.removeListener(_handleRootNavigationRequest);
     TemporalChangeService.revision.removeListener(_handleTemporalChange);
     AcademicScheduleStore.revision.removeListener(_syncDesktopWidgetSnapshot);
+    AcademicScheduleDisplayPreferences.revision.removeListener(
+      _syncDesktopWidgetSnapshot,
+    );
+    CampusSettingsService.revision.removeListener(_syncDesktopWidgetSnapshot);
+    DesktopWidgetPreferences.revision.removeListener(
+      _syncDesktopWidgetSnapshot,
+    );
     RecentScheduleRepository.instance.revision.removeListener(
       _onRecentScheduleChanged,
     );
@@ -788,10 +837,24 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
 
   Future<void> _openDesktopWidgetTarget(String request) async {
     final launch = DesktopWidgetLaunchRequestV1.tryDecode(request);
-    if (!mounted || launch?.targetId != AcademicScheduleCapability.targetId) {
+    if (!mounted || launch == null) return;
+    if (launch.targetId == AcademicScheduleCapability.targetId) {
+      await openTargetId(context, launch.targetId);
       return;
     }
-    await openTargetId(context, launch!.targetId);
+    // Older launcher RemoteViews can still hold a settings intent for MainActivity.
+    final settingsKind = desktopWidgetSettingsKindForTargetId(launch.targetId);
+    if (settingsKind == null) return;
+    final opened = await DesktopWidgetBridge.openWallpaperSettings(
+      initialKind: settingsKind,
+    );
+    if (!opened && mounted) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => DesktopWidgetSettingsPage(initialKind: settingsKind),
+        ),
+      );
+    }
   }
 
   /// A course activity tap waits for the protocol and authentication checks,
@@ -829,6 +892,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
       _accountKey = owner;
     });
     if ((ownerChanged || contentChanged) && owner != null) {
+      _syncDesktopWidgetSnapshot();
       unawaited(RecentScheduleRepository.instance.refresh());
       unawaited(_requestTimeReminderPermissions());
       unawaited(TimeReminderService.refreshAll());

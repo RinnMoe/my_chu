@@ -257,6 +257,33 @@ RecentScheduleWindow parseRoomisSchedule(
   );
 }
 
+class RecentScheduleEntryOverride {
+  final AcademicPersonalScheduleEntry original;
+  final AcademicPersonalScheduleEntry edited;
+
+  const RecentScheduleEntryOverride({
+    required this.original,
+    required this.edited,
+  });
+}
+
+class RecentScheduleUserEdits {
+  final List<AcademicPersonalScheduleEntry> addedEntries;
+  final List<AcademicPersonalScheduleEntry> deletedRemoteEntries;
+  final List<RecentScheduleEntryOverride> overriddenRemoteEntries;
+
+  const RecentScheduleUserEdits({
+    this.addedEntries = const [],
+    this.deletedRemoteEntries = const [],
+    this.overriddenRemoteEntries = const [],
+  });
+
+  bool get isEmpty =>
+      addedEntries.isEmpty &&
+      deletedRemoteEntries.isEmpty &&
+      overriddenRemoteEntries.isEmpty;
+}
+
 class RecentScheduleDay {
   final RecentScheduleSource source;
   final List<RecentCourse> courses;
@@ -273,6 +300,8 @@ class RecentScheduleDay {
 
 /// ROOMIS has the dated changes. The semester timetable fills only lessons
 /// absent from a non-empty ROOMIS day; an empty day remains authoritative.
+/// Explicit [userEdits] (local additions, deletions and edits) are applied on
+/// top so user-managed courses are preserved even on empty days or holidays.
 RecentScheduleDay resolveRecentScheduleDay({
   required DateTime date,
   RecentScheduleWindow? window,
@@ -281,7 +310,23 @@ RecentScheduleDay resolveRecentScheduleDay({
   CurrentTeachingWeek? teachingWeek,
   TeachingSchedule? teaching,
   bool holiday = false,
+  RecentScheduleUserEdits? userEdits,
 }) {
+  final week =
+      academic != null && teachingWeek != null && teaching != null
+          ? scheduleWeekForDate(academic, teachingWeek, date)
+          : null;
+  final hasUserEdits = userEdits != null && !userEdits.isEmpty && week != null;
+  final _PartitionedDayEdits? edits =
+      hasUserEdits
+          ? _partitionDayEdits(
+            date: date,
+            week: week,
+            academic: academic!,
+            userEdits: userEdits,
+          )
+          : null;
+
   if (window != null && window.covers(date)) {
     final roomisCourses =
         window.courses
@@ -291,32 +336,327 @@ RecentScheduleDay resolveRecentScheduleDay({
             )
             .toList()
           ..sort((a, b) => a.start.compareTo(b.start));
-    final courses =
-        roomisCourses.isEmpty ||
-                academic == null ||
-                teachingWeek == null ||
-                teaching == null ||
-                holiday
-            ? roomisCourses
-            : supplementRecentCourses(
-              roomisCourses,
-              _academicCoursesForDate(date, academic, teachingWeek, teaching),
-            );
+    if (edits == null) {
+      final courses =
+          roomisCourses.isEmpty ||
+                  academic == null ||
+                  teachingWeek == null ||
+                  teaching == null ||
+                  holiday
+              ? roomisCourses
+              : supplementRecentCourses(
+                roomisCourses,
+                _academicCoursesForDate(date, academic, teachingWeek, teaching),
+              );
+      return RecentScheduleDay(
+        fresh ? RecentScheduleSource.roomis : RecentScheduleSource.roomisCache,
+        courses,
+        fetchedAt: window.fetchedAt,
+      );
+    }
+
+    final suppressedOriginals = <AcademicPersonalScheduleEntry>[
+      ...edits.deletedToday,
+      for (final item in edits.overriddenRemovedFromToday) item.original,
+      for (final item in edits.overriddenMaterialSameDay) item.original,
+    ];
+    final untouchedNames = <String>{
+      for (final entry in edits.untouchedToday)
+        _normalizedCourseName(entry.displayName),
+    };
+    final suppressedNameCounts = <String, int>{};
+    for (final entry in suppressedOriginals) {
+      final key = _normalizedCourseName(entry.displayName);
+      suppressedNameCounts[key] = (suppressedNameCounts[key] ?? 0) + 1;
+    }
+    bool isUniqueSuppressedName(AcademicPersonalScheduleEntry entry) {
+      final key = _normalizedCourseName(entry.displayName);
+      return !untouchedNames.contains(key) && suppressedNameCounts[key] == 1;
+    }
+
+    final matchedOverrideIndices = <int>{};
+    final filteredRoomis = <RecentCourse>[];
+    for (final rc in roomisCourses) {
+      var suppressed = false;
+      for (var i = 0; i < edits.overriddenMaterialSameDay.length; i++) {
+        final orig = edits.overriddenMaterialSameDay[i].original;
+        if (_roomisMatchesRemoteEntry(
+          rc,
+          orig,
+          date,
+          teaching!,
+          uniqueNameAmongRemote: isUniqueSuppressedName(orig),
+        )) {
+          matchedOverrideIndices.add(i);
+          suppressed = true;
+        }
+      }
+      if (!suppressed) {
+        for (final orig in [
+          ...edits.deletedToday,
+          for (final item in edits.overriddenRemovedFromToday) item.original,
+        ]) {
+          if (_roomisMatchesRemoteEntry(
+            rc,
+            orig,
+            date,
+            teaching!,
+            uniqueNameAmongRemote: isUniqueSuppressedName(orig),
+          )) {
+            suppressed = true;
+            break;
+          }
+        }
+      }
+      if (!suppressed) filteredRoomis.add(rc);
+    }
+
+    final activeTeaching = teaching!;
+    final matchedOverrides = <RecentScheduleEntryOverride>[];
+    final unmatchedOverrides = <RecentScheduleEntryOverride>[];
+    for (var i = 0; i < edits.overriddenMaterialSameDay.length; i++) {
+      if (matchedOverrideIndices.contains(i)) {
+        matchedOverrides.add(edits.overriddenMaterialSameDay[i]);
+      } else {
+        unmatchedOverrides.add(edits.overriddenMaterialSameDay[i]);
+      }
+    }
+
+    final result = <RecentCourse>[
+      if (roomisCourses.isNotEmpty && !holiday)
+        ...supplementRecentCourses(
+          filteredRoomis,
+          _entriesToRecentCourses(
+            [
+              ...edits.untouchedToday,
+              for (final item in unmatchedOverrides) item.edited,
+            ],
+            date: date,
+            week: edits.week,
+            teaching: activeTeaching,
+          ),
+        )
+      else
+        ...filteredRoomis,
+      ..._entriesToRecentCourses(
+        [for (final item in matchedOverrides) item.edited],
+        date: date,
+        week: edits.week,
+        teaching: activeTeaching,
+      ),
+      ..._entriesToRecentCourses(
+        edits.addedToday,
+        date: date,
+        week: edits.week,
+        teaching: activeTeaching,
+        idPrefix: 'user',
+      ),
+    ];
+    _sortRecentCourses(result);
     return RecentScheduleDay(
       fresh ? RecentScheduleSource.roomis : RecentScheduleSource.roomisCache,
-      courses,
+      List.unmodifiable(result),
       fetchedAt: window.fetchedAt,
     );
   }
+
   if (academic == null || teachingWeek == null || teaching == null) {
     return const RecentScheduleDay(RecentScheduleSource.unavailable, []);
   }
+  if (edits == null) {
+    return RecentScheduleDay(
+      RecentScheduleSource.academic,
+      holiday
+          ? const []
+          : _academicCoursesForDate(date, academic, teachingWeek, teaching),
+    );
+  }
+
+  final fallbackCourses = <RecentCourse>[
+    if (!holiday)
+      ..._entriesToRecentCourses(
+        [
+          ...edits.untouchedToday,
+          for (final item in edits.overriddenMaterialSameDay) item.edited,
+        ],
+        date: date,
+        week: edits.week,
+        teaching: teaching,
+      ),
+    ..._entriesToRecentCourses(
+      edits.addedToday,
+      date: date,
+      week: edits.week,
+      teaching: teaching,
+      idPrefix: 'user',
+    ),
+  ];
+  _sortRecentCourses(fallbackCourses);
   return RecentScheduleDay(
     RecentScheduleSource.academic,
-    holiday
-        ? const []
-        : _academicCoursesForDate(date, academic, teachingWeek, teaching),
+    List.unmodifiable(fallbackCourses),
   );
+}
+
+class _PartitionedDayEdits {
+  final int week;
+  final List<AcademicPersonalScheduleEntry> untouchedToday;
+  final List<AcademicPersonalScheduleEntry> deletedToday;
+  final List<RecentScheduleEntryOverride> overriddenRemovedFromToday;
+  final List<RecentScheduleEntryOverride> overriddenMaterialSameDay;
+  final List<AcademicPersonalScheduleEntry> addedToday;
+
+  const _PartitionedDayEdits({
+    required this.week,
+    required this.untouchedToday,
+    required this.deletedToday,
+    required this.overriddenRemovedFromToday,
+    required this.overriddenMaterialSameDay,
+    required this.addedToday,
+  });
+}
+
+bool _entryRunsOnDate(
+  AcademicPersonalScheduleEntry entry,
+  DateTime date,
+  int week,
+) => entry.weekday == date.weekday && entry.isVisibleInWeek(week);
+
+bool _sameVisibleScheduleFields(
+  AcademicPersonalScheduleEntry left,
+  AcademicPersonalScheduleEntry right,
+) =>
+    left.courseName.trim() == right.courseName.trim() &&
+    left.location.trim() == right.location.trim() &&
+    left.weekday == right.weekday &&
+    left.startPeriod == right.startPeriod &&
+    left.endPeriod == right.endPeriod;
+
+_PartitionedDayEdits _partitionDayEdits({
+  required DateTime date,
+  required int week,
+  required AcademicPersonalSchedule academic,
+  required RecentScheduleUserEdits userEdits,
+}) {
+  final excludedKeys = <String>{
+    for (final entry in userEdits.addedEntries) academicScheduleEntryKey(entry),
+    for (final entry in userEdits.deletedRemoteEntries)
+      academicScheduleEntryKey(entry),
+    for (final item in userEdits.overriddenRemoteEntries) ...[
+      academicScheduleEntryKey(item.original),
+      academicScheduleEntryKey(item.edited),
+    ],
+  };
+  final untouchedToday = <AcademicPersonalScheduleEntry>[
+    for (final entry in academic.entries)
+      if (!excludedKeys.contains(academicScheduleEntryKey(entry)) &&
+          _entryRunsOnDate(entry, date, week))
+        entry,
+  ];
+  final deletedToday = <AcademicPersonalScheduleEntry>[
+    for (final entry in userEdits.deletedRemoteEntries)
+      if (_entryRunsOnDate(entry, date, week)) entry,
+  ];
+  final overriddenRemovedFromToday = <RecentScheduleEntryOverride>[];
+  final overriddenMovedToToday = <RecentScheduleEntryOverride>[];
+  final overriddenMaterialSameDay = <RecentScheduleEntryOverride>[];
+  for (final item in userEdits.overriddenRemoteEntries) {
+    final origToday = _entryRunsOnDate(item.original, date, week);
+    final editedToday = _entryRunsOnDate(item.edited, date, week);
+    if (origToday && !editedToday) {
+      overriddenRemovedFromToday.add(item);
+    } else if (!origToday && editedToday) {
+      overriddenMovedToToday.add(item);
+    } else if (origToday && editedToday) {
+      if (_sameVisibleScheduleFields(item.original, item.edited)) {
+        untouchedToday.add(item.original);
+      } else {
+        overriddenMaterialSameDay.add(item);
+      }
+    }
+  }
+  final addedToday = <AcademicPersonalScheduleEntry>[
+    for (final entry in userEdits.addedEntries)
+      if (_entryRunsOnDate(entry, date, week)) entry,
+    for (final item in overriddenMovedToToday) item.edited,
+  ];
+  return _PartitionedDayEdits(
+    week: week,
+    untouchedToday: untouchedToday,
+    deletedToday: deletedToday,
+    overriddenRemovedFromToday: overriddenRemovedFromToday,
+    overriddenMaterialSameDay: overriddenMaterialSameDay,
+    addedToday: addedToday,
+  );
+}
+
+bool _roomisMatchesRemoteEntry(
+  RecentCourse roomis,
+  AcademicPersonalScheduleEntry orig,
+  DateTime date,
+  TeachingSchedule teaching, {
+  required bool uniqueNameAmongRemote,
+}) {
+  if (!_sameCourseName(roomis.name, orig.displayName)) return false;
+  final periodOverlap =
+      roomis.startPeriod != null &&
+      roomis.endPeriod != null &&
+      roomis.startPeriod! <= orig.endPeriod &&
+      orig.startPeriod <= roomis.endPeriod!;
+  if (periodOverlap) return true;
+  final range = teaching.range(orig.startPeriod, orig.endPeriod);
+  if (range != null &&
+      roomis.start.isBefore(range.endAt(date)) &&
+      range.startAt(date).isBefore(roomis.end)) {
+    return true;
+  }
+  return uniqueNameAmongRemote;
+}
+
+List<RecentCourse> _entriesToRecentCourses(
+  Iterable<AcademicPersonalScheduleEntry> entries, {
+  required DateTime date,
+  required int week,
+  required TeachingSchedule teaching,
+  String? idPrefix,
+}) {
+  final courses = <RecentCourse>[];
+  for (final entry in entries) {
+    final time = teaching.range(entry.startPeriod, entry.endPeriod);
+    if (time == null) continue;
+    final entryKey = academicScheduleEntryKey(entry);
+    final id =
+        idPrefix == null
+            ? '${entry.courseSequence}:$week:${entry.weekday}:${entry.startPeriod}'
+            : '$idPrefix:$entryKey:$week:${entry.weekday}:${entry.startPeriod}';
+    courses.add(
+      RecentCourse(
+        id: id,
+        name: entry.displayName,
+        location: entry.location,
+        start: time.startAt(date),
+        end: time.endAt(date),
+        startPeriod: entry.startPeriod,
+        endPeriod: entry.endPeriod,
+        academicEntryKey: entryKey,
+      ),
+    );
+  }
+  return courses;
+}
+
+void _sortRecentCourses(List<RecentCourse> courses) {
+  courses.sort((a, b) {
+    var cmp = a.start.compareTo(b.start);
+    if (cmp != 0) return cmp;
+    cmp = (a.startPeriod ?? 0).compareTo(b.startPeriod ?? 0);
+    if (cmp != 0) return cmp;
+    cmp = (a.endPeriod ?? 0).compareTo(b.endPeriod ?? 0);
+    if (cmp != 0) return cmp;
+    cmp = a.name.compareTo(b.name);
+    if (cmp != 0) return cmp;
+    return a.id.compareTo(b.id);
+  });
 }
 
 /// Prefer actual dated lessons when a course moved or a timetable slot was
@@ -369,8 +709,11 @@ List<RecentCourse> supplementRecentCourses(
   return List.unmodifiable(result);
 }
 
+String _normalizedCourseName(String name) =>
+    name.replaceAll(RegExp(r'\s+'), '');
+
 bool _sameCourseName(String left, String right) =>
-    left.replaceAll(RegExp(r'\s+'), '') == right.replaceAll(RegExp(r'\s+'), '');
+    _normalizedCourseName(left) == _normalizedCourseName(right);
 
 List<RecentCourse> _academicCoursesForDate(
   DateTime date,

@@ -7,6 +7,7 @@ import '../../services/portal_route_service.dart';
 import '../../apps/academic_affairs/academic_affairs_models.dart';
 import 'academic_schedule_alerts.dart';
 import 'academic_schedule_utils.dart';
+import 'recent_schedule.dart';
 
 import '../../services/logging/logger.dart';
 
@@ -267,21 +268,80 @@ class AcademicScheduleStore {
     String? semesterId, {
     AcademicScheduleScope scope = AcademicScheduleScope.personal,
   }) async {
+    final resolved = await _readRawCachedSchedule(
+      accountKey,
+      semesterId,
+      scope: scope,
+    );
+    if (resolved == null) return null;
+    return _materialize(accountKey, resolved, scope);
+  }
+
+  Future<AcademicPersonalSchedule?> _readRawCachedSchedule(
+    String accountKey,
+    String? semesterId, {
+    AcademicScheduleScope scope = AcademicScheduleScope.personal,
+  }) async {
     final routeScope = await _routeScopeFor(accountKey);
     final resourceKey = _scheduleResourceKey(semesterId, routeScope);
     final cache = _scheduleCacheFor(scope);
     final resolved =
         cache.peek(accountKey, resourceKey) ??
         await cache.readFromDisk(accountKey, resourceKey);
-    if (resolved != null) {
-      return _materialize(accountKey, resolved, scope);
-    }
+    if (resolved != null) return resolved;
     if (semesterId == null || semesterId.trim().isEmpty) {
       return null;
     }
-    final current = await readCachedCurrentSchedule(accountKey, scope: scope);
+    final current = await _readRawCachedSchedule(accountKey, null, scope: scope);
     if (current?.semesterId == semesterId.trim()) return current;
     return null;
+  }
+
+  /// Resolves local timetable edits against the raw cached semester snapshot
+  /// so dated consumers (widgets, home card, reminders) can honor user additions,
+  /// deletions and edits even when ROOMIS covers the date.
+  Future<RecentScheduleUserEdits> readRecentScheduleUserEdits(
+    String accountKey,
+    String semesterId,
+  ) async {
+    final normalized = semesterId.trim();
+    if (normalized.isEmpty) return const RecentScheduleUserEdits();
+    final layer = await readUserLayer(accountKey, normalized);
+    if (layer == null ||
+        (layer.addedEntries.isEmpty &&
+            layer.deletedEntryKeys.isEmpty &&
+            layer.overrides.isEmpty)) {
+      return const RecentScheduleUserEdits();
+    }
+    final raw = await _readRawCachedSchedule(accountKey, normalized);
+    final deletedRemoteEntries = <AcademicPersonalScheduleEntry>[];
+    final overriddenRemoteEntries = <RecentScheduleEntryOverride>[];
+    if (raw != null) {
+      final legacyKeyCounts = _legacyKeyCounts(raw.entries);
+      for (final entry in raw.entries) {
+        final match = _matchUserLayerEntry(layer, entry, legacyKeyCounts);
+        if (match.deleted) {
+          deletedRemoteEntries.add(entry);
+        } else if (match.override != null) {
+          overriddenRemoteEntries.add(
+            RecentScheduleEntryOverride(
+              original: entry,
+              edited: match.override!.entry,
+            ),
+          );
+        }
+      }
+    }
+    final addedEntries = <AcademicPersonalScheduleEntry>[
+      for (final entry in layer.addedEntries)
+        if (!layer.deletedEntryKeys.contains(academicScheduleEntryKey(entry)))
+          entry,
+    ];
+    return RecentScheduleUserEdits(
+      addedEntries: addedEntries.toList(growable: false),
+      deletedRemoteEntries: deletedRemoteEntries.toList(growable: false),
+      overriddenRemoteEntries: overriddenRemoteEntries.toList(growable: false),
+    );
   }
 
   /// Reads the last selected timetable snapshot without starting a request.
@@ -587,6 +647,33 @@ class AcademicScheduleStore {
     return entryKey;
   }
 
+  Map<String, int> _legacyKeyCounts(List<AcademicPersonalScheduleEntry> entries) {
+    final legacyKeyCounts = <String, int>{};
+    for (final entry in entries) {
+      final key = academicScheduleLegacyEntryKey(entry);
+      legacyKeyCounts[key] = (legacyKeyCounts[key] ?? 0) + 1;
+    }
+    return legacyKeyCounts;
+  }
+
+  ({bool deleted, AcademicScheduleEntryOverride? override})
+  _matchUserLayerEntry(
+    AcademicScheduleUserLayer layer,
+    AcademicPersonalScheduleEntry entry,
+    Map<String, int> legacyKeyCounts,
+  ) {
+    final sourceKey = academicScheduleEntryKey(entry);
+    final legacyKey = academicScheduleLegacyEntryKey(entry);
+    final legacyKeyIsUnique = legacyKeyCounts[legacyKey] == 1;
+    final override =
+        layer.overrides[sourceKey] ??
+        (legacyKeyIsUnique ? layer.overrides[legacyKey] : null);
+    final deleted =
+        layer.deletedEntryKeys.contains(sourceKey) ||
+        (legacyKeyIsUnique && layer.deletedEntryKeys.contains(legacyKey));
+    return (deleted: deleted, override: override);
+  }
+
   Future<AcademicPersonalSchedule> _materialize(
     String accountKey,
     AcademicPersonalSchedule schedule,
@@ -598,24 +685,12 @@ class AcademicScheduleStore {
     }
     final layer = await readUserLayer(accountKey, schedule.semesterId);
     if (layer == null) return schedule;
-    final legacyKeyCounts = <String, int>{};
-    for (final entry in schedule.entries) {
-      final key = academicScheduleLegacyEntryKey(entry);
-      legacyKeyCounts[key] = (legacyKeyCounts[key] ?? 0) + 1;
-    }
+    final legacyKeyCounts = _legacyKeyCounts(schedule.entries);
     final entries = <AcademicPersonalScheduleEntry>[];
     for (final entry in schedule.entries) {
-      final sourceKey = academicScheduleEntryKey(entry);
-      final legacyKey = academicScheduleLegacyEntryKey(entry);
-      final legacyKeyIsUnique = legacyKeyCounts[legacyKey] == 1;
-      final override =
-          layer.overrides[sourceKey] ??
-          (legacyKeyIsUnique ? layer.overrides[legacyKey] : null);
-      final deleted =
-          layer.deletedEntryKeys.contains(sourceKey) ||
-          (legacyKeyIsUnique && layer.deletedEntryKeys.contains(legacyKey));
-      if (deleted) continue;
-      entries.add(override?.entry ?? entry);
+      final match = _matchUserLayerEntry(layer, entry, legacyKeyCounts);
+      if (match.deleted) continue;
+      entries.add(match.override?.entry ?? entry);
     }
     for (final entry in layer.addedEntries) {
       if (!layer.deletedEntryKeys.contains(academicScheduleEntryKey(entry))) {

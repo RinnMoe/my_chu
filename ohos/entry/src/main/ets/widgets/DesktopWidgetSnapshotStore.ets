@@ -2,40 +2,34 @@ import fs from '@ohos.file.fs';
 import { formBindingData } from '@kit.FormKit';
 
 export const TODAY_SCHEDULE_FORM = 'today_schedule';
+export const UPCOMING_SCHEDULE_FORM = 'upcoming_schedule';
 export const WEEK_SCHEDULE_FORM = 'week_schedule';
 export const SCHEDULE_TARGET_ID = 'feature.academic.schedule';
+export const SETTINGS_TODAY_TARGET_ID = 'settings.desktop_widgets.today';
+export const SETTINGS_UPCOMING_TARGET_ID = 'settings.desktop_widgets.upcoming';
+export const SETTINGS_WEEK_TARGET_ID = 'settings.desktop_widgets.week';
 
 const SNAPSHOT_FILE = 'desktop_widget_snapshot_v1.json';
 const FORMS_FILE = 'desktop_widget_forms_v1.json';
 const MAX_SNAPSHOT_BYTES = 2 * 1024 * 1024;
 const EAST8_OFFSET_MS = 8 * 60 * 60 * 1000;
-interface DesktopWidgetSchedulePayload {
-  status: string;
-  occurrences: Array<Object>;
+
+export interface DesktopWidgetStyle {
+  palette: string;
+  showWeekend: boolean;
+  showTomorrowWhenDone: boolean;
+  backgroundOpacity: number;
 }
 
-interface DesktopWidgetSnapshotPayload {
-  schemaVersion: number;
-  generatedAt: string;
-  timezoneOffsetMinutes: number;
-  schedule: DesktopWidgetSchedulePayload;
+export interface DesktopWidgetPeriodTime {
+  period: number;
+  startTime: string;
+  endTime: string;
 }
-
-const EMPTY_SCHEDULE: DesktopWidgetSchedulePayload = {
-  status: 'calendarUnavailable',
-  occurrences: [],
-};
-
-const EMPTY_SNAPSHOT_PAYLOAD: DesktopWidgetSnapshotPayload = {
-  schemaVersion: 1,
-  generatedAt: new Date().toISOString(),
-  timezoneOffsetMinutes: 480,
-  schedule: EMPTY_SCHEDULE,
-};
-const EMPTY_SNAPSHOT = JSON.stringify(EMPTY_SNAPSHOT_PAYLOAD);
 
 export interface DesktopWidgetOccurrence {
   endAt?: string;
+  startAt?: string;
   id: string;
   date: string;
   courseName: string;
@@ -49,15 +43,16 @@ export interface DesktopWidgetOccurrence {
 
 export interface DesktopWidgetSchedule {
   status: string;
-  currentWeek: number | null;
   firstWeekStartDate: string | null;
   maxWeek: number | null;
   occurrences: Array<DesktopWidgetOccurrence>;
+  periodTimes: Array<DesktopWidgetPeriodTime>;
 }
 
 export interface DesktopWidgetSnapshot {
   schedule: DesktopWidgetSchedule;
   recentSchedule: DesktopWidgetRecentSchedule | null;
+  style: DesktopWidgetStyle;
 }
 
 export interface DesktopWidgetRecentSchedule {
@@ -73,6 +68,13 @@ export interface DesktopWidgetFormRegistration {
   formName: string;
   dimension: number;
 }
+
+const DEFAULT_STYLE: DesktopWidgetStyle = {
+  palette: 'classic',
+  showWeekend: true,
+  showTomorrowWhenDone: true,
+  backgroundOpacity: 1,
+};
 
 function utf8ByteLength(value: string): number {
   let size = 0;
@@ -109,6 +111,34 @@ function isOptionalString(value: Object | undefined): boolean {
   return value === null || value === undefined || typeof value === 'string';
 }
 
+function isIsoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return !isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+function parseStyle(value: Object | undefined): DesktopWidgetStyle {
+  const raw = asRecord(value);
+  if (raw === null) return DEFAULT_STYLE;
+  const rawPalette = raw['palette'];
+  const palette = typeof rawPalette === 'string' &&
+    (rawPalette === 'classic' || rawPalette === 'ocean' || rawPalette === 'sunset')
+    ? rawPalette
+    : 'classic';
+  const showWeekend = raw['showWeekend'];
+  const showTomorrowWhenDone = raw['showTomorrowWhenDone'];
+  const rawOpacity = raw['backgroundOpacity'];
+  const backgroundOpacity = typeof rawOpacity === 'number' && isFinite(rawOpacity)
+    ? Math.max(0, Math.min(1, rawOpacity))
+    : 1;
+  return {
+    palette: palette,
+    showWeekend: typeof showWeekend === 'boolean' ? showWeekend : true,
+    showTomorrowWhenDone: typeof showTomorrowWhenDone === 'boolean' ? showTomorrowWhenDone : true,
+    backgroundOpacity: backgroundOpacity,
+  };
+}
+
 export function parseDesktopWidgetSnapshot(
   source: string,
 ): DesktopWidgetSnapshot | null {
@@ -125,7 +155,7 @@ export function parseDesktopWidgetSnapshot(
     }
 
     const statusValue = schedule['status'];
-    const weekValue = schedule['currentWeek'];
+    const semesterValue = schedule['semesterId'];
     const firstWeekValue = schedule['firstWeekStartDate'];
     const maxWeekValue = schedule['maxWeek'];
     const rawOccurrences = schedule['occurrences'];
@@ -135,21 +165,17 @@ export function parseDesktopWidgetSnapshot(
       return null;
     }
     if (statusValue !== 'ready' && rawOccurrences.length > 0) return null;
-    if (weekValue !== undefined && weekValue !== null &&
-      (typeof weekValue !== 'number' || !Number.isInteger(weekValue) || weekValue < 1)) {
-      return null;
-    }
+    if (statusValue === 'ready' &&
+      (typeof semesterValue !== 'string' || semesterValue.trim().length === 0)) return null;
 
     const firstWeekPresent = firstWeekValue !== undefined && firstWeekValue !== null;
     const maxWeekPresent = maxWeekValue !== undefined && maxWeekValue !== null;
     if (firstWeekPresent !== maxWeekPresent) return null;
     if (firstWeekPresent) {
       if (statusValue !== 'ready' || typeof firstWeekValue !== 'string' ||
-        !/^\d{4}-\d{2}-\d{2}$/.test(firstWeekValue) || typeof maxWeekValue !== 'number' ||
+        !isIsoDate(firstWeekValue) || typeof maxWeekValue !== 'number' ||
         !Number.isInteger(maxWeekValue) || maxWeekValue < 1) return null;
-      const firstWeekDate = new Date(`${firstWeekValue}T00:00:00Z`);
-      if (isNaN(firstWeekDate.getTime()) || firstWeekDate.toISOString().slice(0, 10) !== firstWeekValue ||
-        firstWeekDate.getUTCDay() !== 1) return null;
+      if (new Date(`${firstWeekValue}T00:00:00Z`).getUTCDay() !== 1) return null;
     }
 
     const occurrences: Array<DesktopWidgetOccurrence> = [];
@@ -167,7 +193,7 @@ export function parseDesktopWidgetSnapshot(
       const startPeriod = item['startPeriod'];
       const endPeriod = item['endPeriod'];
       if (typeof id !== 'string' || id.length === 0 ||
-        typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+        typeof date !== 'string' || !isIsoDate(date) ||
         typeof courseName !== 'string' || courseName.length === 0 ||
         typeof location !== 'string' || typeof periodLabel !== 'string' ||
         typeof startPeriod !== 'number' || typeof endPeriod !== 'number' ||
@@ -175,6 +201,8 @@ export function parseDesktopWidgetSnapshot(
         !isOptionalString(startTime) || !isOptionalString(endTime)) {
         return null;
       }
+      const startTimeText = typeof startTime === 'string' ? startTime : null;
+      const endTimeText = typeof endTime === 'string' ? endTime : null;
       occurrences.push({
         id: id,
         date: date,
@@ -183,20 +211,46 @@ export function parseDesktopWidgetSnapshot(
         startPeriod: startPeriod,
         endPeriod: endPeriod,
         periodLabel: periodLabel,
-        startTime: typeof startTime === 'string' ? startTime : null,
-        endTime: typeof endTime === 'string' ? endTime : null,
+        startTime: startTimeText,
+        endTime: endTimeText,
+        startAt: startTimeText !== null && /^\d{2}:\d{2}$/.test(startTimeText)
+          ? `${date}T${startTimeText}:00+08:00`
+          : undefined,
+        endAt: endTimeText !== null && /^\d{2}:\d{2}$/.test(endTimeText)
+          ? `${date}T${endTimeText}:00+08:00`
+          : undefined,
       });
+    }
+
+    const periodTimes: Array<DesktopWidgetPeriodTime> = [];
+    const rawPeriodTimes = schedule['periodTimes'];
+    if (Array.isArray(rawPeriodTimes)) {
+      for (const rawPeriod of rawPeriodTimes as Array<Object>) {
+        const entry = asRecord(rawPeriod);
+        if (entry === null) continue;
+        const periodNum = entry['period'];
+        const startT = entry['startTime'];
+        const endT = entry['endTime'];
+        if (typeof periodNum === 'number' && Number.isInteger(periodNum) &&
+          periodNum >= 1 && periodNum <= 11 &&
+          typeof startT === 'string' && /^\d{2}:\d{2}$/.test(startT) &&
+          typeof endT === 'string' && /^\d{2}:\d{2}$/.test(endT)) {
+          periodTimes.push({ period: periodNum, startTime: startT, endTime: endT });
+        }
+      }
+      periodTimes.sort((a: DesktopWidgetPeriodTime, b: DesktopWidgetPeriodTime) => a.period - b.period);
     }
 
     const recent = parseRecentSchedule(root['recentSchedule']);
     return {
       recentSchedule: recent,
+      style: parseStyle(root['style']),
       schedule: {
         status: statusValue,
-        currentWeek: typeof weekValue === 'number' ? weekValue : null,
         firstWeekStartDate: typeof firstWeekValue === 'string' ? firstWeekValue : null,
         maxWeek: typeof maxWeekValue === 'number' ? maxWeekValue : null,
         occurrences: occurrences,
+        periodTimes: periodTimes,
       },
     };
   } catch (_) {
@@ -213,7 +267,7 @@ function parseRecentSchedule(value: Object | undefined): DesktopWidgetRecentSche
   const items = raw['courses'];
   if (typeof first !== 'string' || typeof last !== 'string' ||
     typeof fetched !== 'string' || !Array.isArray(items) ||
-    !/^\d{4}-\d{2}-\d{2}$/.test(first) || !/^\d{4}-\d{2}-\d{2}$/.test(last) ||
+    !isIsoDate(first) || !isIsoDate(last) ||
     Date.parse(last) - Date.parse(first) !== 6 * 86400000 || isNaN(Date.parse(fetched))) return null;
   const occurrences: Array<DesktopWidgetOccurrence> = [];
   for (const entry of items as Array<Object>) {
@@ -231,11 +285,22 @@ function parseRecentSchedule(value: Object | undefined): DesktopWidgetRecentSche
     const endText = new Date(Date.parse(end) + EAST8_OFFSET_MS).toISOString();
     const date = startText.slice(0, 10);
     if (date < first || date > last) return null;
+    const startPeriod = typeof item['startPeriod'] === 'number' ? item['startPeriod'] as number : 0;
+    const endPeriod = typeof item['endPeriod'] === 'number' ? item['endPeriod'] as number : 0;
+    const periodLabel = startPeriod > 0 && endPeriod >= startPeriod
+      ? (startPeriod === endPeriod ? `第${startPeriod}节` : `第${startPeriod}–${endPeriod}节`)
+      : '';
     occurrences.push({
-      id: id, date: date, courseName: name, location: location,
-      startPeriod: typeof item['startPeriod'] === 'number' ? item['startPeriod'] as number : 0,
-      endPeriod: typeof item['endPeriod'] === 'number' ? item['endPeriod'] as number : 0,
-      periodLabel: '', startTime: startText.slice(11, 16), endTime: endText.slice(11, 16),
+      id: id,
+      date: date,
+      courseName: name,
+      location: location,
+      startPeriod: startPeriod,
+      endPeriod: endPeriod,
+      periodLabel: periodLabel,
+      startTime: startText.slice(11, 16),
+      endTime: endText.slice(11, 16),
+      startAt: start,
       endAt: end,
     });
   }
@@ -284,6 +349,12 @@ export function readDesktopWidgetSnapshot(
   }
 }
 
+function isKnownFormName(value: string): boolean {
+  return value === TODAY_SCHEDULE_FORM ||
+    value === UPCOMING_SCHEDULE_FORM ||
+    value === WEEK_SCHEDULE_FORM;
+}
+
 function readRegistrations(filesDir: string): Array<DesktopWidgetFormRegistration> {
   try {
     const raw = JSON.parse(fs.readTextSync(`${filesDir}/${FORMS_FILE}`)) as Object;
@@ -297,8 +368,7 @@ function readRegistrations(filesDir: string): Array<DesktopWidgetFormRegistratio
       const formName = item['formName'];
       const dimension = item['dimension'];
       if (typeof formId !== 'string' || formId.length === 0 ||
-        typeof formName !== 'string' ||
-        (formName !== TODAY_SCHEDULE_FORM && formName !== WEEK_SCHEDULE_FORM) ||
+        typeof formName !== 'string' || !isKnownFormName(formName) ||
         typeof dimension !== 'number') {
         continue;
       }
@@ -349,11 +419,9 @@ export function createDesktopWidgetFormData(
   formName: string,
   dimension: number,
 ): formBindingData.FormBindingData {
-  let source = EMPTY_SNAPSHOT;
-  let sourceAvailable = false;
+  let source = '';
   try {
     source = fs.readTextSync(`${filesDir}/${SNAPSHOT_FILE}`);
-    sourceAvailable = true;
   } catch (_) {
     // A newly added card renders an empty state until the host publishes V1.
   }
@@ -361,12 +429,8 @@ export function createDesktopWidgetFormData(
   return formBindingData.createFormBindingData({
     formName: formName,
     renderedAt: Date.now(),
-    snapshot: snapshot === null ? EMPTY_SNAPSHOT : source,
-    snapshotAvailable: sourceAvailable && snapshot !== null,
+    snapshot: snapshot === null ? '' : source,
+    snapshotAvailable: snapshot !== null,
     formDimension: dimension,
   });
-}
-
-export function todayEast8Date(): string {
-  return new Date(Date.now() + EAST8_OFFSET_MS).toISOString().slice(0, 10);
 }

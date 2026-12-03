@@ -3,37 +3,16 @@ import '../academic_schedule/recent_schedule_repository.dart';
 import '../../apps/academic_affairs/academic_affairs_models.dart';
 import '../../apps/academic_calendar/academic_calendar_models.dart';
 import '../../apps/academic_calendar/academic_calendar_service.dart';
+import '../../capabilities/academic_schedule/academic_schedule_appearance.dart';
 import '../../capabilities/academic_schedule/academic_schedule_store.dart';
-import '../../capabilities/east8_time.dart';
+import '../../capabilities/academic_schedule/academic_schedule_utils.dart';
 import '../../services/auth_service.dart';
-import '../../services/privacy_agreement_service.dart';
 import '../../services/campus_settings_service.dart';
+import '../../services/logging/logger.dart';
+import '../../services/privacy_agreement_service.dart';
 import '../../services/teaching_schedule_service.dart';
 import 'desktop_widget_models.dart';
-
-import '../../services/logging/logger.dart';
-
-String desktopWidgetDateForInstant(DateTime instant) {
-  final east8 = instant.toUtc().add(east8Offset);
-  return _formatDate(east8);
-}
-
-int? desktopWidgetTeachingWeekForInstant(
-  DateTime instant,
-  DateTime? termStartDate,
-) {
-  if (termStartDate == null) return null;
-  final east8 = instant.toUtc().add(east8Offset);
-  final currentDate = DateTime.utc(east8.year, east8.month, east8.day);
-  final firstWeekStart = DateTime.utc(
-    termStartDate.year,
-    termStartDate.month,
-    termStartDate.day,
-  );
-  final daysSinceTermStart = currentDate.difference(firstWeekStart).inDays;
-  if (daysSinceTermStart < 0) return null;
-  return daysSinceTermStart ~/ DateTime.daysPerWeek + 1;
-}
+import 'desktop_widget_preferences.dart';
 
 String _formatDate(DateTime value) {
   String two(int number) => number.toString().padLeft(2, '0');
@@ -45,7 +24,6 @@ DesktopWidgetScheduleV1 projectDesktopWidgetSchedule({
   required AcademicPersonalSchedule? schedule,
   required DateTime? termStartDate,
   required TeachingSchedule teachingSchedule,
-  int? currentWeek,
 }) {
   if (!signedIn) {
     return DesktopWidgetScheduleV1(
@@ -100,7 +78,7 @@ DesktopWidgetScheduleV1 projectDesktopWidgetSchedule({
           id: '$dateText|$entryIndex',
           date: dateText,
           courseName: courseName,
-          location: entry.location.trim(),
+          location: cleanScheduleLocation(entry.location),
           startPeriod: entry.startPeriod,
           endPeriod: entry.endPeriod,
           periodLabel: _periodLabel(entry.startPeriod, entry.endPeriod),
@@ -124,7 +102,6 @@ DesktopWidgetScheduleV1 projectDesktopWidgetSchedule({
   return DesktopWidgetScheduleV1(
     status: DesktopWidgetScheduleStatus.ready,
     semesterId: schedule.semesterId.trim(),
-    currentWeek: currentWeek,
     firstWeekStartDate:
         firstWeekStart.weekday == DateTime.monday
             ? _formatDate(firstWeekStart)
@@ -132,6 +109,14 @@ DesktopWidgetScheduleV1 projectDesktopWidgetSchedule({
     maxWeek:
         firstWeekStart.weekday == DateTime.monday ? schedule.maxWeek : null,
     occurrences: occurrences,
+    periodTimes: [
+      for (final period in teachingSchedule.periods)
+        DesktopWidgetPeriodTimeV1(
+          period: period.period,
+          startTime: period.startText,
+          endTime: period.endText,
+        ),
+    ],
   );
 }
 
@@ -147,34 +132,46 @@ typedef DesktopWidgetTermStartReader =
     Future<DateTime?> Function(String accountKey, String semesterLabel);
 typedef DesktopWidgetScheduleModeReader =
     Future<TeachingScheduleMode> Function(String accountKey);
+typedef DesktopWidgetUserEditsReader =
+    Future<RecentScheduleUserEdits> Function(
+      String accountKey,
+      String semesterId,
+    );
+typedef DesktopWidgetStyleReader = Future<DesktopWidgetStyleV1> Function();
 
 class DesktopWidgetProjectionService {
   final DesktopWidgetAccountKeyReader _readAccountKey;
   final DesktopWidgetScheduleReader _readSchedule;
   final DesktopWidgetTermStartReader _readTermStartDate;
   final DesktopWidgetScheduleModeReader _readScheduleMode;
+  final DesktopWidgetUserEditsReader? _readUserEdits;
   final DateTime Function() _clock;
   final Future<RecentScheduleWindow?> Function(String)? _readRecentSchedule;
   final bool Function(String, RecentScheduleWindow)? _isRecentFresh;
   final Future<AcademicCalendarData?> Function(String, String)? _readCalendar;
+  final DesktopWidgetStyleReader? _readStyle;
 
   DesktopWidgetProjectionService({
     required DesktopWidgetAccountKeyReader readAccountKey,
     required DesktopWidgetScheduleReader readSchedule,
     required DesktopWidgetTermStartReader readTermStartDate,
     required DesktopWidgetScheduleModeReader readScheduleMode,
+    DesktopWidgetUserEditsReader? readUserEdits,
     DateTime Function()? clock,
     Future<RecentScheduleWindow?> Function(String)? readRecentSchedule,
     bool Function(String, RecentScheduleWindow)? isRecentFresh,
     Future<AcademicCalendarData?> Function(String, String)? readCalendar,
+    DesktopWidgetStyleReader? readStyle,
   }) : _readAccountKey = readAccountKey,
        _readSchedule = readSchedule,
        _readTermStartDate = readTermStartDate,
        _readScheduleMode = readScheduleMode,
+       _readUserEdits = readUserEdits,
        _clock = clock ?? DateTime.now,
        _readRecentSchedule = readRecentSchedule,
        _isRecentFresh = isRecentFresh,
-       _readCalendar = readCalendar;
+       _readCalendar = readCalendar,
+       _readStyle = readStyle;
 
   factory DesktopWidgetProjectionService.forHost() {
     final scheduleStore = AcademicScheduleStore();
@@ -189,19 +186,37 @@ class DesktopWidgetProjectionService {
       readSchedule: scheduleStore.readCachedCurrentSchedule,
       readTermStartDate: calendarService.readCachedTermStartDateForSemester,
       readScheduleMode: (_) => campusSettings.scheduleModeFor(),
+      readUserEdits: scheduleStore.readRecentScheduleUserEdits,
       readRecentSchedule: RecentScheduleRepository.instance.read,
       isRecentFresh: RecentScheduleRepository.instance.isFresh,
       readCalendar: calendarService.readCachedCalendarForSemester,
+      readStyle: () async {
+        final widgetPrefs = await DesktopWidgetPreferencesStore.read();
+        final palette =
+            (await AcademicScheduleAppearanceStore.read()).palette.id;
+        return DesktopWidgetStyleV1(
+          palette: palette,
+          showWeekend: widgetPrefs.showWeekend,
+          showTomorrowWhenDone: widgetPrefs.showTomorrowWhenDone,
+          backgroundOpacity: widgetPrefs.backgroundOpacity,
+        );
+      },
     );
   }
 
   Future<DesktopWidgetSnapshotV1> build() async {
     final now = _clock();
     final accountKey = (await _readAccountKey())?.trim();
-    final recent =
-        accountKey == null || accountKey.isEmpty
-            ? null
-            : await _readRecentSchedule?.call(accountKey);
+    RecentScheduleWindow? recent;
+    if (accountKey != null && accountKey.isNotEmpty) {
+      try {
+        recent = await _readRecentSchedule?.call(accountKey);
+      } catch (diagnosticError, diagnosticStack) {
+        AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
+        // A ROOMIS cache failure must not suppress the academic snapshot.
+        recent = null;
+      }
+    }
     DesktopWidgetScheduleV1 scheduleProjection;
     AcademicPersonalSchedule? academicForRecent;
     DateTime? termStartForRecent;
@@ -247,10 +262,6 @@ class DesktopWidgetProjectionService {
               schedule: schedule,
               termStartDate: termStartDate,
               teachingSchedule: teachingForRecent,
-              currentWeek: desktopWidgetTeachingWeekForInstant(
-                now,
-                termStartDate,
-              ),
             );
           }
         }
@@ -263,6 +274,7 @@ class DesktopWidgetProjectionService {
     }
 
     AcademicCalendarData? calendarForRecent;
+    RecentScheduleUserEdits? userEditsForRecent;
     if (recent != null && academicForRecent != null) {
       try {
         calendarForRecent = await _readCalendar?.call(
@@ -272,6 +284,24 @@ class DesktopWidgetProjectionService {
       } catch (diagnosticError, diagnosticStack) {
         AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
         // A calendar cache failure does not hide the dated widget courses.
+      }
+      if (_readUserEdits != null) {
+        try {
+          userEditsForRecent = await _readUserEdits(
+            accountKey!,
+            academicForRecent.semesterId,
+          );
+        } catch (diagnosticError, diagnosticStack) {
+          AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
+        }
+      }
+    }
+    DesktopWidgetStyleV1 style = const DesktopWidgetStyleV1();
+    if (_readStyle != null) {
+      try {
+        style = await _readStyle();
+      } catch (diagnosticError, diagnosticStack) {
+        AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       }
     }
     return DesktopWidgetSnapshotV1(
@@ -286,10 +316,12 @@ class DesktopWidgetProjectionService {
                 termStartForRecent,
                 teachingForRecent,
                 calendarForRecent,
+                userEditsForRecent,
               ),
       recentScheduleFresh:
           recent != null &&
           (_isRecentFresh?.call(accountKey!, recent) ?? false),
+      style: style,
     );
   }
 }
@@ -300,6 +332,7 @@ RecentScheduleWindow _projectRecentWindowForWidget(
   DateTime? termStart,
   TeachingSchedule? teaching,
   AcademicCalendarData? calendar,
+  RecentScheduleUserEdits? userEdits,
 ) {
   final parsedFirst = DateTime.parse(window.startDate);
   final first = DateTime.utc(
@@ -325,16 +358,18 @@ RecentScheduleWindow _projectRecentWindowForWidget(
       teachingWeek: teachingWeek,
       teaching: teaching,
       holiday: calendar?.weekFor(date)?.isHoliday ?? false,
+      userEdits: userEdits,
     );
     for (final course in groupRecentCourseRows(day.courses)) {
       courses.add(
         RecentCourse(
           id: course.id,
           name: course.name,
-          location:
-              course.id.startsWith('roomis:')
-                  ? course.location.split(' · ').first.trim()
-                  : course.location.trim(),
+          location: cleanScheduleLocation(
+            course.id.startsWith('roomis:')
+                ? course.location.split(' · ').first
+                : course.location,
+          ),
           start: course.start,
           end: course.end,
           startPeriod: course.startPeriod,

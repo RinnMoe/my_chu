@@ -7,8 +7,9 @@ import android.content.ComponentName
 import android.content.SharedPreferences
 import android.os.Build
 import android.widget.RemoteViews
-import moe.rinn.mychu.desktopwidgets.WeekScheduleWidgetReceiver
 import moe.rinn.mychu.desktopwidgets.TodayScheduleWidgetReceiver
+import moe.rinn.mychu.desktopwidgets.UpcomingScheduleWidgetReceiver
+import moe.rinn.mychu.desktopwidgets.WeekScheduleWidgetReceiver
 
 class MyChuApplication : Application() {
     override fun onCreate() {
@@ -39,8 +40,20 @@ class MyChuApplication : Application() {
             TodayScheduleWidgetReceiver::class.java,
             R.layout.today_schedule_widget_preview,
         )
-        publishWidgetPreviewOnce(preferences, widgetManager, "week_schedule_published_v1",
-            WeekScheduleWidgetReceiver::class.java, R.layout.week_schedule_widget_preview)
+        publishWidgetPreviewOnce(
+            preferences,
+            widgetManager,
+            UPCOMING_SCHEDULE_PREVIEW_ATTEMPTED,
+            UpcomingScheduleWidgetReceiver::class.java,
+            R.layout.upcoming_schedule_widget_preview,
+        )
+        publishWidgetPreviewOnce(
+            preferences,
+            widgetManager,
+            WEEK_SCHEDULE_PREVIEW_ATTEMPTED,
+            WeekScheduleWidgetReceiver::class.java,
+            R.layout.week_schedule_widget_preview,
+        )
     }
 
     private fun publishWidgetPreviewOnce(
@@ -64,6 +77,10 @@ class MyChuApplication : Application() {
 
     private companion object {
         const val PREVIEW_PREFERENCES = "desktop_widget_previews"
-        const val TODAY_SCHEDULE_PREVIEW_ATTEMPTED = "today_schedule_published_v6"
+
+        /** Bumped whenever a preview layout changes so existing installs republish. */
+        const val TODAY_SCHEDULE_PREVIEW_ATTEMPTED = "today_schedule_published_v9"
+        const val UPCOMING_SCHEDULE_PREVIEW_ATTEMPTED = "upcoming_schedule_published_v2"
+        const val WEEK_SCHEDULE_PREVIEW_ATTEMPTED = "week_schedule_published_v4"
     }
 }

@@ -304,14 +304,14 @@ class _AcademicScheduleHomeModuleState
         AcademicCalendarData? cachedCalendar;
         CurrentTeachingWeek? teachingWeek;
         TeachingScheduleMode? scheduleMode;
+        RecentScheduleUserEdits? userEdits;
         try {
-          if (window.courses.any(
-            (course) =>
-                recentScheduleDate(course.start) == recentScheduleDate(now),
-          )) {
-            academic = await _store.readCachedCurrentSchedule(accountKey);
-          }
+          academic = await _store.readCachedCurrentSchedule(accountKey);
           if (academic != null) {
+            userEdits = await _store.readRecentScheduleUserEdits(
+              accountKey,
+              academic.semesterId,
+            );
             final calendarService = AcademicCalendarService();
             if (widget.calendarState == null) {
               cachedCalendar = await calendarService
@@ -352,6 +352,7 @@ class _AcademicScheduleHomeModuleState
               widget.calendarState?.isHoliday ??
               cachedCalendar?.weekFor(now)?.isHoliday ??
               false,
+          userEdits: userEdits,
         );
         final rows = groupRecentCourseRows(day.courses);
         final week =
@@ -481,6 +482,15 @@ class _AcademicScheduleHomeModuleState
         throw const AcademicCalendarException('当前教学周暂不可用');
       }
       final scheduleMode = await campusSettingsService.scheduleModeFor();
+      RecentScheduleUserEdits? fallbackUserEdits;
+      try {
+        fallbackUserEdits = await _store.readRecentScheduleUserEdits(
+          accountKey,
+          schedule.semesterId,
+        );
+      } catch (diagnosticError, diagnosticStack) {
+        AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
+      }
       final academicNow = now;
       final day = resolveRecentScheduleDay(
         date: academicNow,
@@ -492,6 +502,7 @@ class _AcademicScheduleHomeModuleState
         ),
         teaching: teachingScheduleFor(scheduleMode),
         holiday: holiday,
+        userEdits: fallbackUserEdits,
       );
       final courses = <AcademicPersonalScheduleEntry>[
         for (final course in day.courses)
@@ -506,7 +517,7 @@ class _AcademicScheduleHomeModuleState
         _allCourses = schedule?.entries ?? const [];
         _semesterId = schedule?.semesterId ?? '';
         _scheduleMode = scheduleMode;
-        _holiday = holiday;
+        _holiday = holiday && courses.isEmpty;
         _calendarUnavailable = false;
         _projectionNow = academicNow;
         _loading = false;

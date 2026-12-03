@@ -14,11 +14,35 @@
     },
     {
       "name": "DesktopWidgetFormAbility_desc",
-      "value": "Provides a desktop schedule card"
+      "value": "Provides today's, upcoming, and weekly schedule cards"
     },
     {
       "name": "location_permission_reason",
       "value": "Used to show your current location when you request it on the map."
+    },
+    {
+      "name": "today_schedule_widget_label",
+      "value": "Today's Schedule"
+    },
+    {
+      "name": "today_schedule_widget_description",
+      "value": "Today's classes and times"
+    },
+    {
+      "name": "upcoming_schedule_widget_label",
+      "value": "Upcoming Classes"
+    },
+    {
+      "name": "upcoming_schedule_widget_description",
+      "value": "Today and tomorrow at a glance"
+    },
+    {
+      "name": "week_schedule_widget_label",
+      "value": "Week Schedule"
+    },
+    {
+      "name": "week_schedule_widget_description",
+      "value": "Full weekly class grid"
     }
   ]
 }

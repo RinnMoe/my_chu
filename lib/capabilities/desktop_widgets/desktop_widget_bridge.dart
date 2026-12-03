@@ -2,22 +2,90 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../../services/logging/logger.dart';
+import '../../services/platform_compatibility_service.dart';
 import 'desktop_widget_models.dart';
+import 'desktop_widget_preferences.dart';
 import 'desktop_widget_projection.dart';
+
+const desktopWidgetSettingsTargetToday = 'settings.desktop_widgets.today';
+const desktopWidgetSettingsTargetUpcoming = 'settings.desktop_widgets.upcoming';
+const desktopWidgetSettingsTargetWeek = 'settings.desktop_widgets.week';
+
+enum DesktopWidgetKind {
+  today('today'),
+  upcoming('upcoming'),
+  week('week');
+
+  const DesktopWidgetKind(this.id);
+  final String id;
+}
+
+DesktopWidgetKind? desktopWidgetKindFromId(String? id) {
+  final normalized = id?.trim();
+  for (final kind in DesktopWidgetKind.values) {
+    if (kind.id == normalized) return kind;
+  }
+  return null;
+}
+
+DesktopWidgetKind? desktopWidgetSettingsKindForTargetId(String targetId) =>
+    switch (targetId) {
+      desktopWidgetSettingsTargetToday => DesktopWidgetKind.today,
+      desktopWidgetSettingsTargetUpcoming => DesktopWidgetKind.upcoming,
+      desktopWidgetSettingsTargetWeek => DesktopWidgetKind.week,
+      _ => null,
+    };
 
 class DesktopWidgetBridge {
   static const _channel = MethodChannel('mychu/desktop_widgets');
+  static bool _initialized = false;
 
   static bool get isSupported =>
-      !kIsWeb &&
-      (defaultTargetPlatform == TargetPlatform.android ||
-          defaultTargetPlatform.name == 'ohos');
+      PlatformCompatibilityService.isAndroid ||
+      PlatformCompatibilityService.isHarmony;
+
+  static void initialize() {
+    if (_initialized || !isSupported) return;
+    _initialized = true;
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'preferencesChanged') {
+        await DesktopWidgetPreferencesStore.reloadFromHost();
+        DesktopWidgetPreferences.revision.value++;
+      }
+    });
+  }
 
   static Future<void> publish(DesktopWidgetSnapshotV1 snapshot) async {
     if (!isSupported) return;
     await _channel.invokeMethod<void>('publishSnapshot', {
       'snapshot': snapshot.encode(),
     });
+  }
+
+  static Future<bool> openWallpaperSettings({
+    DesktopWidgetKind initialKind = DesktopWidgetKind.today,
+  }) async {
+    if (!PlatformCompatibilityService.isAndroid) return false;
+    try {
+      return await _channel.invokeMethod<bool>('openWallpaperSettings', {
+            'initialKind': initialKind.id,
+          }) ==
+          true;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
+      return false;
+    }
+  }
+
+  static Future<void> notifyPreferencesChanged() async {
+    if (!PlatformCompatibilityService.isAndroid) return;
+    try {
+      await _channel.invokeMethod<void>('notifyPreferencesChanged');
+    } on Object catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
+    }
   }
 }
 
@@ -31,6 +99,11 @@ class DesktopWidgetSyncService {
   static int _generation = 0;
   static int _clearingSchedule = 0;
 
+  /// [DesktopWidgetSnapshotV1.signature] of the last successfully published
+  /// payload. Rebuilding on every host revision used to rewrite the native
+  /// snapshot and re-render both providers even when nothing had changed.
+  static String? _publishedSignature;
+
   @visibleForTesting
   static Future<DesktopWidgetSnapshotV1> Function()? debugBuildSnapshot;
 
@@ -40,6 +113,7 @@ class DesktopWidgetSyncService {
     _refreshAgain = false;
     _generation = 0;
     _clearingSchedule = 0;
+    _publishedSignature = null;
     debugBuildSnapshot = null;
   }
 
@@ -62,7 +136,10 @@ class DesktopWidgetSyncService {
           if (generation != _generation) {
             continue;
           }
+          final signature = snapshot.signature;
+          if (signature == _publishedSignature) continue;
           await DesktopWidgetBridge.publish(snapshot);
+          _publishedSignature = signature;
         } on Object catch (error, diagnosticStack) {
           AppLogger.error(
             error,
@@ -83,14 +160,16 @@ class DesktopWidgetSyncService {
     _refreshAgain = false;
     _clearingSchedule++;
     try {
-      await DesktopWidgetBridge.publish(
-        DesktopWidgetSnapshotV1(
-          generatedAt: DateTime.now().toUtc(),
-          schedule: DesktopWidgetScheduleV1(
-            status: DesktopWidgetScheduleStatus.signedOut,
-          ),
+      final cleared = DesktopWidgetSnapshotV1(
+        generatedAt: DateTime.now().toUtc(),
+        schedule: DesktopWidgetScheduleV1(
+          status: DesktopWidgetScheduleStatus.signedOut,
         ),
       );
+      // Clearing is unconditional: the caller is asserting that the previous
+      // identity's courses must disappear even if the payload looks unchanged.
+      await DesktopWidgetBridge.publish(cleared);
+      _publishedSignature = cleared.signature;
     } on Object catch (error, diagnosticStack) {
       AppLogger.error(
         error,

@@ -18,21 +18,32 @@ Future<List<RecentScheduleDay>> loadRecentScheduleDays(
   Future<CurrentTeachingWeek?> Function(String)? readTeachingWeek,
   Future<DateTime?> Function(String, String)? readTermStartDate,
   Future<TeachingScheduleMode> Function(String)? readMode,
+  Future<RecentScheduleUserEdits> Function(String, String)? readUserEdits,
   RecentScheduleRepository? repository,
   void Function(Object)? onAcademicFailure,
 }) async {
   final store = repository ?? RecentScheduleRepository.instance;
   final window = await store.read(accountKey);
+  final scheduleStore = AcademicScheduleStore();
   AcademicPersonalSchedule? academic;
   CurrentTeachingWeek? week;
   TeachingSchedule? teaching;
   AcademicCalendarData? cachedCalendar;
+  RecentScheduleUserEdits? userEdits;
   var holiday = false;
   if (dates.isNotEmpty) {
     try {
       academic = await (readSchedule ??
-          AcademicScheduleStore().readCachedCurrentSchedule)(accountKey);
+          scheduleStore.readCachedCurrentSchedule)(accountKey);
       if (academic != null) {
+        if (readUserEdits != null) {
+          userEdits = await readUserEdits(accountKey, academic.semesterId);
+        } else if (readSchedule == null) {
+          userEdits = await scheduleStore.readRecentScheduleUserEdits(
+            accountKey,
+            academic.semesterId,
+          );
+        }
         final hasUncoveredDate = dates.any(
           (date) => window?.covers(date) != true,
         );
@@ -94,6 +105,7 @@ Future<List<RecentScheduleDay>> loadRecentScheduleDays(
         teachingWeek: week,
         teaching: teaching,
         holiday: cachedCalendar?.weekFor(date)?.isHoliday ?? holiday,
+        userEdits: userEdits,
       ),
   ];
 }

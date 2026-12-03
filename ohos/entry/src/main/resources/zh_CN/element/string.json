@@ -14,11 +14,35 @@
     },
     {
       "name": "DesktopWidgetFormAbility_desc",
-      "value": "提供桌面课表和快捷功能卡片"
+      "value": "提供今日课表、近日课程与周课表桌面卡片"
     },
     {
       "name": "location_permission_reason",
       "value": "用于地图中显示你主动查询的当前位置。"
+    },
+    {
+      "name": "today_schedule_widget_label",
+      "value": "今日课表"
+    },
+    {
+      "name": "today_schedule_widget_description",
+      "value": "今天的课程与上课时间"
+    },
+    {
+      "name": "upcoming_schedule_widget_label",
+      "value": "近日课程"
+    },
+    {
+      "name": "upcoming_schedule_widget_description",
+      "value": "今天与明天的课程一览"
+    },
+    {
+      "name": "week_schedule_widget_label",
+      "value": "周课表"
+    },
+    {
+      "name": "week_schedule_widget_description",
+      "value": "整周课程安排"
     }
   ]
 }

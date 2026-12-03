@@ -332,7 +332,6 @@ class AuthLifecycleService {
     } finally {
       try {
         await clearWidgetFuture;
-        await DesktopWidgetSyncService.clearSchedule();
       } catch (error, diagnosticStack) {
         AppLogger.error(
           error,
