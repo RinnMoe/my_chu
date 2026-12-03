@@ -325,6 +325,19 @@ class AccountNetworkSession {
           continue;
         }
         final scope = definition.scopeFor(definition.seedUri);
+        if (definition.sessionMaterializer.tokenMaterializer is TokenFromJson) {
+          final cookies = await store
+              .cookieJar(definition.id, scope: scope)
+              .snapshot();
+          for (final cookie in cookies) {
+            _cookies.seedAt(
+              cookie.domain,
+              cookie.path,
+              '${cookie.name}=${cookie.value}',
+            );
+          }
+          continue;
+        }
         final header = await store
             .cookieJar(definition.id, scope: scope)
             .headerFor(definition.seedUri);

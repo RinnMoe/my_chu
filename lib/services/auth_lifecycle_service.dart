@@ -7,6 +7,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../capabilities/academic_schedule/classroom_playback_store.dart';
 import '../capabilities/academic_schedule/recent_schedule_repository.dart';
 import '../capabilities/desktop_widgets/desktop_widget_bridge.dart';
 import '../models/account.dart';
@@ -201,6 +202,15 @@ class AuthLifecycleService {
     await DesktopWidgetSyncService.clearSchedule();
     await RecentScheduleRepository.instance.clear();
     try {
+      await ClassroomPlaybackStore.clearAll();
+    } catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(
+        diagnosticError,
+        stackTrace: diagnosticStack,
+        context: '清理课堂回放进度失败',
+      );
+    }
+    try {
       await TimeReminderService.clearAll();
     } catch (diagnosticError, diagnosticStack) {
       AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
@@ -283,6 +293,15 @@ class AuthLifecycleService {
         error,
         stackTrace: diagnosticStack,
         context: '退出登录清理最近课表失败 (${error.runtimeType})',
+      );
+    }
+    try {
+      await ClassroomPlaybackStore.clearAll();
+    } catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(
+        diagnosticError,
+        stackTrace: diagnosticStack,
+        context: '清理课堂回放进度失败',
       );
     }
     final initialResetFuture = WebViewCookieCoordinator.resetCookies();

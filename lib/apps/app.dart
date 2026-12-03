@@ -171,6 +171,9 @@ class AppMetadata {
     if (iconCodePoint == Icons.mail_outline.codePoint) {
       return Icons.mail_outline;
     }
+    if (iconCodePoint == Icons.auto_stories_outlined.codePoint) {
+      return Icons.auto_stories_outlined;
+    }
     return Icons.extension_outlined;
   }
 

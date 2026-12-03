@@ -278,11 +278,43 @@ class _AuthenticatedWebViewPageState extends State<AuthenticatedWebViewPage>
         ),
       ]);
 
+  /// Builds a document-start seed script when the service policy declares
+  /// `sessionStorage` token injection for its SPA.
+  UserScript? get _jsonTokenWebViewSeedScript {
+    final policy = _definition.sessionMaterializer.tokenMaterializer;
+    if (policy is! TokenFromJson) return null;
+    final seed = policy.webViewStorage;
+    if (seed == null) return null;
+    final token = _preparedLoad?.headers[policy.headerName];
+    if (token == null || token.isEmpty) return null;
+    final payload = <String, Object?>{
+      ...seed.extraFields,
+      seed.tokenField: token,
+    };
+    return UserScript(
+      // The SPA's router checks its persisted token before requesting menus.
+      // Seed the acquired host lease before that guard can redirect to login.
+      source: '''
+(() => {
+  if (location.origin !== ${jsonEncode('https://${_definition.host}')} ||
+      !location.pathname.startsWith(${jsonEncode(seed.pathPrefix)})) return;
+  try {
+    sessionStorage.setItem(${jsonEncode(seed.storageKey)}, ${jsonEncode(jsonEncode(payload))});
+  } catch (_) {}
+})();
+''',
+      injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+      forMainFrameOnly: true,
+    );
+  }
+
   UnmodifiableListView<UserScript> get _initialUserScripts {
     final identityEpoch = _webViewIdentityEpoch;
+    final jsonTokenSeedScript = _jsonTokenWebViewSeedScript;
     return UnmodifiableListView<UserScript>([
       ..._privacyUserScripts,
       WebViewErrorReporting.script,
+      if (jsonTokenSeedScript != null) jsonTokenSeedScript,
       if (identityEpoch != null &&
           _definition.webViewBootstrapMode == WebViewBootstrapMode.browserRelay)
         UserScript(
@@ -749,12 +781,25 @@ class _AuthenticatedWebViewPageState extends State<AuthenticatedWebViewPage>
       );
       final uri = bootstrap.sessionUri ?? originalUri ?? bootstrap.entryUri;
       _armSessionLanding(requestedUri, bootstrap);
-      await controller.loadUrl(
-        urlRequest: URLRequest(
-          url: WebUri(uri.toString()),
-          headers: bootstrap.initialHeaders,
-        ),
-      );
+      if (_definition.sessionMaterializer.tokenMaterializer is TokenFromJson) {
+        if (!mounted || _disposed) return;
+        setState(() {
+          _controller = null;
+          _webViewIdentityEpoch = bootstrap.identityEpoch;
+          _preparedLoad = _PreparedWebViewLoad(
+            uri: uri,
+            headers: bootstrap.initialHeaders,
+          );
+          _webViewGeneration++;
+        });
+      } else {
+        await controller.loadUrl(
+          urlRequest: URLRequest(
+            url: WebUri(uri.toString()),
+            headers: bootstrap.initialHeaders,
+          ),
+        );
+      }
       UsageAnalyticsService.recordReliability(
         ReliabilityEvent.recovery(
           source: 'webview',

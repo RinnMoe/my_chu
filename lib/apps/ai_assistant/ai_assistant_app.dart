@@ -15,6 +15,7 @@ final AppDefinition aiAssistantApp = AppDefinition(
     iconCodePoint: Icons.auto_awesome_outlined.codePoint,
     category: AppCategory.life,
     developmentFlag: DevelopmentFlag.beta,
+    BETA_DES: '问 Yui 是基于 Deepseek 开发的AI助手，目前还在早期开发阶段。',
     defaultPinned: false,
   ),
   builder: (_) => const ChatDemoPage(),

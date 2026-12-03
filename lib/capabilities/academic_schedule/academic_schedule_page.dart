@@ -54,6 +54,7 @@ import 'academic_schedule_cell_colors.dart';
 import 'academic_schedule_appearance.dart';
 import 'academic_schedule_background.dart';
 import 'academic_schedule_style.dart';
+import 'course_record_page.dart';
 
 typedef AcademicScheduleAccountKeyLoader = Future<String?> Function();
 typedef AcademicScheduleCalendarLoader =
@@ -1246,6 +1247,35 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
     );
   }
 
+  Future<void> _openCourseRecord(
+    AcademicPersonalScheduleEntry entry, {
+    BuildContext? overlayContext,
+  }) async {
+    final now = _clock();
+    final monday = DateTime(
+      now.year,
+      now.month,
+      now.day,
+    ).subtract(Duration(days: now.weekday - 1));
+    final weekStart = _selectedWeek == null
+        ? monday
+        : _weekStartDate(_selectedWeek!) ?? monday;
+    final date = weekStart.add(Duration(days: entry.weekday.clamp(1, 7) - 1));
+    if (overlayContext != null) Navigator.of(overlayContext).pop();
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CourseRecordPage(
+          entry: entry,
+          semesterId: _schedule?.semesterId ?? '',
+          date: date,
+          courses: _schedule?.entries ?? const [],
+          scheduleMode: _scheduleMode,
+        ),
+      ),
+    );
+  }
+
   void _toggleScope() {
     final nextScope =
         _scope == AcademicScheduleScope.personal
@@ -2356,6 +2386,15 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
             children: [
               if (!isClassSchedule)
                 OutlinedButton.icon(
+                  onPressed: () => unawaited(_openCourseRecord(
+                    entry,
+                    overlayContext: closeOverlay ? sheetContext : null,
+                  )),
+                  icon: const Icon(Icons.edit_note_outlined),
+                  label: const Text('课程记录'),
+                ),
+              if (!isClassSchedule)
+                OutlinedButton.icon(
                   onPressed: () {
                     if (closeOverlay) Navigator.of(sheetContext).pop();
                     unawaited(_openCourseEditor(detailSources.first));
@@ -2481,6 +2520,15 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
                   spacing: 8,
                   runSpacing: 8,
                   children: [
+                    if (!isClassSchedule)
+                      OutlinedButton.icon(
+                        onPressed: () => unawaited(_openCourseRecord(
+                          entry,
+                          overlayContext: sheetContext,
+                        )),
+                        icon: const Icon(Icons.edit_note_outlined),
+                        label: const Text('课程记录'),
+                      ),
                     if (!isClassSchedule)
                       OutlinedButton.icon(
                         onPressed: () {

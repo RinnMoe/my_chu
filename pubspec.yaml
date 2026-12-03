@@ -60,6 +60,11 @@ dependencies:
   material_symbols_icons: 4.2960.0
   # 校园邮箱：纯 Dart IMAP/SMTP/MIME 客户端，支持收发邮件。
   enough_mail: ^2.1.7
+  # Android-only native classroom replay. Versions are pinned together because
+  # newer transitive constraints would force upgrades of shared dependencies.
+  chewie: 1.13.1
+  video_player: 2.11.1
+  wakelock_plus: 1.5.2
 
 dev_dependencies:
   flutter_test:

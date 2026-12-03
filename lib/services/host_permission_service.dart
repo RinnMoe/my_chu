@@ -195,9 +195,16 @@ class HostPermissionService {
   /// Requests microphone access for the embedded AI page's voice input.
   Future<HostPermissionFeatureResult> requestMicrophonePermission({
     HostPermissionPurposePresenter? presentPurpose,
-  }) => _requestFeatureLocked([
-    microphonePurpose,
-  ], presentPurpose: presentPurpose);
+  }) {
+    if (_hostPlatform != HostPlatform.android) {
+      return Future.value(HostPermissionFeatureResult.unsupported);
+    }
+    return _serialize(
+      () => _requestFeatureLocked([
+        microphonePurpose,
+      ], presentPurpose: presentPurpose),
+    );
+  }
 
   Future<void> requestInitialHomePermissions({
     HostPermissionPurposePresenter? presentPurpose,

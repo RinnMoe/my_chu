@@ -9,6 +9,7 @@ import '../../services/deepseek_speech_service.dart';
 import '../../services/file_save_service.dart';
 
 import '../../services/logging/logger.dart';
+import 'chat_demo_feedback_tool.dart';
 import 'chat_demo_page.dart';
 
 /// Android 原生 WebMessageListener 的最小宿主桥。
@@ -22,12 +23,14 @@ class ChatDemoBridge {
     required this.origin,
     required this.onClose,
     required this.onOpenSettings,
+    this.feedbackToolHandler,
   });
 
   final InAppWebViewController controller;
   final String origin;
   final Future<bool> Function() onClose;
   final bool Function() onOpenSettings;
+  final ChatDemoFeedbackToolHandler? feedbackToolHandler;
 
   WebMessageListener? _listener;
 
@@ -120,6 +123,22 @@ class ChatDemoBridge {
           return;
         case 'speech.transcribe':
           await _transcribe(id, params, replyProxy);
+          return;
+        case 'tool.feedback.list':
+          final listHandler = feedbackToolHandler;
+          if (listHandler == null) {
+            _reply(replyProxy, null, id: id, error: 'unsupported_method');
+            return;
+          }
+          _reply(replyProxy, await listHandler.listProposals(params), id: id);
+          return;
+        case 'tool.feedback.submit':
+          final submitHandler = feedbackToolHandler;
+          if (submitHandler == null) {
+            _reply(replyProxy, null, id: id, error: 'unsupported_method');
+            return;
+          }
+          _reply(replyProxy, await submitHandler.submitProposal(params), id: id);
           return;
         default:
           _reply(replyProxy, null, id: id, error: 'unsupported_method');
@@ -217,5 +236,6 @@ class ChatDemoBridge {
   void dispose() {
     _listener?.dispose();
     _listener = null;
+    feedbackToolHandler?.dispose();
   }
 }

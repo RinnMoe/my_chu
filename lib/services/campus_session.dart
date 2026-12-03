@@ -238,6 +238,11 @@ class CampusSession {
         void seedServiceSession() {
           final cookieHeader = serviceSession?.cookieHeader;
           if (cookieHeader == null || cookieHeader.isEmpty) return;
+          if (definition.sessionMaterializer.tokenMaterializer is TokenFromJson) {
+            // These cookies retain their server-declared paths in the store.
+            // AccountNetworkSession loads that store before sending requests.
+            return;
+          }
           final scope = definition.scopeFor(uri);
           if (scope is PathPrefixSessionScope) {
             transport.seedScoped(uri, scope.prefix, cookieHeader);

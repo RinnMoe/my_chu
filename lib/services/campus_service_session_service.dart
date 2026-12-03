@@ -17,6 +17,7 @@ import 'login_required_notifier.dart';
 import 'mobile_campus_request_signer.dart';
 import 'federated_session.dart';
 import 'oidc_code_session.dart';
+import 'json_token_session.dart';
 import 'network_self_service_auth_service.dart';
 import 'persistent_campus_cookie_jar.dart';
 import 'scoped_cookie_jar.dart';
@@ -32,12 +33,16 @@ class CampusServiceSession {
   /// 会话 URL 型服务的播种入口：认证 WebView 打开该短时地址后由服务端或
   /// 平台 SPA 完成登录。凭证值只停留在共享会话和宿主 WebView 桥内。
   final Uri? sessionUri;
+  final DateTime? expiresAt;
+  final List<FederatedSetCookieEvent> cookieEvents;
   final MaterializationRevisionStamp? materializationStamp;
 
   const CampusServiceSession({
     required this.cookieHeader,
     this.headers = const {},
     this.sessionUri,
+    this.expiresAt,
+    this.cookieEvents = const [],
     this.materializationStamp,
   });
 
@@ -47,6 +52,8 @@ class CampusServiceSession {
     cookieHeader: cookieHeader,
     headers: headers,
     sessionUri: sessionUri,
+    expiresAt: expiresAt,
+    cookieEvents: cookieEvents,
     materializationStamp: stamp,
   );
 }
@@ -813,7 +820,7 @@ class CampusSessionService {
         CookieMaterializer() => cookies.isNotEmpty,
         HeaderFromCookie(:final headerName) =>
           headers[headerName]?.isNotEmpty ?? false,
-        TokenFromRedirect(:final headerName) =>
+        TokenMaterializer(:final headerName) =>
           headers[headerName]?.isNotEmpty ?? false,
         CompositeMaterializer(:final materializers) => materializers.every(
           visit,
@@ -855,7 +862,7 @@ class CampusSessionService {
           for (final child in materializers) {
             await visit(child);
           }
-        case TokenFromRedirect(:final headerName, :final prefix):
+        case TokenMaterializer(:final headerName, :final prefix):
           final artifact = await store.artifacts.read(definition.id);
           if (artifact != null) {
             headers[headerName] = '$prefix${artifact.rawValue}';
@@ -946,6 +953,8 @@ class CampusSessionService {
               materializer,
               authCookies,
             )
+            : materializer.tokenMaterializer is TokenFromJson
+            ? await _exchangeJsonTokenSession(definition, store, authCookies)
             : materializer.containsWebViewSessionMaterializer
             ? await _exchangeQualityAssuranceSession(authCookies)
             : await _exchangeFederatedSessionWithState(definition, authCookies);
@@ -1022,6 +1031,38 @@ class CampusSessionService {
     );
   }
 
+  static Future<(CampusServiceSession?, bool)> _exchangeJsonTokenSession(
+    CampusServiceDefinition definition,
+    CampusSessionStore store,
+    String rootCookies,
+  ) async {
+    final policy =
+        definition.sessionMaterializer.tokenMaterializer as TokenFromJson;
+    final cookies = await store
+        .cookieJar(
+          definition.id,
+          scope: definition.scopeFor(definition.seedUri),
+        )
+        .headerFor(policy.tokenUri);
+    final result = await JsonTokenSession.acquire(
+      definition,
+      policy,
+      rootCookies,
+      serviceCookies: cookies,
+    );
+    return (
+      result.token == null
+          ? null
+          : CampusServiceSession(
+            cookieHeader: result.cookieHeader,
+            headers: {policy.headerName: '${policy.prefix}${result.token}'},
+            expiresAt: result.expiresAt,
+            cookieEvents: result.cookieEvents,
+          ),
+      result.authExpired,
+    );
+  }
+
   static Future<_CredentialPersistenceResult> _persistCredentialInSessionStore({
     required CampusSessionStore store,
     required CampusServiceId serviceId,
@@ -1084,7 +1125,7 @@ class CampusSessionService {
     if (definition.sessionMaterializer.containsWebViewSessionMaterializer) {
       return const _CredentialPersistenceResult(committed: true);
     }
-    final tokenMaterializer = definition.sessionMaterializer.tokenFromRedirect;
+    final tokenMaterializer = definition.sessionMaterializer.tokenMaterializer;
     final accessToken =
         tokenMaterializer == null
             ? null
@@ -1102,7 +1143,27 @@ class CampusSessionService {
       store.accountKey,
     );
     try {
-      if (session.cookieHeader.isNotEmpty) {
+      if (tokenMaterializer is TokenFromJson) {
+        final jar = store.cookieJar(
+          serviceId,
+          scope: definition.scopeFor(definition.seedUri),
+        );
+        for (final event in session.cookieEvents) {
+          if (!definition.allowsUri(event.requestUri)) continue;
+          final committed = await jar.collectSetCookieHeadersIfCurrent(
+            event.requestUri,
+            event.values,
+            isCurrent: () => _credentialFenceIsCurrent(fence, store),
+            verifyIdentityEpoch: true,
+            mutation: mutation,
+          );
+          if (!committed) {
+            await mutation.end(commit: false);
+            ended = true;
+            return const _CredentialPersistenceResult(committed: false);
+          }
+        }
+      } else if (session.cookieHeader.isNotEmpty) {
         final committed = await store
             .cookieJar(
               serviceId,
@@ -1127,7 +1188,7 @@ class CampusSessionService {
             serviceId: serviceId,
             rawValue: accessToken,
             createdAt: DateTime.now().toUtc(),
-            expiresAt: null,
+            expiresAt: session.expiresAt,
             identityEpoch: store.identityEpoch,
           ),
           isCurrent: () => _credentialFenceIsCurrent(fence, store),
@@ -1625,7 +1686,7 @@ class CampusSessionService {
             visit(child);
           }
         case CookieMaterializer():
-        case TokenFromRedirect():
+        case TokenMaterializer():
         case WebViewSessionMaterializer():
         case CustomPostSsoBootstrap():
           break;

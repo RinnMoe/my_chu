@@ -15,6 +15,7 @@ import 'plate_report/plate_report_app.dart';
 import 'classroom_usage/classroom_usage_app.dart';
 import 'smart_socket_yundaren/smart_socket_yundaren_app.dart';
 import 'classroom_recording/classroom_recording_app.dart';
+import 'course_space/course_space_app.dart';
 import 'commuter_bus/commuter_bus_app.dart';
 import 'computer_clinic/computer_clinic_app.dart';
 import 'experiment_course_selection/experiment_course_selection_app.dart';
@@ -53,6 +54,7 @@ class AppRegistry {
     academicSyllabusApp,
     classroomUsageApp,
     classroomRecordingApp,
+    courseSpaceApp,
     commuterBusApp,
     libraryApp,
     mailApp,

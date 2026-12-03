@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../services/campus_settings_service.dart';
 import '../../services/deepseek_api_settings_service.dart';
 import '../../services/logging/logger.dart';
 import '../../widgets/adaptive_feedback.dart';
@@ -16,6 +17,8 @@ import '../../services/host_permission_service.dart';
 import '../../theme/system_ui_style.dart';
 import 'chat_demo_brand.dart';
 import 'chat_demo_bridge.dart';
+import 'chat_demo_feedback_tool.dart';
+import 'chat_demo_host_identity.dart';
 import 'chat_demo_storage.dart';
 import 'chat_demo_theme.dart';
 
@@ -56,11 +59,13 @@ class _ChatDemoPageState extends State<ChatDemoPage> {
   bool _keyboardAnimating = false;
   double? _lastPushedKeyboardInset;
   bool? _lastPushedKeyboardAnimating;
+  ChatDemoHostIdentity _hostIdentity = const ChatDemoHostIdentity();
 
   @override
   void initState() {
     super.initState();
     _settingsService.revision.addListener(_onKeyRevision);
+    CampusSettingsService.revision.addListener(_onHostIdentityRevision);
     if (Platform.isAndroid) {
       _keyboardInsetSubscription = _keyboardInsetsChannel
           .receiveBroadcastStream()
@@ -180,8 +185,39 @@ return true;
     unawaited(_keyboardInsetSubscription?.cancel());
     _keyboardInsetSubscription = null;
     _bridge?.dispose();
+    CampusSettingsService.revision.removeListener(_onHostIdentityRevision);
     _settingsService.revision.removeListener(_onKeyRevision);
     super.dispose();
+  }
+
+  void _onHostIdentityRevision() {
+    if (_disposed) return;
+    unawaited(_syncHostIdentityToWebView());
+  }
+
+  Future<void> _syncHostIdentityToWebView() async {
+    final nextIdentity = await ChatDemoHostIdentity.read();
+    if (_disposed || !mounted || nextIdentity == _hostIdentity) {
+      return;
+    }
+    _hostIdentity = nextIdentity;
+    _pushHostIdentity();
+  }
+
+  void _pushHostIdentity() {
+    final controller = _controller;
+    if (_disposed || controller == null || _pageLoading) {
+      return;
+    }
+    final payload = jsonEncode(_hostIdentity.toJson());
+    unawaited(
+      controller
+          .evaluateJavascript(
+            source:
+                'if (window.__MYCHU__ && typeof window.__MYCHU__ === "object") { window.__MYCHU__.userIdentity = $payload; }',
+          )
+          .catchError((Object _) => null),
+    );
   }
 
   Future<void> _initialize() async {
@@ -192,10 +228,12 @@ return true;
     } on Object catch (diagnosticError, diagnosticStack) {
       AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
     }
+    final hostIdentity = await ChatDemoHostIdentity.read();
     if (!mounted) return;
     setState(() {
       _bridgeMode = mode;
       _apiKey = key;
+      _hostIdentity = hostIdentity;
       _loadingKey = false;
       _pageLoading = true;
       _loadError = null;
@@ -223,6 +261,7 @@ return true;
     } on Object catch (diagnosticError, diagnosticStack) {
       AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
     }
+    final hostIdentity = await ChatDemoHostIdentity.read();
     if (!mounted) return;
     _bridge?.dispose();
     _bridge = null;
@@ -231,6 +270,7 @@ return true;
     _lastPushedKeyboardAnimating = null;
     setState(() {
       _apiKey = key;
+      _hostIdentity = hostIdentity;
       _pageLoading = true;
       _loadError = null;
       _webViewGeneration++;
@@ -244,7 +284,12 @@ return true;
 
   Future<void> _openSettings() async {
     await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const DeepSeekApiSettingsPage()),
+      MaterialPageRoute<void>(
+        builder:
+            (_) => DeepSeekApiSettingsPage(
+              onReadUserIdentity: _readLoadedUserIdentity,
+            ),
+      ),
     );
     if (!mounted) return;
     await _loadKey();
@@ -261,6 +306,11 @@ return true;
       'platform': Platform.isAndroid ? 'android' : 'other',
       'theme': theme.brightness == Brightness.dark ? 'dark' : 'light',
       'themeCss': buildChatDemoThemeCss(theme.colorScheme),
+      'userIdentity': _hostIdentity.toJson(),
+      'hostTools':
+          _bridgeMode == 'full'
+              ? const ['feedback.list', 'feedback.submit']
+              : const <String>[],
     };
     return 'window.__MYCHU__ = ${jsonEncode(config)};';
   }
@@ -303,11 +353,18 @@ return true;
 
   Future<void> _attachBridge(InAppWebViewController controller) async {
     if (_bridgeMode != 'full' || _disposed) return;
+    final feedbackHandler = ChatDemoFeedbackToolHandler(
+      confirmSubmission: (draft) async {
+        if (_disposed || !mounted) return null;
+        return showAgentFeedbackConfirmSheet(context, draft);
+      },
+    );
     final bridge = ChatDemoBridge(
       controller: controller,
       origin: chatDemoAssetOrigin,
       onClose: _closePage,
       onOpenSettings: _openSettingsFromBridge,
+      feedbackToolHandler: feedbackHandler,
     );
     final attached = await bridge.attach();
     if (!mounted || _disposed) {
@@ -336,12 +393,68 @@ return true;
       Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
           builder:
-              (_) =>
-                  DeepSeekApiSettingsPage(onClearHistory: _clearLoadedHistory),
+              (_) => DeepSeekApiSettingsPage(
+                onClearHistory: _clearLoadedHistory,
+                onExportHistory: _exportLoadedHistory,
+                onReadUserIdentity: _readLoadedUserIdentity,
+              ),
         ),
       ),
     );
     return true;
+  }
+
+  Future<ChatDemoUserIdentityProfile> _readLoadedUserIdentity() async {
+    final controller = _controller;
+    if (controller != null && !_pageLoading) {
+      try {
+        final result = await controller.callAsyncJavaScript(
+          functionBody: '''
+if (location.origin !== '$chatDemoAssetOrigin' ||
+    location.pathname !== '$chatDemoAssetPath') {
+  return null;
+}
+return window.__MYCHU_SETTINGS__?.getUserIdentity() ?? null;
+''',
+        );
+        final value = result?.value;
+        if (value is Map<Object?, Object?>) {
+          return ChatDemoUserIdentityProfile.fromJson(value);
+        }
+      } on Object catch (diagnosticError, diagnosticStack) {
+        AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
+      }
+    }
+    return ChatDemoUserIdentityProfile.fromHost(
+      await ChatDemoHostIdentity.read(),
+    );
+  }
+
+  Future<ChatDemoExportResult?> _exportLoadedHistory() async {
+    if (_apiKey == null) {
+      return ChatDemoStorageService.exportHistory();
+    }
+    final controller = _controller;
+    if (controller == null || _pageLoading) {
+      throw StateError('Chat page is not ready');
+    }
+    final result = await controller.callAsyncJavaScript(
+      functionBody: '''
+if (location.origin !== '$chatDemoAssetOrigin' ||
+    location.pathname !== '$chatDemoAssetPath') {
+  return { error: 'untrusted_origin' };
+}
+try {
+  return await window.__MYCHU_SETTINGS__?.exportHistory();
+} catch (error) {
+  return { error: error instanceof Error ? error.message : String(error) };
+}
+''',
+    );
+    if (result?.error != null) {
+      throw StateError('Could not export chat history: ${result?.error}');
+    }
+    return ChatDemoStorageService.parseExportPayload(result?.value);
   }
 
   Future<void> _clearLoadedHistory() async {
@@ -440,10 +553,10 @@ return await window.__MYCHU_SETTINGS__?.clearHistory();
                       );
                     }
                     final result =
-                        await HostPermissionService()
+                        await hostPermissionService
                             .requestMicrophonePermission();
                     return PermissionResponse(
-                      resources: request.resources,
+                      resources: [PermissionResourceType.MICROPHONE],
                       action:
                           result.granted
                               ? PermissionResponseAction.GRANT
@@ -461,6 +574,7 @@ return await window.__MYCHU_SETTINGS__?.clearHistory();
                     if (mounted) {
                       setState(() => _pageLoading = false);
                       _pushKeyboardInset(force: true);
+                      _pushHostIdentity();
                     }
                   },
                   onReceivedError: (controller, request, error) {

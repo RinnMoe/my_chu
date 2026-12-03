@@ -21,6 +21,8 @@ import 'academic_schedule_store.dart';
 import 'academic_schedule_utils.dart';
 import 'recent_schedule.dart';
 import 'recent_schedule_repository.dart';
+import 'course_record_page.dart';
+import 'course_record_store.dart';
 import '../public_holidays/public_holidays.dart';
 
 typedef AcademicScheduleHomeAccountKeyLoader = Future<String?> Function();
@@ -87,16 +89,21 @@ class _AcademicScheduleHomeModuleState
   PublicHolidayRevisionSource? _publicHolidayRevisionSource;
   late final DateTime Function() _clock;
   List<AcademicPersonalScheduleEntry> _courses = const [];
+  List<AcademicPersonalScheduleEntry> _allCourses = const [];
+  String _semesterId = '';
   TeachingScheduleMode _scheduleMode = TeachingScheduleMode.weishui;
   final Map<String, RecentCourse> _recentCourses = {};
+  Map<String, AcademicPersonalScheduleEntry> _recentRecordEntries = {};
   Object? _error;
   bool _loading = true;
+  bool _demoMode = false;
   bool _holiday = false;
   bool _calendarUnavailable = false;
   DateTime? _projectionNow;
   bool _expanded = false;
   int _generation = 0;
   int _publicHolidayGeneration = 0;
+  Timer? _recordEntryTimer;
   PublicHolidaySnapshot? _publicHolidaySnapshot;
   Object? _publicHolidayError;
   bool _publicHolidayLoading = false;
@@ -137,6 +144,7 @@ class _AcademicScheduleHomeModuleState
 
   @override
   void dispose() {
+    _recordEntryTimer?.cancel();
     _publicHolidayRevisionSource?.revision.removeListener(
       _onPublicHolidayRevision,
     );
@@ -245,6 +253,7 @@ class _AcademicScheduleHomeModuleState
   }
 
   Future<void> _load({bool forceWeek = false, bool forcePublic = false}) async {
+    _recordEntryTimer?.cancel();
     final generation = ++_generation;
     var calendarUnavailable = false;
     if (mounted) {
@@ -264,7 +273,10 @@ class _AcademicScheduleHomeModuleState
         setState(() {
           _recentCourses.clear();
           _courses = holiday ? const [] : courses;
+          _allCourses = courses;
+          _semesterId = '';
           _scheduleMode = TeachingScheduleMode.weishui;
+          _demoMode = true;
           _holiday = holiday;
           _calendarUnavailable = false;
           _projectionNow = demo.now;
@@ -279,6 +291,7 @@ class _AcademicScheduleHomeModuleState
         );
         return;
       }
+      _demoMode = false;
       final accountKey = await _accountKeyLoader();
       if (accountKey == null || accountKey.trim().isEmpty) {
         throw const AcademicAffairsException('请先登录后查看我的课表');
@@ -320,8 +333,8 @@ class _AcademicScheduleHomeModuleState
                 week: 1,
                 termStartDate: start,
               );
-              scheduleMode = await campusSettingsService.scheduleModeFor();
             }
+            scheduleMode = await campusSettingsService.scheduleModeFor();
           }
         } catch (diagnosticError, diagnosticStack) {
           AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
@@ -341,11 +354,39 @@ class _AcademicScheduleHomeModuleState
               false,
         );
         final rows = groupRecentCourseRows(day.courses);
+        final week =
+            academic == null || teachingWeek == null
+                ? null
+                : scheduleWeekForDate(academic, teachingWeek, now);
+        final recordSchedule = week == null ? null : academic;
+        final entries =
+            recordSchedule?.entries ?? const <AcademicPersonalScheduleEntry>[];
+        final semesterId = recordSchedule?.semesterId ?? '';
+        final dayEntries = filterScheduleEntriesForDay(
+          entries,
+          weekday: now.weekday,
+          week: week,
+        );
+        final mode = scheduleMode ?? TeachingScheduleMode.weishui;
         if (!mounted || generation != _generation) return;
         setState(() {
           _recentCourses
             ..clear()
             ..addEntries(rows.map((course) => MapEntry(course.id, course)));
+          _recentRecordEntries = {
+            for (final course in rows)
+              if (_matchRecordEntry(
+                    course,
+                    entries,
+                    dayEntries,
+                    semesterId,
+                    mode,
+                  )
+                  case final entry?)
+                course.id: entry,
+          };
+          _allCourses = entries;
+          _semesterId = semesterId;
           _courses =
               rows
                   .map(
@@ -368,13 +409,14 @@ class _AcademicScheduleHomeModuleState
                     ),
                   )
                   .toList();
-          if (scheduleMode != null) _scheduleMode = scheduleMode;
+          _scheduleMode = mode;
           _holiday = false;
           _calendarUnavailable = false;
           _projectionNow = now;
           _loading = false;
           _error = null;
         });
+        _scheduleRecordEntryTimer();
         unawaited(_loadPublicHolidays(generation, now, force: forcePublic));
         return;
       }
@@ -461,6 +503,8 @@ class _AcademicScheduleHomeModuleState
       if (!mounted || generation != _generation) return;
       setState(() {
         _courses = courses;
+        _allCourses = schedule?.entries ?? const [];
+        _semesterId = schedule?.semesterId ?? '';
         _scheduleMode = scheduleMode;
         _holiday = holiday;
         _calendarUnavailable = false;
@@ -468,6 +512,7 @@ class _AcademicScheduleHomeModuleState
         _loading = false;
         _error = null;
       });
+      _scheduleRecordEntryTimer();
       unawaited(
         _loadPublicHolidays(generation, academicNow, force: forcePublic),
       );
@@ -485,6 +530,34 @@ class _AcademicScheduleHomeModuleState
       });
       unawaited(_loadPublicHolidays(generation, _clock(), force: forcePublic));
     }
+  }
+
+  void _scheduleRecordEntryTimer() {
+    _recordEntryTimer?.cancel();
+    if (!mounted) return;
+    final now = _clock();
+    DateTime? next;
+    for (final entry in _courses) {
+      final time = _courseTime(
+        entry,
+        _scheduleMode,
+        now,
+        _recentCourses[entry.sourceId],
+      );
+      if (time == null) continue;
+      for (final boundary in [time.start, time.end]) {
+        if (boundary.isAfter(now) &&
+            (next == null || boundary.isBefore(next))) {
+          next = boundary;
+        }
+      }
+    }
+    if (next == null) return;
+    _recordEntryTimer = Timer(next.difference(now), () {
+      if (!mounted) return;
+      setState(() {});
+      _scheduleRecordEntryTimer();
+    });
   }
 
   Future<void> _retry() async {
@@ -549,6 +622,35 @@ class _AcademicScheduleHomeModuleState
     await openAcademicSchedule(context);
   }
 
+  Future<void> _openCourseRecord(
+    BuildContext context,
+    AcademicPersonalScheduleEntry entry,
+  ) async {
+    final occurrence = _recentCourses[entry.sourceId];
+    final now = occurrence?.start ?? _clock();
+    final matchedEntry = _recentRecordEntries[entry.sourceId];
+    final semesterId = _semesterId;
+    final courses = _allCourses;
+    final scheduleMode = _scheduleMode;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder:
+            (_) => CourseRecordPage(
+              entry: occurrence == null ? entry : matchedEntry ?? entry,
+              semesterId: semesterId,
+              date: DateTime(now.year, now.month, now.day),
+              courses: courses,
+              scheduleMode: scheduleMode,
+              occurrence: occurrence,
+              notesAvailable:
+                  occurrence == null ||
+                  (matchedEntry != null && semesterId.isNotEmpty),
+              clock: _clock,
+            ),
+      ),
+    );
+  }
+
   Future<void> _openSchedule(BuildContext context) async {
     await openAcademicSchedule(context);
   }
@@ -556,8 +658,9 @@ class _AcademicScheduleHomeModuleState
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final now = _projectionNow ?? _clock();
-    final visibleCourses = _visibleCourses(now);
+    final liveNow = _clock();
+    final now = _projectionNow ?? liveNow;
+    final visibleCourses = _visibleCourses(liveNow);
     late final Widget content;
     if (_loading) {
       content = const _AcademicScheduleHomeLoading();
@@ -573,9 +676,14 @@ class _AcademicScheduleHomeModuleState
         recentCourses: _recentCourses,
         scheduleMode: _scheduleMode,
         now: now,
+        liveNow: liveNow,
         expanded: _expanded,
         onToggle: _courses.length > 2 ? _toggleExpanded : null,
         onTap: (entry) => unawaited(_openCourse(context, entry)),
+        onRecord:
+            _demoMode
+                ? null
+                : (entry) => unawaited(_openCourseRecord(context, entry)),
       );
     }
     final contentWithPublicHoliday = Column(
@@ -850,18 +958,22 @@ class _AcademicScheduleCourseList extends StatelessWidget {
   final List<AcademicPersonalScheduleEntry> courses;
   final TeachingScheduleMode scheduleMode;
   final DateTime now;
+  final DateTime liveNow;
   final bool expanded;
   final VoidCallback? onToggle;
   final ValueChanged<AcademicPersonalScheduleEntry> onTap;
+  final ValueChanged<AcademicPersonalScheduleEntry>? onRecord;
 
   const _AcademicScheduleCourseList({
     required this.recentCourses,
     required this.courses,
     required this.scheduleMode,
     required this.now,
+    required this.liveNow,
     required this.expanded,
     required this.onToggle,
     required this.onTap,
+    this.onRecord,
   });
 
   @override
@@ -878,6 +990,16 @@ class _AcademicScheduleCourseList extends StatelessWidget {
               recentCourse: recentCourses[courses[index].sourceId],
               scheduleMode: scheduleMode,
               now: now,
+              onRecord:
+                  onRecord == null ? null : () => onRecord!(courses[index]),
+              recordAvailable:
+                  onRecord != null &&
+                  _isClassActive(
+                    courses[index],
+                    scheduleMode,
+                    liveNow,
+                    recentCourses[courses[index].sourceId],
+                  ),
               onTap: () => onTap(courses[index]),
             ),
           ),
@@ -889,6 +1011,63 @@ class _AcademicScheduleCourseList extends StatelessWidget {
       ],
     );
   }
+
+  static bool _isClassActive(
+    AcademicPersonalScheduleEntry entry,
+    TeachingScheduleMode mode,
+    DateTime now,
+    RecentCourse? occurrence,
+  ) {
+    final time = _courseTime(entry, mode, now, occurrence);
+    return time != null && !now.isBefore(time.start) && now.isBefore(time.end);
+  }
+}
+
+({DateTime start, DateTime end})? _courseTime(
+  AcademicPersonalScheduleEntry entry,
+  TeachingScheduleMode mode,
+  DateTime date, [
+  RecentCourse? occurrence,
+]) {
+  if (occurrence != null) return (start: occurrence.start, end: occurrence.end);
+  final range = teachingScheduleFor(
+    mode,
+  ).range(entry.startPeriod, entry.endPeriod);
+  return range == null
+      ? null
+      : (start: range.startAt(date), end: range.endAt(date));
+}
+
+AcademicPersonalScheduleEntry? _matchRecordEntry(
+  RecentCourse course,
+  List<AcademicPersonalScheduleEntry> entries,
+  List<AcademicPersonalScheduleEntry> dayEntries,
+  String semesterId,
+  TeachingScheduleMode mode,
+) {
+  if (course.academicEntryKey case final key?) {
+    return entries
+        .where((entry) => academicScheduleEntryKey(entry) == key)
+        .firstOrNull;
+  }
+  final whitespace = RegExp(r'\s+');
+  final name = course.name.replaceAll(whitespace, '');
+  bool matchesName(AcademicPersonalScheduleEntry entry) =>
+      entry.displayName.replaceAll(whitespace, '') == name;
+  final overlapping =
+      dayEntries.where(matchesName).where((entry) {
+        final time = _courseTime(entry, mode, course.start);
+        return time != null &&
+            time.start.isBefore(course.end) &&
+            course.start.isBefore(time.end);
+      }).toList();
+  final candidates =
+      overlapping.isEmpty ? entries.where(matchesName) : overlapping;
+  final keys =
+      candidates
+          .map((entry) => CourseRecordLocation.courseKeyFor(semesterId, entry))
+          .toSet();
+  return keys.length == 1 ? candidates.first : null;
 }
 
 class _AcademicScheduleHomeToggle extends StatelessWidget {
@@ -939,6 +1118,8 @@ class AcademicScheduleCourseRow extends StatelessWidget {
   final TeachingScheduleMode scheduleMode;
   final DateTime now;
   final VoidCallback onTap;
+  final VoidCallback? onRecord;
+  final bool recordAvailable;
 
   const AcademicScheduleCourseRow({
     super.key,
@@ -947,6 +1128,8 @@ class AcademicScheduleCourseRow extends StatelessWidget {
     required this.scheduleMode,
     required this.now,
     required this.onTap,
+    this.onRecord,
+    this.recordAvailable = false,
   });
 
   bool get ended =>
@@ -1020,6 +1203,12 @@ class AcademicScheduleCourseRow extends StatelessWidget {
               ],
             ),
           ),
+          if (recordAvailable && onRecord != null)
+            IconButton(
+              tooltip: '进入课程记录',
+              icon: const Icon(Icons.edit_note_outlined),
+              onPressed: onRecord,
+            ),
         ],
       ),
     );

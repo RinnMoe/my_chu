@@ -150,13 +150,25 @@ class CampusWebViewCookieBridge {
       materializationFence: capturedMaterializationFence,
     );
     final jar = store.cookieJar(definition.id, scope: scope);
-    final serviceCookies = await jar.cookiesFor(entryUri);
+    final tokenPolicy = definition.sessionMaterializer.tokenMaterializer;
+    final serviceCookieUris = [
+      entryUri,
+      if (tokenPolicy is TokenFromJson) tokenPolicy.tokenUri,
+    ];
+    final serviceCookies = <String, PersistentCampusCookie>{};
+    for (final uri in serviceCookieUris) {
+      for (final cookie in await jar.cookiesFor(uri)) {
+        serviceCookies['${cookie.domain}|${cookie.path}|${cookie.name}'] = cookie;
+      }
+    }
     final rootCookies = await store.rootCookieJar.snapshot();
     final seeds = <CampusWebViewCookieSeed>[
       ...[
         ...rootCookies.where(_isAllowedRootCookie),
-        ...serviceCookies.where(
-          (cookie) => _isAllowedCookie(definition, entryUri, cookie),
+        ...serviceCookies.values.where(
+          (cookie) => serviceCookieUris.any(
+            (uri) => _isAllowedCookie(definition, uri, cookie),
+          ),
         ),
       ].map(
         (cookie) => CampusWebViewCookieSeed(
@@ -1166,7 +1178,7 @@ class CampusWebViewCookieBridge {
           for (final child in materializers) {
             await visit(child);
           }
-        case TokenFromRedirect(:final headerName, :final prefix):
+        case TokenMaterializer(:final headerName, :final prefix):
           final artifact = await store.artifacts.read(definition.id);
           if (artifact != null) {
             headers[headerName] = '$prefix${artifact.rawValue}';

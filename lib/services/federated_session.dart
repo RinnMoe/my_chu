@@ -378,7 +378,7 @@ class FederatedSession {
             visit(child);
           }
         case CookieMaterializer():
-        case TokenFromRedirect():
+        case TokenMaterializer():
         case WebViewSessionMaterializer():
         case CustomPostSsoBootstrap():
       }

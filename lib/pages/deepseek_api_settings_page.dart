@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../capabilities/chat_demo/chat_demo_brand.dart';
+import '../capabilities/chat_demo/chat_demo_host_identity.dart';
 import '../capabilities/chat_demo/chat_demo_storage.dart';
 import '../capabilities/manual_login_web_view_page.dart';
 import '../services/deepseek_api_settings_service.dart';
+import '../services/file_save_service.dart';
 import '../services/logging/logger.dart';
 import '../widgets/adaptive_confirmation_dialog.dart';
 import '../widgets/adaptive_feedback.dart';
@@ -15,12 +19,22 @@ class DeepSeekApiSettingsPage extends StatefulWidget {
   const DeepSeekApiSettingsPage({
     super.key,
     this.onClearHistory,
+    this.onExportHistory,
+    this.onReadUserIdentity,
+    this.onSaveExportFile,
     this.service,
     this.onVerifyKey,
     this.platformPageBuilder,
   });
 
   final Future<void> Function()? onClearHistory;
+  final Future<ChatDemoExportResult?> Function()? onExportHistory;
+  final Future<ChatDemoUserIdentityProfile> Function()? onReadUserIdentity;
+  final Future<String?> Function({
+    required String fileName,
+    required List<int> bytes,
+  })?
+  onSaveExportFile;
   final DeepSeekApiSettingsService? service;
   final Future<DeepSeekApiKeyCheckResult> Function(String apiKey)? onVerifyKey;
   final Widget Function(String title, String url)? platformPageBuilder;
@@ -39,7 +53,9 @@ class _DeepSeekApiSettingsPageState extends State<DeepSeekApiSettingsPage> {
   bool _loading = true;
   bool _configured = false;
   String? _maskedKey;
+  ChatDemoUserIdentityProfile? _userIdentity;
   bool _saving = false;
+  bool _exporting = false;
   bool _clearing = false;
 
   @override
@@ -48,7 +64,23 @@ class _DeepSeekApiSettingsPageState extends State<DeepSeekApiSettingsPage> {
     _load();
   }
 
+  Future<ChatDemoUserIdentityProfile> _fetchUserIdentity() async {
+    try {
+      final reader = widget.onReadUserIdentity;
+      if (reader != null) {
+        return await reader();
+      }
+      return ChatDemoUserIdentityProfile.fromHost(
+        await ChatDemoHostIdentity.read(),
+      );
+    } on Object catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
+      return ChatDemoUserIdentityProfile.fromHost(const ChatDemoHostIdentity());
+    }
+  }
+
   Future<void> _load() async {
+    unawaited(_loadUserIdentity());
     String? key;
     try {
       key = await _service.read();
@@ -61,6 +93,23 @@ class _DeepSeekApiSettingsPageState extends State<DeepSeekApiSettingsPage> {
       _maskedKey = key == null ? null : DeepSeekApiSettingsService.mask(key);
       _loading = false;
     });
+  }
+
+  Future<void> _loadUserIdentity() async {
+    final identity = await _fetchUserIdentity();
+    if (!mounted) return;
+    setState(() => _userIdentity = identity);
+  }
+
+  Future<void> _openUserIdentitySheet() async {
+    final profile = await _fetchUserIdentity();
+    if (!mounted) return;
+    setState(() => _userIdentity = profile);
+    await showAppBottomSheet<void>(
+      context: context,
+      scrollBody: true,
+      builder: (_) => _UserIdentitySheet(profile: profile),
+    );
   }
 
   Future<void> _openKeyEditorSheet() async {
@@ -134,6 +183,54 @@ class _DeepSeekApiSettingsPageState extends State<DeepSeekApiSettingsPage> {
       }
     } finally {
       if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _exportHistory() async {
+    if (_exporting || _clearing) return;
+    setState(() => _exporting = true);
+    try {
+      final result =
+          await (widget.onExportHistory ??
+              ChatDemoStorageService.exportHistory)();
+      if (!mounted) return;
+      if (result == null) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('暂无可导出的对话')));
+        return;
+      }
+      final saveFile =
+          widget.onSaveExportFile ?? FileSaveService.saveToDownloads;
+      final savedPath = await saveFile(
+        fileName: result.fileName,
+        bytes: result.bytes,
+      );
+      if (!mounted) return;
+      if (savedPath == null || savedPath.isEmpty) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('导出失败，请稍后重试')));
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('已导出至 Download/MyCHU/${result.fileName}')),
+      );
+    } on ChatDemoExportTooLargeException {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('对话附件过大，暂无法导出')));
+      }
+    } on Object catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('导出失败，请稍后重试')));
+      }
+    } finally {
+      if (mounted) setState(() => _exporting = false);
     }
   }
 
@@ -221,8 +318,34 @@ class _DeepSeekApiSettingsPageState extends State<DeepSeekApiSettingsPage> {
                       ),
                       const SizedBox(height: 24),
                       AdaptiveSettingsSection(
+                        title: '上下文',
+                        children: [
+                          AdaptiveSettingsRow(
+                            icon: Icons.badge_outlined,
+                            title: '关于你的记忆',
+                            trailingValue: _userIdentity?.summaryLabel,
+                            onTap: _openUserIdentitySheet,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 24),
+                      AdaptiveSettingsSection(
                         title: '对话记录',
                         children: [
+                          ListTile(
+                            leading:
+                                _exporting
+                                    ? const SizedBox.square(
+                                      dimension: 20,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                    : const Icon(Icons.download_outlined),
+                            title: Text(_exporting ? '正在导出…' : '导出会话'),
+                            enabled: !_exporting && !_clearing,
+                            onTap: _exportHistory,
+                          ),
                           ListTile(
                             leading:
                                 _clearing
@@ -240,7 +363,7 @@ class _DeepSeekApiSettingsPageState extends State<DeepSeekApiSettingsPage> {
                               _clearing ? '正在清除…' : '清除所有对话',
                               style: TextStyle(color: errorColor),
                             ),
-                            enabled: !_clearing,
+                            enabled: !_clearing && !_exporting,
                             onTap: _clearHistory,
                           ),
                         ],
@@ -249,6 +372,91 @@ class _DeepSeekApiSettingsPageState extends State<DeepSeekApiSettingsPage> {
                   ),
                 ),
               ),
+    );
+  }
+}
+
+class _UserIdentitySheet extends StatelessWidget {
+  const _UserIdentitySheet({required this.profile});
+
+  final ChatDemoUserIdentityProfile profile;
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = <(String, String)>[
+      for (final (label, value) in <(String, String?)>[
+        ('学校', profile.school),
+        ('身份', profile.role),
+        ('校区', profile.campus),
+        ('地区', profile.region),
+        ('学院', profile.college),
+        ('专业', profile.major),
+        ('年级', profile.grade),
+        ('备注', profile.notes.isEmpty ? null : profile.notes.join('、')),
+      ])
+        if (value != null && value.isNotEmpty) (label, value),
+    ];
+    final theme = Theme.of(context);
+    final labelStyle = theme.textTheme.bodyLarge;
+    final valueStyle = theme.textTheme.bodyMedium?.copyWith(
+      color: theme.colorScheme.onSurface,
+    );
+    final emptyStyle = theme.textTheme.bodyMedium?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const AppSheetHeader(
+              title: '关于你的记忆',
+              padding: EdgeInsets.only(bottom: 12),
+            ),
+            AdaptiveSettingsSection(
+              footer: 'Yui 知道你的这些信息，并可能会在互动中更新它们',
+              children:
+                  rows.isEmpty
+                      ? [
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 14,
+                          ),
+                          child: Text('暂无信息', style: emptyStyle),
+                        ),
+                      ]
+                      : [
+                        for (final (label, value) in rows)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 14,
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(label, style: labelStyle),
+                                const SizedBox(width: 16),
+                                Expanded(
+                                  child: Text(
+                                    value,
+                                    textAlign: TextAlign.end,
+                                    style: valueStyle,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

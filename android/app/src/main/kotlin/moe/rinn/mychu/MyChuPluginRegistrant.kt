@@ -35,6 +35,8 @@ object MyChuPluginRegistrant {
         add(flutterEngine) { com.baseflow.permissionhandler.PermissionHandlerPlugin() }
         add(flutterEngine) { io.flutter.plugins.sharedpreferences.SharedPreferencesPlugin() }
         add(flutterEngine) { io.flutter.plugins.urllauncher.UrlLauncherPlugin() }
+        add(flutterEngine) { io.flutter.plugins.videoplayer.VideoPlayerPlugin() }
+        add(flutterEngine) { dev.fluttercommunity.plus.wakelock.WakelockPlusPlugin() }
     }
 
     private inline fun add(

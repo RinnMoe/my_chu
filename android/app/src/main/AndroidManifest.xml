@@ -22,6 +22,8 @@
     <!-- WebView camera/microphone requests are granted only after host origin checks. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Chromium WebView AudioManagerAndroid requires MODIFY_AUDIO_SETTINGS alongside RECORD_AUDIO for getUserMedia. -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- 旧系统（API 28 及以下）保存课件到公共下载目录需要写权限；API 29+ 使用 MediaStore 无需权限 -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <!-- Android 13+ 通知横幅/声音需要运行时权限 -->
