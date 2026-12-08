@@ -6,11 +6,11 @@
     "areas": "chd-charge/map-data.js#CHD_MAP.areas",
     "geometry": "chd-charge/map-amap.js#BM_GEO/CH_GEO/E_GEO/W_GEO/Z_GEO/BY_GEO/Y_GEO/T_GEO/W5_GEO/P_GEO"
   },
-  "siteVersion": "v3.45",
-  "deviceSchema": 15,
+  "siteVersion": "v3.50",
+  "deviceSchema": 18,
   "coordSystem": "GCJ-02",
   "portsPerDevice": 4,
-  "total": 277,
+  "total": 320,
   "locationRenames": [
     [
       "物流服务中心",
@@ -27,6 +27,10 @@
     [
       "南院-3号楼东",
       "南院-3号楼东南"
+    ],
+    [
+      "南院-7号楼",
+      "南院-二区7号楼"
     ]
   ],
   "locationAliases": [
@@ -35,8 +39,7 @@
     "渭水-住宅区(校外)",
     "南院-3号楼南",
     "南院-3号楼西",
-    "南院-3号楼东",
-    "小寨-校区"
+    "南院-3号楼东"
   ],
   "areas": [
     {
@@ -184,14 +187,40 @@
     },
     {
       "key": "n7",
-      "name": "7号楼东",
-      "location": "南院-7号楼",
+      "name": "二区7号楼",
+      "location": "南院-二区7号楼",
       "count": 9,
       "layout": "line",
       "src": "zm",
       "anchor": [
         108.95315,
         34.229458
+      ],
+      "precision": "schematic"
+    },
+    {
+      "key": "n7b",
+      "name": "三区7号楼",
+      "location": "南院-三区7号楼",
+      "count": 14,
+      "layout": "line",
+      "src": "zm",
+      "anchor": [
+        108.953366,
+        34.228211
+      ],
+      "precision": "schematic"
+    },
+    {
+      "key": "n9",
+      "name": "9号楼",
+      "location": "南院-9号楼",
+      "count": 12,
+      "layout": "line",
+      "src": "zm",
+      "anchor": [
+        108.950044,
+        34.227947
       ],
       "precision": "schematic"
     },
@@ -231,6 +260,45 @@
       "anchor": [
         108.900085,
         34.368034
+      ],
+      "precision": "schematic"
+    },
+    {
+      "key": "xzb",
+      "name": "学生食堂北",
+      "location": "小寨-学生食堂北",
+      "count": 3,
+      "layout": "line",
+      "src": "zm",
+      "anchor": [
+        108.949386,
+        34.224921
+      ],
+      "precision": "schematic"
+    },
+    {
+      "key": "xza",
+      "name": "学生食堂西北",
+      "location": "小寨-学生食堂西北",
+      "count": 9,
+      "layout": "line",
+      "src": "zm",
+      "anchor": [
+        108.949515,
+        34.224853
+      ],
+      "precision": "schematic"
+    },
+    {
+      "key": "xzc",
+      "name": "南门北",
+      "location": "小寨-南门北",
+      "count": 5,
+      "layout": "line",
+      "src": "zm",
+      "anchor": [
+        108.949751,
+        34.223282
       ],
       "precision": "schematic"
     }
@@ -2785,7 +2853,7 @@
       "code": "L-01",
       "name": "南院 L-01 号桩",
       "area": "n7",
-      "location": "南院-7号楼",
+      "location": "南院-二区7号楼",
       "src": "zm",
       "ports": 4,
       "lng": 108.953112,
@@ -2797,7 +2865,7 @@
       "code": "L-02",
       "name": "南院 L-02 号桩",
       "area": "n7",
-      "location": "南院-7号楼",
+      "location": "南院-二区7号楼",
       "src": "zm",
       "ports": 4,
       "lng": 108.95315,
@@ -2809,7 +2877,7 @@
       "code": "L-03",
       "name": "南院 L-03 号桩",
       "area": "n7",
-      "location": "南院-7号楼",
+      "location": "南院-二区7号楼",
       "src": "zm",
       "ports": 4,
       "lng": 108.953188,
@@ -2821,7 +2889,7 @@
       "code": "L-04",
       "name": "南院 L-04 号桩",
       "area": "n7",
-      "location": "南院-7号楼",
+      "location": "南院-二区7号楼",
       "src": "zm",
       "ports": 4,
       "lng": 108.953112,
@@ -2833,7 +2901,7 @@
       "code": "L-05",
       "name": "南院 L-05 号桩",
       "area": "n7",
-      "location": "南院-7号楼",
+      "location": "南院-二区7号楼",
       "src": "zm",
       "ports": 4,
       "lng": 108.95315,
@@ -2845,7 +2913,7 @@
       "code": "L-06",
       "name": "南院 L-06 号桩",
       "area": "n7",
-      "location": "南院-7号楼",
+      "location": "南院-二区7号楼",
       "src": "zm",
       "ports": 4,
       "lng": 108.953188,
@@ -2857,7 +2925,7 @@
       "code": "L-07",
       "name": "南院 L-07 号桩",
       "area": "n7",
-      "location": "南院-7号楼",
+      "location": "南院-二区7号楼",
       "src": "zm",
       "ports": 4,
       "lng": 108.953112,
@@ -2869,7 +2937,7 @@
       "code": "L-08",
       "name": "南院 L-08 号桩",
       "area": "n7",
-      "location": "南院-7号楼",
+      "location": "南院-二区7号楼",
       "src": "zm",
       "ports": 4,
       "lng": 108.95315,
@@ -2881,7 +2949,7 @@
       "code": "L-09",
       "name": "南院 L-09 号桩",
       "area": "n7",
-      "location": "南院-7号楼",
+      "location": "南院-二区7号楼",
       "src": "zm",
       "ports": 4,
       "lng": 108.953188,
@@ -3558,6 +3626,522 @@
       "ports": 4,
       "lng": 108.900254,
       "lat": 34.367825,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLB04178",
+      "code": "M-01",
+      "name": "南院 M-01 号桩",
+      "area": "n7b",
+      "location": "南院-三区7号楼",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.953361,
+      "lat": 34.227975,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLB04020",
+      "code": "M-02",
+      "name": "南院 M-02 号桩",
+      "area": "n7b",
+      "location": "南院-三区7号楼",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.953362,
+      "lat": 34.228011,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLB02925",
+      "code": "M-03",
+      "name": "南院 M-03 号桩",
+      "area": "n7b",
+      "location": "南院-三区7号楼",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.953363,
+      "lat": 34.228047,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLB03135",
+      "code": "M-04",
+      "name": "南院 M-04 号桩",
+      "area": "n7b",
+      "location": "南院-三区7号楼",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.953363,
+      "lat": 34.228084,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLB03343",
+      "code": "M-05",
+      "name": "南院 M-05 号桩",
+      "area": "n7b",
+      "location": "南院-三区7号楼",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.953364,
+      "lat": 34.22812,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLB02932",
+      "code": "M-06",
+      "name": "南院 M-06 号桩",
+      "area": "n7b",
+      "location": "南院-三区7号楼",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.953365,
+      "lat": 34.228156,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLB03158",
+      "code": "M-07",
+      "name": "南院 M-07 号桩",
+      "area": "n7b",
+      "location": "南院-三区7号楼",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.953366,
+      "lat": 34.228192,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLB04160",
+      "code": "M-08",
+      "name": "南院 M-08 号桩",
+      "area": "n7b",
+      "location": "南院-三区7号楼",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.953366,
+      "lat": 34.228229,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLB04111",
+      "code": "M-09",
+      "name": "南院 M-09 号桩",
+      "area": "n7b",
+      "location": "南院-三区7号楼",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.953367,
+      "lat": 34.228265,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLB04130",
+      "code": "M-10",
+      "name": "南院 M-10 号桩",
+      "area": "n7b",
+      "location": "南院-三区7号楼",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.953368,
+      "lat": 34.228301,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLB04137",
+      "code": "M-11",
+      "name": "南院 M-11 号桩",
+      "area": "n7b",
+      "location": "南院-三区7号楼",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.953369,
+      "lat": 34.228337,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLB03787",
+      "code": "M-12",
+      "name": "南院 M-12 号桩",
+      "area": "n7b",
+      "location": "南院-三区7号楼",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.953369,
+      "lat": 34.228374,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLA31043",
+      "code": "M-13",
+      "name": "南院 M-13 号桩",
+      "area": "n7b",
+      "location": "南院-三区7号楼",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.95337,
+      "lat": 34.22841,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLA81826",
+      "code": "M-14",
+      "name": "南院 M-14 号桩",
+      "area": "n7b",
+      "location": "南院-三区7号楼",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.953371,
+      "lat": 34.228446,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLA32296",
+      "code": "J-01",
+      "name": "南院 J-01 号桩",
+      "area": "n9",
+      "location": "南院-9号楼",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.950109,
+      "lat": 34.227998,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLA32264",
+      "code": "J-02",
+      "name": "南院 J-02 号桩",
+      "area": "n9",
+      "location": "南院-9号楼",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.950109,
+      "lat": 34.227943,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLB02970",
+      "code": "J-03",
+      "name": "南院 J-03 号桩",
+      "area": "n9",
+      "location": "南院-9号楼",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.950109,
+      "lat": 34.227889,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLA29895",
+      "code": "J-04",
+      "name": "南院 J-04 号桩",
+      "area": "n9",
+      "location": "南院-9号楼",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.950077,
+      "lat": 34.227999,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLA32311",
+      "code": "J-05",
+      "name": "南院 J-05 号桩",
+      "area": "n9",
+      "location": "南院-9号楼",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.950073,
+      "lat": 34.227947,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLA29657",
+      "code": "J-06",
+      "name": "南院 J-06 号桩",
+      "area": "n9",
+      "location": "南院-9号楼",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.950069,
+      "lat": 34.227896,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLA29754",
+      "code": "J-07",
+      "name": "南院 J-07 号桩",
+      "area": "n9",
+      "location": "南院-9号楼",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.950017,
+      "lat": 34.228001,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLA29779",
+      "code": "J-08",
+      "name": "南院 J-08 号桩",
+      "area": "n9",
+      "location": "南院-9号楼",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.950017,
+      "lat": 34.227949,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLA32411",
+      "code": "J-09",
+      "name": "南院 J-09 号桩",
+      "area": "n9",
+      "location": "南院-9号楼",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.950017,
+      "lat": 34.227897,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLA32443",
+      "code": "J-10",
+      "name": "南院 J-10 号桩",
+      "area": "n9",
+      "location": "南院-9号楼",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.949979,
+      "lat": 34.228004,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLB04362",
+      "code": "J-11",
+      "name": "南院 J-11 号桩",
+      "area": "n9",
+      "location": "南院-9号楼",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.949979,
+      "lat": 34.227952,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLA29703",
+      "code": "J-12",
+      "name": "南院 J-12 号桩",
+      "area": "n9",
+      "location": "南院-9号楼",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.949979,
+      "lat": 34.2279,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLB02993",
+      "code": "A1",
+      "name": "小寨 A1 号桩",
+      "area": "xza",
+      "location": "小寨-学生食堂西北",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.949743,
+      "lat": 34.224853,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLB03604",
+      "code": "A2",
+      "name": "小寨 A2 号桩",
+      "area": "xza",
+      "location": "小寨-学生食堂西北",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.949686,
+      "lat": 34.224853,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLB03528",
+      "code": "A3",
+      "name": "小寨 A3 号桩",
+      "area": "xza",
+      "location": "小寨-学生食堂西北",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.949629,
+      "lat": 34.224853,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLB03599",
+      "code": "A4",
+      "name": "小寨 A4 号桩",
+      "area": "xza",
+      "location": "小寨-学生食堂西北",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.949572,
+      "lat": 34.224853,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLB04439",
+      "code": "A5",
+      "name": "小寨 A5 号桩",
+      "area": "xza",
+      "location": "小寨-学生食堂西北",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.949515,
+      "lat": 34.224853,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLB03788",
+      "code": "A6",
+      "name": "小寨 A6 号桩",
+      "area": "xza",
+      "location": "小寨-学生食堂西北",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.949458,
+      "lat": 34.224853,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLB03936",
+      "code": "A7",
+      "name": "小寨 A7 号桩",
+      "area": "xza",
+      "location": "小寨-学生食堂西北",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.949401,
+      "lat": 34.224853,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLB03910",
+      "code": "A8",
+      "name": "小寨 A8 号桩",
+      "area": "xza",
+      "location": "小寨-学生食堂西北",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.949344,
+      "lat": 34.224853,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLB03122",
+      "code": "A9",
+      "name": "小寨 A9 号桩",
+      "area": "xza",
+      "location": "小寨-学生食堂西北",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.949287,
+      "lat": 34.224853,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLA32637",
+      "code": "B1",
+      "name": "小寨 B1 号桩",
+      "area": "xzb",
+      "location": "小寨-学生食堂北",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.949281,
+      "lat": 34.224921,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLA32557",
+      "code": "B2",
+      "name": "小寨 B2 号桩",
+      "area": "xzb",
+      "location": "小寨-学生食堂北",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.949386,
+      "lat": 34.224921,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLA23854",
+      "code": "B3",
+      "name": "小寨 B3 号桩",
+      "area": "xzb",
+      "location": "小寨-学生食堂北",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.94949,
+      "lat": 34.224921,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLA32261",
+      "code": "C1",
+      "name": "小寨 C1 号桩",
+      "area": "xzc",
+      "location": "小寨-南门北",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.949751,
+      "lat": 34.223392,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLA29620",
+      "code": "C2",
+      "name": "小寨 C2 号桩",
+      "area": "xzc",
+      "location": "小寨-南门北",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.949751,
+      "lat": 34.223337,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLA32292",
+      "code": "C3",
+      "name": "小寨 C3 号桩",
+      "area": "xzc",
+      "location": "小寨-南门北",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.949751,
+      "lat": 34.223282,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLA32357",
+      "code": "C4",
+      "name": "小寨 C4 号桩",
+      "area": "xzc",
+      "location": "小寨-南门北",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.949751,
+      "lat": 34.223227,
+      "precision": "schematic"
+    },
+    {
+      "id": "XLA32550",
+      "code": "C5",
+      "name": "小寨 C5 号桩",
+      "area": "xzc",
+      "location": "小寨-南门北",
+      "src": "zm",
+      "ports": 4,
+      "lng": 108.949751,
+      "lat": 34.223172,
       "precision": "schematic"
     }
   ]

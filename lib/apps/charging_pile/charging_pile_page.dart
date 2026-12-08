@@ -19,7 +19,7 @@ import 'charging_pile_credits.dart';
 import '../../services/logging/logger.dart';
 
 enum _PileSort {
-  number('按编号'),
+  number('按桩号'),
   available('空闲优先'),
   favorite('收藏优先');
 
@@ -272,15 +272,16 @@ class _ChargingPilePageState extends State<ChargingPilePage>
 
   String _campusLabel(String campusId) => _campusNames[campusId] ?? campusId;
 
-  /// 设备详情副标题：校区 · 分区 · 设备号。
+  /// 设备详情副标题：校区 · 分区。
   ///
-  /// 校区取自目录派生的归属，不能写死渭水 —— 站点目录里已经有北院与雁塔的桩。
+  /// 校区取自目录派生的归属，不能写死渭水 —— 站点目录里已经有北院、雁塔与小寨的桩。
+  /// 平台设备编号（`XLB02992` 这类 `device.id`）只是查询键，按产品要求不再出现在
+  /// 任何界面上，所以这里只用校区与分区定位。
   String _deviceSubtitle(ChargingPileDevice device) {
     final campus = _campusLabel(device.campusId);
     return <String>[
       if (campus.isNotEmpty) campus,
       device.area.label,
-      device.id,
     ].join(' · ');
   }
 
@@ -493,10 +494,12 @@ class _ChargingPilePageState extends State<ChargingPilePage>
     final filtered =
         devices
             .where(
+              // 设备编号不再展示，也就不再作为搜索依据：否则搜一串界面上看不到的
+              // 编号会命中一堆看不出为什么的桩。
               (device) =>
-                  '${device.code} ${device.name} ${device.id}'
-                      .toLowerCase()
-                      .contains(query) &&
+                  '${device.code} ${device.name}'.toLowerCase().contains(
+                    query,
+                  ) &&
                   (!_onlyFree || _freeRank(device) > 0),
             )
             .toList();
@@ -654,7 +657,7 @@ class _ChargingPilePageState extends State<ChargingPilePage>
                               AppSearchField(
                                 controller: _search,
                                 autofocus: true,
-                                hintText: '桩号或设备编号',
+                                hintText: '桩号',
                                 onChanged: (_) => setState(() {}),
                               ),
                             ],
