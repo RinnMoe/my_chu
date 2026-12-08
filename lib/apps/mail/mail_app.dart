@@ -15,6 +15,8 @@ final mailApp = AppDefinition(
     iconCodePoint: Icons.mail_outline.codePoint,
     category: AppCategory.campus,
     developmentFlag: DevelopmentFlag.beta,
+    BETA_DES: '校园邮箱通过 IMAP/SMTP 直连网易企业邮箱服务器，不经任何第三方中转；'
+        '密码与邮件内容仅保存在本机。',
   ),
   builder: (_) => const MailPage(),
   account: MailAccountProvider(),
