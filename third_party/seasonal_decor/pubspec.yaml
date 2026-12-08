@@ -1,0 +1,27 @@
+﻿name: seasonal_decor
+description: Seasonal Flutter animations and festive particle overlays for Ramadan, Eid, Christmas, Valentine, Halloween, and New Year.
+version: 1.4.0
+homepage: https://github.com/tamourax/seasonal_decor
+repository: https://github.com/tamourax/seasonal_decor
+issue_tracker: https://github.com/tamourax/seasonal_decor/issues
+topics:
+  - flutter
+  - animation
+  - particles
+  - celebration
+  - seasonal
+
+environment:
+  sdk: ">=3.2.0 <4.0.0"
+  flutter: ">=3.16.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:

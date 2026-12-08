@@ -11,6 +11,9 @@ import '../services/public_http_client.dart';
 
 import '../services/logging/logger.dart';
 
+/// 内容为空时的表单校验提示；页面与测试共用同一常量。
+const String feedbackContentRequiredMessage = '请输入反馈内容';
+
 /// 提出建议：公开与私密共用一份表单，由「公开我的建议」决定提交目标。
 class FeedbackComposerPage extends StatefulWidget {
   const FeedbackComposerPage({
@@ -415,7 +418,9 @@ class _FeedbackComposerPageState extends State<FeedbackComposerPage> {
         hintText: '请描述你遇到的问题或建议',
       ),
       validator: (value) {
-        if (value == null || value.trim().isEmpty) return '请输入反馈内容';
+        if (value == null || value.trim().isEmpty) {
+          return feedbackContentRequiredMessage;
+        }
         return null;
       },
     ),

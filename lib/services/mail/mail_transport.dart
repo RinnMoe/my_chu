@@ -16,7 +16,7 @@ abstract interface class MailTransport {
 ///
 /// 生产实现只在 `enough_mail_sender.dart` 中出现。
 abstract interface class MailSender {
-  Future<MailSendReceipt> send(
+  Future<void> send(
     MailAccountConfig config,
     String secret,
     MailDraft draft,
@@ -50,11 +50,6 @@ abstract interface class MailConnection {
   });
 
   Future<int> unreadCount(String folderPath);
-
-  /// 把已发送邮件追加到服务器「已发送」文件夹。
-  ///
-  /// 成功写入返回 true；服务器没有可识别的已发送文件夹时返回 false。
-  Future<bool> appendToSent(String messageText);
 
   Future<void> close();
 }

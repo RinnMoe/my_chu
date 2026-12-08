@@ -184,7 +184,7 @@ class _EnoughMailConnection implements MailConnection {
     );
   }
 
-  /// 只做 LIST，不查询各文件夹 STATUS；写副本与文件夹列表的公共前置。
+  /// 只做 LIST，不查询各文件夹 STATUS；文件夹列表与删除操作的公共前置。
   Future<void> _loadMailboxes() async {
     final boxes = await _guard(() => _client.listMailboxes(recursive: true));
     _mailboxes.clear();
@@ -484,35 +484,6 @@ class _EnoughMailConnection implements MailConnection {
       () => _client.statusMailbox(target, [mail.StatusFlags.unseen]),
     );
     return status.messagesUnseen;
-  }
-
-  @override
-  Future<bool> appendToSent(String messageText) async {
-    if (messageText.isEmpty) return false;
-    // 文件夹由用户或服务器命名，只有 LIST 之后才能确定「已发送」路径。
-    // 只做 LIST、不查 STATUS：写副本不需要未读数，避免拖慢发送。
-    if (_mailboxes.isEmpty) {
-      await _loadMailboxes();
-    }
-    mail.Mailbox? sentBox;
-    for (final box in _mailboxes.values) {
-      if (_roleFor(box) == MailFolderRole.sent) {
-        sentBox = box;
-        break;
-      }
-    }
-    final target = sentBox;
-    if (target == null) return false;
-    await _guard(
-      () => _client.appendMessageText(
-        messageText,
-        flags: const [r'\Seen'],
-        targetMailbox: target,
-      ),
-      timeout: const Duration(seconds: 60),
-    );
-    _uidIndex.remove(target.path);
-    return true;
   }
 
   @override

@@ -40,9 +40,7 @@ class DesktopWidgetBridge {
   static const _channel = MethodChannel('mychu/desktop_widgets');
   static bool _initialized = false;
 
-  static bool get isSupported =>
-      PlatformCompatibilityService.isAndroid ||
-      PlatformCompatibilityService.isHarmony;
+  static bool get isSupported => PlatformCompatibilityService.isAndroid;
 
   static void initialize() {
     if (_initialized || !isSupported) return;

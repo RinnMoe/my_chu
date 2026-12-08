@@ -121,7 +121,7 @@ class ChatDemoFeedbackToolHandler {
       return const {
         'ok': false,
         'error': 'agreement_or_remote_disabled',
-        'message': '请先同意新版用户协议并开启在线功能。',
+        'message': AppRemoteServicesDisabledException.gateMessage,
       };
     }
 
@@ -245,7 +245,7 @@ class ChatDemoFeedbackToolHandler {
       return const {
         'submitted': false,
         'error': 'agreement_or_remote_disabled',
-        'message': '请先同意新版用户协议并开启在线功能。',
+        'message': AppRemoteServicesDisabledException.gateMessage,
       };
     }
 

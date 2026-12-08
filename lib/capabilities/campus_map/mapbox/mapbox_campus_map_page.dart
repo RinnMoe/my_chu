@@ -11,8 +11,6 @@ import "package:liquid_glass_widgets/liquid_glass_widgets.dart";
 import "../../campus_places/campus_places.dart";
 import "../../external_navigation/external_navigation.dart";
 import "../../../services/campus_settings_service.dart";
-import "../../../services/host_platform.dart";
-import "../../../pages/host_permission_purpose_overlay.dart";
 import "../../../services/platform_environment.dart";
 import "../../../theme/system_ui_style.dart";
 import "../../../widgets/glass_surface.dart";
@@ -48,8 +46,6 @@ class MapboxCampusMapPage extends StatefulWidget {
   final MapLayerRegistry? layerRegistry;
   final MapLayerManager? layerManager;
 
-  @visibleForTesting
-  final HostPlatform? hostPlatformOverride;
 
   const MapboxCampusMapPage({
     super.key,
@@ -64,7 +60,6 @@ class MapboxCampusMapPage extends StatefulWidget {
     this.layerRegistry,
     this.layerManager,
 
-    @visibleForTesting this.hostPlatformOverride,
   });
 
   @override
@@ -73,10 +68,6 @@ class MapboxCampusMapPage extends StatefulWidget {
 
 class _MapboxCampusMapPageState extends State<MapboxCampusMapPage> {
   static const double _locateZoom = 17;
-
-  bool get _isHarmony =>
-      (widget.hostPlatformOverride ?? HostPlatform.current) ==
-      HostPlatform.harmony;
 
   late final CampusPlacesService _placesService;
   late final MapboxMapEngine _engine;
@@ -102,7 +93,6 @@ class _MapboxCampusMapPageState extends State<MapboxCampusMapPage> {
   @override
   void initState() {
     super.initState();
-    if (_isHarmony) return;
     _placesService =
         widget.placesService ??
         CampusPlacesService(releaseCoordinator: MapReleaseCoordinator.shared);
@@ -433,10 +423,7 @@ class _MapboxCampusMapPageState extends State<MapboxCampusMapPage> {
     final campus = _placesService.campusById(campusId);
     if (campus == null) return;
     setState(() => _locating = true);
-    final result = await _userLocationService.acquire(
-      presentPurpose:
-          (purpose) => presentHostPermissionPurpose(context, purpose),
-    );
+    final result = await _userLocationService.acquire();
     if (!mounted) return;
     setState(() => _locating = false);
     if (!_isCurrentCampus(campusId)) return;
@@ -520,9 +507,6 @@ class _MapboxCampusMapPageState extends State<MapboxCampusMapPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (_isHarmony) {
-      return _HarmonyMapUnavailablePage(asRootTab: widget.asRootTab);
-    }
 
     final state = _controller.state;
     final campus =
@@ -773,56 +757,18 @@ class _MapboxCampusMapPageState extends State<MapboxCampusMapPage> {
 
   @override
   void dispose() {
-    if (!_isHarmony) {
-      _layerManager
-        ..removeListener(_onLayersChanged)
-        ..onCameraRequest = null
-        ..onSelectionChanged = null;
-      if (_ownsLayerManager) _layerManager.dispose();
-      _controller
-        ..removeListener(_onState)
-        ..dispose();
-    }
+    _layerManager
+      ..removeListener(_onLayersChanged)
+      ..onCameraRequest = null
+      ..onSelectionChanged = null;
+    if (_ownsLayerManager) _layerManager.dispose();
+    _controller
+      ..removeListener(_onState)
+      ..dispose();
     _search.dispose();
     _searchFocus.dispose();
     super.dispose();
   }
-}
-
-class _HarmonyMapUnavailablePage extends StatelessWidget {
-  const _HarmonyMapUnavailablePage({required this.asRootTab});
-
-  final bool asRootTab;
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: asRootTab ? null : AppBar(title: const Text("校园地图")),
-    body: SafeArea(
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.map_outlined,
-                size: 48,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-              const SizedBox(height: 16),
-              Text(
-                "校园地图暂不可用",
-                style: Theme.of(context).textTheme.titleLarge,
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 8),
-              const Text("HarmonyOS 版地图能力尚在适配中。", textAlign: TextAlign.center),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
 }
 
 class _StatusView extends StatelessWidget {

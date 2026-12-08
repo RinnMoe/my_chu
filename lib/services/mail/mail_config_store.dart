@@ -28,7 +28,9 @@ class MailConfigStore {
 
   Future<void> save(MailAccountConfig config) async {
     final preferences = await _preferences();
-    await preferences.setString(storageKey, jsonEncode(config.toJson()));
+    if (!await preferences.setString(storageKey, jsonEncode(config.toJson()))) {
+      throw StateError('Failed to save mail account configuration');
+    }
   }
 
   Future<void> clear() async {

@@ -6,18 +6,20 @@ import 'package:flutter/material.dart';
 
 import '../../services/logging/logger.dart';
 import '../../services/mail/mail_compose.dart';
+import '../../services/mail/mail_config.dart';
 import '../../services/mail/mail_error.dart';
 import '../../services/mail/mail_models.dart';
 import '../../services/mail/mail_session.dart';
 import '../../services/reliability_event.dart';
 import '../../services/user_error_message.dart';
+import '../../widgets/adaptive_action_sheet.dart';
 import '../../widgets/adaptive_confirmation_dialog.dart';
 import 'mail_widgets.dart';
 
 /// 写信页：纯文本正文 + 内存附件。
 ///
 /// 附件只保留在选择结果里，不落盘、不写缓存；发送成功后把
-/// [MailSendResult] 回传给调用方。
+/// `true` 回传给调用方。
 class MailComposePage extends StatefulWidget {
   final MailSession? session;
   final MailDraft? initialDraft;
@@ -52,6 +54,7 @@ class _MailComposePageState extends State<MailComposePage> {
   late final List<OutgoingAttachment> _initialAttachments;
 
   final List<OutgoingAttachment> _attachments = [];
+  String? _senderAddress;
   bool _showCcBcc = false;
   bool _sending = false;
   bool _picking = false;
@@ -63,6 +66,8 @@ class _MailComposePageState extends State<MailComposePage> {
   void initState() {
     super.initState();
     final draft = widget.initialDraft;
+    _senderAddress = draft?.senderAddress ?? _session.defaultSenderAddress;
+    _session.state.addListener(_onAccountChanged);
     _initialTo = _formatAddresses(draft?.to ?? const []);
     _initialCc = _formatAddresses(draft?.cc ?? const []);
     _initialBcc = _formatAddresses(draft?.bcc ?? const []);
@@ -89,6 +94,11 @@ class _MailComposePageState extends State<MailComposePage> {
     }
   }
 
+  void _onAccountChanged() {
+    if (!mounted) return;
+    setState(() => _senderAddress ??= _session.defaultSenderAddress);
+  }
+
   List<TextEditingController> get _controllers => [
     _toController,
     _ccController,
@@ -99,6 +109,7 @@ class _MailComposePageState extends State<MailComposePage> {
 
   @override
   void dispose() {
+    _session.state.removeListener(_onAccountChanged);
     for (final controller in _controllers) {
       controller.removeListener(_onFieldChanged);
       controller.dispose();
@@ -134,7 +145,7 @@ class _MailComposePageState extends State<MailComposePage> {
     try {
       return parseMailRecipientList(raw);
     } on FormatException {
-      setState(() => _error = '$fieldName地址格式不正确，请检查后重试');
+      setState(() => _error = '$fieldName格式不正确');
       return null;
     }
   }
@@ -150,6 +161,7 @@ class _MailComposePageState extends State<MailComposePage> {
     if (bcc == null) return;
 
     final draft = MailDraft(
+      senderAddress: _senderAddress,
       to: to,
       cc: cc,
       bcc: bcc,
@@ -170,9 +182,9 @@ class _MailComposePageState extends State<MailComposePage> {
     });
 
     try {
-      final result = await _session.send(draft);
+      await _session.send(draft);
       if (!mounted) return;
-      Navigator.of(context).pop(result);
+      Navigator.of(context).pop(true);
     } on MailException catch (error, stackTrace) {
       if (!mounted) return;
       setState(() {
@@ -214,7 +226,7 @@ class _MailComposePageState extends State<MailComposePage> {
       }
     } on Object catch (error, stackTrace) {
       AppLogger.error(error, stackTrace: stackTrace, context: '打开文件选择器失败');
-      if (mounted) setState(() => _error = '无法打开文件选择器，请重试');
+      if (mounted) setState(() => _error = '无法打开文件选择器');
     } finally {
       if (mounted) setState(() => _picking = false);
     }
@@ -223,7 +235,7 @@ class _MailComposePageState extends State<MailComposePage> {
   Future<void> _addAttachment(XFile file) async {
     if (_attachments.length >= MailComposeLimits.maxAttachments) {
       setState(
-        () => _error = '附件最多 ${MailComposeLimits.maxAttachments} 个，请先移除后再添加',
+        () => _error = '最多添加 ${MailComposeLimits.maxAttachments} 个附件',
       );
       return;
     }
@@ -232,18 +244,18 @@ class _MailComposePageState extends State<MailComposePage> {
       final size = await file.length();
       if (!mounted) return;
       if (size > MailComposeLimits.maxAttachmentBytes) {
-        setState(() => _error = '单个附件不能超过 10 MB，请压缩后再添加');
+        setState(() => _error = '单个附件不能超过 10 MB');
         return;
       }
       final total = _totalAttachmentBytes + size;
       if (total > MailComposeLimits.maxTotalAttachmentBytes) {
-        setState(() => _error = '附件合计不能超过 15 MB，请减少后再添加');
+        setState(() => _error = '附件总大小不能超过 15 MB');
         return;
       }
       bytes = await file.readAsBytes();
     } on Object catch (error, stackTrace) {
       AppLogger.error(error, stackTrace: stackTrace, context: '读取邮件附件失败');
-      if (mounted) setState(() => _error = '无法读取「${file.name}」，请重新选择');
+      if (mounted) setState(() => _error = '无法读取「${file.name}」');
       return;
     }
     if (!mounted) return;
@@ -347,8 +359,110 @@ class _MailComposePageState extends State<MailComposePage> {
     );
   }
 
+  Future<void> _pickSender(String currentSender, List<String> addresses) async {
+    final selected = await showAdaptiveActionSheet<String>(
+      context,
+      title: '选择发件人',
+      options: [
+        for (final address in addresses)
+          AdaptiveActionSheetOption(
+            label: address,
+            value: address,
+            selected: mailAddressKey(address) == mailAddressKey(currentSender),
+          ),
+      ],
+    );
+    if (!mounted || selected == null) return;
+    setState(() {
+      _senderAddress = selected;
+      _error = null;
+    });
+  }
+
+  Widget _buildSenderRow(BuildContext context, String sender) {
+    final addresses = _session.senderAddresses;
+    final senderAvailable = addresses.any(
+      (address) => mailAddressKey(address) == mailAddressKey(sender),
+    );
+    final canChoose =
+        addresses.length > 1 || (addresses.isNotEmpty && !senderAvailable);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final disabled = _sending && canChoose;
+    final labelColor = disabled ? theme.disabledColor : colors.onSurfaceVariant;
+    final valueColor =
+        !senderAvailable
+            ? colors.error
+            : canChoose
+            ? (disabled ? theme.disabledColor : colors.onSurface)
+            : colors.onSurfaceVariant;
+
+    if (!canChoose) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        child: Row(
+          children: [
+            Text(
+              '发件人',
+              style: theme.textTheme.bodyMedium?.copyWith(color: labelColor),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                sender,
+                style: theme.textTheme.bodyMedium?.copyWith(color: valueColor),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Semantics(
+      button: true,
+      enabled: !_sending,
+      label: '选择发件人，$sender',
+      child: InkWell(
+        onTap: _sending ? null : () => unawaited(_pickSender(sender, addresses)),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: Row(
+              children: [
+                Text(
+                  '发件人',
+                  style: theme.textTheme.bodyMedium?.copyWith(color: labelColor),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    sender,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: valueColor,
+                    ),
+                  ),
+                ),
+                SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: Icon(
+                    Icons.arrow_drop_down,
+                    color:
+                        disabled
+                            ? theme.disabledColor
+                            : colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildFields(ThemeData theme, ColorScheme colors) {
-    final senderEmail = _session.state.value.config?.email ?? '';
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: _maxContentWidth),
@@ -356,31 +470,8 @@ class _MailComposePageState extends State<MailComposePage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (senderEmail.isNotEmpty) ...[
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                child: Row(
-                  children: [
-                    Text(
-                      '发件人',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        senderEmail,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+            if (_senderAddress case final sender?) ...[
+              _buildSenderRow(context, sender),
               const Divider(height: 1, indent: 16, endIndent: 16),
             ],
             Padding(

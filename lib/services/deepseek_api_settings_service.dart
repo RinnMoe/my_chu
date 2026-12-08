@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'logging/logger.dart';
 
@@ -26,6 +27,40 @@ class DeepSeekApiSettingsService {
 
   /// 原生设置页保存/删除 Key 后递增，供选项页和 AI 页面重新读取。
   final ValueNotifier<int> revision = ValueNotifier<int>(0);
+
+  static const _conversationTitlesKey =
+      'mychu.ai.assistant.conversation_titles';
+  final ValueNotifier<bool?> conversationTitles = ValueNotifier<bool?>(null);
+
+  Future<bool> readConversationTitles() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final enabled = preferences.getBool(_conversationTitlesKey) ?? true;
+      conversationTitles.value = enabled;
+      return enabled;
+    } on Object catch (error, stackTrace) {
+      AppLogger.error(error, stackTrace: stackTrace);
+      return conversationTitles.value ?? true;
+    }
+  }
+
+  Future<void> writeConversationTitles(bool enabled) async {
+    final preferences = await SharedPreferences.getInstance();
+    try {
+      if (!await preferences.setBool(_conversationTitlesKey, enabled)) {
+        throw StateError('Could not save conversation title preference');
+      }
+    } on Object {
+      // SharedPreferences updates its local cache before the platform write.
+      try {
+        await preferences.reload();
+      } on Object catch (error, stackTrace) {
+        AppLogger.error(error, stackTrace: stackTrace);
+      }
+      rethrow;
+    }
+    conversationTitles.value = enabled;
+  }
 
   /// 脱敏展示已配置的 Key，避免在设置页暴露明文。
   static String mask(String apiKey) {

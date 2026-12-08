@@ -9,9 +9,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../pages/host_permission_purpose_overlay.dart';
 import '../services/host_permission_service.dart';
-import '../services/host_platform.dart';
 import '../services/logging/logger.dart';
-import 'qr_image_decoder.dart';
 
 /// Shown when a decoded payload is not a valid symbol for the requesting app.
 const String _unrecognizedQrMessage = '二维码内容无法识别，请重试。';
@@ -108,54 +106,19 @@ class QrScanRequest<T> {
 /// decoder for its own typed payload and receives a single value, or `null`
 /// when the user cancels the scanner.
 class QrScannerCapability {
-  static const MethodChannel _harmonyChannel = MethodChannel(
-    'moe.rinn.mychu/harmony_qr_scanner',
-  );
-
   final HostPermissionService permissionService;
   final TargetPlatform? platformOverride;
-  final HostPlatform? hostPlatformOverride;
-  final Future<Object?> Function(String method)? harmonyInvoker;
 
   QrScannerCapability({
     HostPermissionService? permissionService,
     @visibleForTesting TargetPlatform? platform,
-    @visibleForTesting HostPlatform? hostPlatform,
-    @visibleForTesting this.harmonyInvoker,
   }) : permissionService = permissionService ?? hostPermissionService,
-       platformOverride = platform,
-       hostPlatformOverride = hostPlatform;
+       platformOverride = platform;
 
   TargetPlatform get _platform => platformOverride ?? defaultTargetPlatform;
 
-  HostPlatform get _hostPlatform =>
-      hostPlatformOverride ??
-      (platformOverride == null
-          ? HostPlatform.current
-          : HostPlatform.resolve(
-            platformName: platformOverride!.name,
-            isWeb: kIsWeb,
-          ));
-
   Future<T?> scan<T>(BuildContext context, QrScanRequest<T> request) async {
-    if (kIsWeb) {
-      _showMessage(context, '当前平台暂不支持相机扫码。');
-      return null;
-    }
-    if (_hostPlatform == HostPlatform.harmony) {
-      if (!context.mounted) return null;
-      return Navigator.of(context).push<T>(
-        MaterialPageRoute<T>(
-          fullscreenDialog: true,
-          builder:
-              (_) => _HarmonyQrScannerPage<T>(
-                request: request,
-                invokeScanner: _invokeHarmonyScanner,
-              ),
-        ),
-      );
-    }
-    if (_hostPlatform != HostPlatform.android) {
+    if (kIsWeb || _platform != TargetPlatform.android) {
       _showMessage(context, '当前平台暂不支持相机扫码。');
       return null;
     }
@@ -217,10 +180,6 @@ class QrScannerCapability {
     final messenger = ScaffoldMessenger.maybeOf(context);
     messenger?.showSnackBar(SnackBar(content: Text(message)));
   }
-
-  Future<Object?> _invokeHarmonyScanner() =>
-      harmonyInvoker?.call('scan') ??
-      _harmonyChannel.invokeMethod<Object?>('scan');
 }
 
 final qrScannerCapability = QrScannerCapability();
@@ -391,213 +350,6 @@ class QrCameraSessionCoordinator {
   void _complete(_QrCameraRequest? request) {
     if (request == null || request.done.isCompleted) return;
     request.done.complete();
-  }
-}
-
-class _HarmonyQrScannerPage<T> extends StatefulWidget {
-  final QrScanRequest<T> request;
-  final Future<Object?> Function() invokeScanner;
-
-  const _HarmonyQrScannerPage({
-    required this.request,
-    required this.invokeScanner,
-  });
-
-  @override
-  State<_HarmonyQrScannerPage<T>> createState() =>
-      _HarmonyQrScannerPageState<T>();
-}
-
-class _HarmonyQrScannerPageState<T> extends State<_HarmonyQrScannerPage<T>> {
-  static const int _maxImageBytes = 20 * 1024 * 1024;
-
-  bool _working = false;
-  String? _message;
-
-  Future<void> _scanWithSystemUi() async {
-    if (_working) return;
-    setState(() {
-      _working = true;
-      _message = null;
-    });
-    try {
-      final result = await widget.invokeScanner();
-      if (!mounted || result == null) return;
-      if (result is! Map) {
-        setState(() => _message = '扫码结果无效，请重试或从图片选择。');
-        return;
-      }
-      final rawValue = result['rawValue'];
-      if (rawValue is! String || rawValue.trim().isEmpty) {
-        setState(() => _message = '没有读取到二维码内容，请重试或从图片选择。');
-        return;
-      }
-      final source =
-          result['source'] == 'gallery'
-              ? QrScanSource.gallery
-              : QrScanSource.camera;
-      await _deliver(rawValue, source);
-    } on MissingPluginException catch (diagnosticError, diagnosticStack) {
-      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
-      if (mounted) {
-        setState(() => _message = '系统扫码器暂不可用，可以改为从图片选择二维码。');
-      }
-    } on PlatformException catch (diagnosticError, diagnosticStack) {
-      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
-      if (mounted) {
-        setState(() => _message = '系统扫码器暂不可用，可以改为从图片选择二维码。');
-      }
-    } catch (diagnosticError, diagnosticStack) {
-      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
-      if (mounted) {
-        setState(() => _message = '扫码失败，可以改为从图片选择二维码。');
-      }
-    } finally {
-      if (mounted) setState(() => _working = false);
-    }
-  }
-
-  Future<void> _pickFromGallery() async {
-    if (_working) return;
-    setState(() {
-      _working = true;
-      _message = null;
-    });
-    try {
-      final selected = await openFile(
-        acceptedTypeGroups: const [
-          XTypeGroup(
-            label: '二维码图片',
-            extensions: ['jpg', 'jpeg', 'png', 'webp'],
-          ),
-        ],
-        confirmButtonText: '选择',
-      );
-      if (!mounted || selected == null) return;
-      final bytes = await selected.readAsBytes();
-      if (bytes.length > _maxImageBytes) {
-        setState(() => _message = '图片过大，请选择小于 20 MB 的二维码图片。');
-        return;
-      }
-      final decoded = await AppLogger.guardAsync(
-        () => compute(decodeQrImageBytes, bytes),
-      );
-      if (decoded.error != null) {
-        AppLogger.error(
-          decoded.error!,
-          stackTrace: StackTrace.fromString(decoded.stack!),
-          context: '二维码图片识别',
-        );
-      }
-      final rawValue = decoded.value;
-      if (rawValue == null || rawValue.trim().isEmpty) {
-        setState(() => _message = '图片中未找到二维码，请选择清晰的二维码图片。');
-        return;
-      }
-      await _deliver(rawValue, QrScanSource.gallery);
-    } on MissingPluginException catch (error, stack) {
-      AppLogger.error(error, stackTrace: stack);
-      if (mounted) setState(() => _message = '无法打开图片选择器，可以继续用相机扫码。');
-    } on PlatformException catch (error, stack) {
-      AppLogger.error(error, stackTrace: stack);
-      if (mounted) setState(() => _message = '图片无法识别，请重新选择。');
-    } catch (error, stack) {
-      AppLogger.error(error, stackTrace: stack);
-      if (mounted) setState(() => _message = '图片无法识别，请重新选择。');
-    } finally {
-      if (mounted) setState(() => _working = false);
-    }
-  }
-
-  Future<void> _deliver(String rawValue, QrScanSource source) async {
-    QrDecodeResult<T> decoded;
-    try {
-      decoded = widget.request.decoder(
-        QrDecodedSymbol(
-          rawValue: rawValue.trim(),
-          format: QrSymbolFormat.qr,
-          source: source,
-        ),
-      );
-    } catch (diagnosticError, diagnosticStack) {
-      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
-      decoded = const QrDecodeResult.failure(_unrecognizedQrMessage);
-    }
-    if (decoded.isSuccess && decoded.value != null) {
-      await HapticFeedback.mediumImpact();
-      if (mounted) Navigator.pop<T>(context, decoded.value);
-      return;
-    }
-    if (mounted) {
-      setState(() => _message = decoded.errorMessage ?? _unrecognizedQrMessage);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.request.title),
-        leading: IconButton(
-          tooltip: '关闭',
-          onPressed: _working ? null : () => Navigator.pop<T>(context),
-          icon: const Icon(Icons.close),
-        ),
-      ),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.qr_code_scanner, size: 56, color: colors.primary),
-                  const SizedBox(height: 20),
-                  Text(
-                    widget.request.prompt,
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodyLarge,
-                  ),
-                  const SizedBox(height: 24),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.icon(
-                      onPressed: _working ? null : _scanWithSystemUi,
-                      icon: const Icon(Icons.camera_alt_outlined),
-                      label: const Text('使用系统扫码器'),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: _working ? null : _pickFromGallery,
-                      icon: const Icon(Icons.photo_library_outlined),
-                      label: const Text('从图片选择二维码'),
-                    ),
-                  ),
-                  if (_working) ...[
-                    const SizedBox(height: 20),
-                    const CircularProgressIndicator(),
-                  ],
-                  if (_message case final message?) ...[
-                    const SizedBox(height: 18),
-                    Text(
-                      message,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: colors.error),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }
 

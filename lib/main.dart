@@ -29,6 +29,7 @@ import 'capabilities/academic_schedule/academic_schedule_store.dart';
 import 'capabilities/academic_schedule/recent_schedule_repository.dart';
 import 'capabilities/academic_schedule/academic_schedule_alerts.dart';
 import 'capabilities/desktop_widgets/desktop_widget_bridge.dart';
+import 'capabilities/public_holidays/public_holiday_capability.dart';
 import 'capabilities/desktop_widgets/desktop_widget_models.dart';
 import 'capabilities/desktop_widgets/desktop_widget_preferences.dart';
 import 'apps/app_registry.dart';
@@ -538,6 +539,9 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     RecentScheduleRepository.instance.revision.addListener(
       _onRecentScheduleChanged,
     );
+    PublicHolidayRepository.globalRevision.addListener(
+      _syncDesktopWidgetSnapshot,
+    );
     unawaited(AppLaunchService.initialize());
     _reloadTabs();
     _handleAppLaunch();
@@ -732,6 +736,9 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     RecentScheduleRepository.instance.revision.removeListener(
       _onRecentScheduleChanged,
     );
+    PublicHolidayRepository.globalRevision.removeListener(
+      _syncDesktopWidgetSnapshot,
+    );
     super.dispose();
   }
 
@@ -779,6 +786,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
       if (target == null) return;
       setState(() {
         _pages[target.key] ??= target.builder(context);
+        _recordTabEntry(target.key);
         _currentKey = target.key;
       });
     });
@@ -925,9 +933,11 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
       if (!_currentTabInitialized) {
         // Cold start lands on the configured launch page; later layout,
         // catalog or policy changes must not move the user away.
+        _recordTabEntry(launchKey);
         _currentKey = launchKey;
         _currentTabInitialized = true;
       } else if (!tabs.any((tab) => tab.key == _currentKey)) {
+        _recordTabEntry(launchKey);
         _currentKey = launchKey;
       }
       // 启动时立即构建当前 Tab，避免底栏已出现但页面空白。
@@ -1028,10 +1038,15 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     ];
   }
 
+  void _recordTabEntry(String key) {
+    if (key != _currentKey) UsageAnalyticsService.recordFeatureOpened(key);
+  }
+
   void _selectTab(int index) {
     final tab = _tabs[index];
     setState(() {
       _pages[tab.key] ??= tab.builder(context);
+      _recordTabEntry(tab.key);
       _currentKey = tab.key;
     });
   }

@@ -9,6 +9,7 @@ import 'dart:typed_data';
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 
+import 'mail_config.dart';
 import 'mail_models.dart';
 
 /// 写信的本地限制。附件只保留在内存中，不落盘、不进入缓存。
@@ -39,6 +40,7 @@ class OutgoingAttachment {
 
 /// 一封待发送的纯文本邮件。
 class MailDraft {
+  final String? senderAddress;
   final List<MailAddress> to;
   final List<MailAddress> cc;
   final List<MailAddress> bcc;
@@ -50,6 +52,7 @@ class MailDraft {
   final String? inReplyTo;
 
   const MailDraft({
+    this.senderAddress,
     this.to = const [],
     this.cc = const [],
     this.bcc = const [],
@@ -77,27 +80,27 @@ class MailDraft {
   String? get validationError {
     if (!hasRecipients) return '请填写收件人';
     if (recipientCount > MailComposeLimits.maxRecipients) {
-      return '收件人过多，请减少后再发送';
+      return '收件人最多 ${MailComposeLimits.maxRecipients} 位';
     }
     if (attachments.length > MailComposeLimits.maxAttachments) {
-      return '附件数量过多，最多 ${MailComposeLimits.maxAttachments} 个';
+      return '最多添加 ${MailComposeLimits.maxAttachments} 个附件';
     }
     if (totalAttachmentBytes > MailComposeLimits.maxTotalAttachmentBytes) {
-      return '附件总大小超过 15 MB，请减少附件';
+      return '附件总大小不能超过 15 MB';
     }
     for (final attachment in attachments) {
       if (attachment.size > MailComposeLimits.maxAttachmentBytes) {
-        return '单个附件超过 10 MB，请压缩后再发送';
+        return '单个附件不能超过 10 MB';
       }
     }
     if (text.trim().isEmpty && attachments.isEmpty) {
       return '请输入正文或添加附件';
     }
     if (text.length > MailComposeLimits.maxBodyChars) {
-      return '正文过长，请精简后再发送';
+      return '正文过长';
     }
     if (sanitizedSubject.length > MailComposeLimits.maxSubjectChars) {
-      return '主题过长，请精简后再发送';
+      return '主题过长';
     }
     return null;
   }
@@ -262,12 +265,17 @@ String forwardSubject(String subject) {
 }
 
 /// 回复全部是否有额外收件人：原 to/cc 中除自己与发件人外还有人。
-bool hasReplyAllRecipients(MailHeader header, String selfAddress) {
-  final self = selfAddress.trim().toLowerCase();
+bool hasReplyAllRecipients(
+  MailHeader header,
+  String selfAddress, {
+  String? selfAlias,
+}) {
+  final self = mailAddressKey(selfAddress);
+  final alias = mailAddressKey(selfAlias ?? '');
   final sender = header.from?.address.trim().toLowerCase();
   for (final address in [...header.to, ...header.cc]) {
     final key = address.address.trim().toLowerCase();
-    if (key.isEmpty || key == self || key == sender) continue;
+    if (key.isEmpty || key == self || key == alias || key == sender) continue;
     return true;
   }
   return false;
@@ -281,10 +289,13 @@ MailDraft buildReplyDraft({
   required MailHeader header,
   required String selfAddress,
   required String originalText,
+  String? selfAlias,
+  String? senderAddress,
   bool replyAll = false,
 }) {
   final sender = header.from;
-  final self = selfAddress.trim().toLowerCase();
+  final self = mailAddressKey(selfAddress);
+  final alias = mailAddressKey(selfAlias ?? '');
   final to = <MailAddress>[
     if (sender != null && sender.address.trim().isNotEmpty) sender,
   ];
@@ -293,6 +304,7 @@ MailDraft buildReplyDraft({
     final seen = <String>{
       if (sender != null) sender.address.trim().toLowerCase(),
       if (self.isNotEmpty) self,
+      if (alias.isNotEmpty) alias,
     };
     for (final address in [...header.to, ...header.cc]) {
       final key = address.address.trim().toLowerCase();
@@ -309,6 +321,7 @@ MailDraft buildReplyDraft({
       ..write(quoted);
   }
   return MailDraft(
+    senderAddress: senderAddress,
     to: to,
     cc: cc,
     subject: replySubject(header.subject),

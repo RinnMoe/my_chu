@@ -1,8 +1,8 @@
 {
   "name": "chat-demo",
   "version": "0.1.2",
-  "gitSha": "bc6580ca12aa475c21c8e8892f6c6e762293ce50",
-  "builtAt": "2026-12-02T17:11:04.871Z",
+  "gitSha": "ced161df1d1ca2b11555b447e11d610f82888d53",
+  "builtAt": "2026-12-06T05:45:44.205Z",
   "dirty": false,
   "bridgeProtocol": 1,
   "apiOrigin": "https://api.deepseek.com"

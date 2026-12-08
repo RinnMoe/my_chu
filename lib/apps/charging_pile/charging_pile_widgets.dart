@@ -336,8 +336,6 @@ class ChargingPileDeviceCard extends StatelessWidget {
                 Text(
                   loading
                       ? '查询中…'
-                      : entry.failure == ChargingPileFailure.consentRequired
-                      ? '请先同意用户协议'
                       : entry.failure != null
                       ? '状态未知'
                       : '尚未查询',

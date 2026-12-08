@@ -444,11 +444,7 @@ class _ChargingPilePageState extends State<ChargingPilePage>
                         const Text('尚无插座状态'),
                       if (entry.failure != null) ...[
                         const SizedBox(height: 12),
-                        Text(
-                          entry.failure == ChargingPileFailure.consentRequired
-                              ? '请先同意用户协议'
-                              : '设备状态未知，请重新查询。',
-                        ),
+                        const Text('设备状态未知，请重新查询。'),
                       ],
                     ],
                   ),

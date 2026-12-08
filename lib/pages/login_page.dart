@@ -249,8 +249,7 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
   }
 
   void _updateWebViewRendering() {
-    if (!PlatformCompatibilityService.isHarmony &&
-        !PlatformCompatibilityService.isAndroid) {
+    if (!PlatformCompatibilityService.isAndroid) {
       return;
     }
     // Serialize native calls so a rapid background/foreground transition

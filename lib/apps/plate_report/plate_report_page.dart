@@ -15,6 +15,9 @@ import 'plate_report_service.dart';
 
 enum _PlateMode { report, query }
 
+/// 自定义首字不是单个汉字时的提示；页面与测试共用同一常量。
+const String plateReportCustomPlateInvalidMessage = '请输入单个汉字';
+
 class PlateReportPage extends StatefulWidget {
   const PlateReportPage({
     super.key,
@@ -50,7 +53,6 @@ class _PlateReportPageState extends State<PlateReportPage> {
   bool _loadingConfig = true;
   PlateConfig? _config;
   String? _configError;
-  bool _consentBlocked = false;
 
   String? _selectedReason;
   String? _selectedCampus;
@@ -94,7 +96,6 @@ class _PlateReportPageState extends State<PlateReportPage> {
       _queryPrefix = kPlateProvincePrefixes.first;
       _config = null;
       _configError = null;
-      _consentBlocked = false;
       _submittingReport = false;
       _reportSuccessMessage = null;
       _reportErrorMessage = null;
@@ -125,7 +126,6 @@ class _PlateReportPageState extends State<PlateReportPage> {
     setState(() {
       _loadingConfig = true;
       _configError = null;
-      _consentBlocked = false;
     });
 
     try {
@@ -155,7 +155,6 @@ class _PlateReportPageState extends State<PlateReportPage> {
       if (!mounted || generation != _generation) return;
       setState(() {
         _loadingConfig = false;
-        _consentBlocked = error.code == PlateErrorCode.consentRequired;
         _configError = error.message;
       });
     } catch (diagnosticError, diagnosticStack) {
@@ -395,10 +394,7 @@ class _PlateReportPageState extends State<PlateReportPage> {
       return const AdaptiveLoadingState();
     }
     if (_configError != null) {
-      return AdaptiveErrorState(
-        title: _consentBlocked ? '请先同意用户协议' : _configError!,
-        onRetry: _loadConfig,
-      );
+      return AdaptiveErrorState(title: _configError!, onRetry: _loadConfig);
     }
     final config = _config;
     if (config == null || !config.enabled) {
@@ -764,7 +760,7 @@ class _PlatePrefixSheetState extends State<_PlatePrefixSheet> {
   void _confirmCustom() {
     final text = _customController.text.trim();
     if (!isSingleChineseChar(text)) {
-      setState(() => _customError = '请输入单个汉字');
+      setState(() => _customError = plateReportCustomPlateInvalidMessage);
       return;
     }
     Navigator.of(context).pop(text);

@@ -55,7 +55,6 @@ class _SmartSocketYundarenPageState extends State<SmartSocketYundarenPage>
   bool _requestingPermission = false;
   String _openingMessage = '正在准备开启';
 
-  // HarmonyOS entry stays gated until BLE MAC virtualization on OHOS is resolved.
   bool get _platformSupported =>
       widget.platformSupportedOverride ??
       (!kIsWeb && defaultTargetPlatform == TargetPlatform.android);

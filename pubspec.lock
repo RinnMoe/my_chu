@@ -9,14 +9,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.0.3"
-  aptabase_flutter:
-    dependency: "direct main"
-    description:
-      name: aptabase_flutter
-      sha256: bef8e216351a61b3769ffc642d84a59eca012134e6cc2c1b575441b1c987c1b6
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.5.0"
   archive:
     dependency: "direct main"
     description:
@@ -89,14 +81,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.4.1"
-  charcode:
-    dependency: transitive
-    description:
-      name: charcode
-      sha256: fb0f1107cac15a5ea6ef0a6ef71a807b9e4267c713bb93e00e92d737cc8dbd8a
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.4.0"
   checked_yaml:
     dependency: transitive
     description:
@@ -193,22 +177,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.7.14"
-  device_info_plus:
-    dependency: transitive
-    description:
-      name: device_info_plus
-      sha256: b4fed1b2835da9d670d7bed7db79ae2a94b0f5ad6312268158a9b5479abbacdd
-      url: "https://pub.dev"
-    source: hosted
-    version: "12.4.0"
-  device_info_plus_platform_interface:
-    dependency: transitive
-    description:
-      name: device_info_plus_platform_interface
-      sha256: e1ea89119e34903dca74b883d0dd78eb762814f97fb6c76f35e9ff74d261a18f
-      url: "https://pub.dev"
-    source: hosted
-    version: "7.0.3"
   dio:
     dependency: "direct main"
     description:
@@ -329,13 +297,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.9.5"
-  file_selector_ohos:
-    dependency: "direct main"
-    description:
-      path: "third_party/flutter_packages_ohos/packages/file_selector/file_selector_ohos"
-      relative: true
-    source: path
-    version: "0.5.0+2"
   file_selector_platform_interface:
     dependency: transitive
     description:
@@ -405,13 +366,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "7.0.3"
-  flutter_blue_plus_ohos:
-    dependency: "direct main"
-    description:
-      path: "third_party/flutter_blue_plus_ohos"
-      relative: true
-    source: path
-    version: "1.0.0"
   flutter_blue_plus_platform_interface:
     dependency: transitive
     description:
@@ -476,13 +430,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.1.2"
-  flutter_inappwebview_ohos:
-    dependency: "direct main"
-    description:
-      path: "third_party/flutter_inappwebview_ohos"
-      relative: true
-    source: path
-    version: "1.1.3"
   flutter_inappwebview_platform_interface:
     dependency: transitive
     description:
@@ -1066,6 +1013,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.28.0"
+  seasonal_decor:
+    dependency: "direct main"
+    description:
+      path: "third_party/seasonal_decor"
+      relative: true
+    source: path
+    version: "1.4.0"
   shared_preferences:
     dependency: "direct main"
     description:
@@ -1279,13 +1233,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.2.5"
-  url_launcher_ohos:
-    dependency: "direct main"
-    description:
-      path: "third_party/flutter_packages_ohos/packages/url_launcher/url_launcher_ohos"
-      relative: true
-    source: path
-    version: "6.3.2"
   url_launcher_platform_interface:
     dependency: transitive
     description:
@@ -1406,14 +1353,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "5.15.0"
-  win32_registry:
-    dependency: transitive
-    description:
-      name: win32_registry
-      sha256: "6f1b564492d0147b330dd794fee8f512cec4977957f310f9951b5f9d83618dae"
-      url: "https://pub.dev"
-    source: hosted
-    version: "2.1.0"
   xdg_directories:
     dependency: transitive
     description:
@@ -1438,14 +1377,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.1.3"
-  zxing2:
-    dependency: "direct main"
-    description:
-      name: zxing2
-      sha256: "2677c49a3b9ca9457cb1d294fd4bd5041cac6aab8cdb07b216ba4e98945c684f"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.2.4"
 sdks:
   dart: ">=3.12.0 <4.0.0"
   flutter: ">=3.44.0"

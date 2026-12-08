@@ -33,10 +33,6 @@ object AndroidDeviceCompatibilityChannel {
         "origin_os" to { DeviceOs.isOriginOs() },
         "funtouch_os" to { DeviceOs.isFuntouchOs() },
         "magic_os" to { DeviceOs.isMagicOs() },
-        "harmony_os" to { DeviceOs.isHarmonyOs() },
-        "harmony_os_next_android_compatible" to {
-            DeviceOs.isHarmonyOsNextAndroidCompatible()
-        },
         "emui" to { DeviceOs.isEmui() },
         "one_ui" to { DeviceOs.isOneUi() },
         "oxygen_os" to { DeviceOs.isOxygenOs() },

@@ -58,6 +58,7 @@ class MailSession {
   MailSession({
     MailTransport? transport,
     MailSender? sender,
+    MailAliasEnvelope? aliasEnvelope,
     MailConfigStore? configStore,
     MailCredentialStore? credentialStore,
     MailCache? cache,
@@ -65,7 +66,8 @@ class MailSession {
     Listenable? privacyRevision,
     Duration idleTimeout = const Duration(seconds: 60),
   }) : _transport = transport ?? const EnoughMailTransport(),
-       _sender = sender ?? const EnoughMailSender(),
+       _sender = sender ?? EnoughMailSender(aliasEnvelope: aliasEnvelope),
+       _aliasEnvelope = aliasEnvelope,
        _configStore = configStore ?? MailConfigStore(),
        _credentials = credentialStore ?? MailCredentialStore(),
        _cache = cache ?? MailCache(),
@@ -77,6 +79,9 @@ class MailSession {
   }
 
   static final MailSession instance = MailSession(
+    // 网易企业邮箱（qiye.163.com）要求 SMTP MAIL FROM 与认证账号一致，
+    // 并支持直接使用已绑定别名及主账号密码/授权码认证发信。
+    aliasEnvelope: MailAliasEnvelope.alias,
     privacyRevision: PrivacyAgreementService.revision,
   );
 
@@ -89,6 +94,7 @@ class MailSession {
 
   final MailTransport _transport;
   final MailSender _sender;
+  final MailAliasEnvelope? _aliasEnvelope;
   final MailConfigStore _configStore;
   final MailCredentialStore _credentials;
   final MailCache _cache;
@@ -99,6 +105,7 @@ class MailSession {
   MailAccountConfig? _config;
   MailConnection? _connection;
   Timer? _idleTimer;
+  final _SerialQueue _accountQueue = _SerialQueue();
   final _SerialQueue _imapQueue = _SerialQueue();
   final _SerialQueue _sendQueue = _SerialQueue();
   Future<void>? _initialization;
@@ -156,68 +163,137 @@ class MailSession {
 
   Future<void> _requirePrivacyAccepted() async {
     if (!await _isPrivacyAccepted()) {
-      throw const MailException(MailErrorKind.rejected, '请先同意用户协议后再使用校园邮箱');
+      throw const MailException(MailErrorKind.rejected, '');
     }
   }
 
-  Future<void> configure(MailAccountConfig config, String secret) async {
-    await initialize();
-    final validation = config.validationError;
-    if (validation != null) {
-      throw MailException(MailErrorKind.notConfigured, validation);
-    }
-    final normalizedSecret = secret.trim();
-    if (normalizedSecret.isEmpty) {
-      throw const MailException(MailErrorKind.invalidCredentials, '请输入密码');
-    }
+  bool get canUseAlias =>
+      _aliasEnvelope != null && (_config?.usesCampusSmtp ?? false);
 
-    final folders = await testConnection(config, normalizedSecret);
+  String? get senderAlias => canUseAlias ? _config?.validAlias : null;
 
-    final previousEmail = _config?.email;
-    ++_epoch;
-    await _dropConnection();
-    await _configStore.save(config);
-    await _credentials.save(config.email, normalizedSecret);
-    if (previousEmail != null && previousEmail != config.email) {
-      await _cache.clear(previousEmail);
-    }
-    await _cache.writeFolders(config.email, folders);
-    _config = config;
-    state.value = state.value.copyWith(
-      config: config,
-      hasCredential: true,
-      folders: folders,
+  List<String> get senderAddresses => [
+    if (_config case final config?) config.email,
+    if (senderAlias case final alias?) alias,
+  ];
+
+  String? get defaultSenderAddress {
+    final config = _config;
+    if (config == null) return null;
+    return (canUseAlias && config.preferAlias ? config.validAlias : null) ??
+        config.email;
+  }
+
+  String? replySenderAddress(MailHeader header) {
+    final recipients = {
+      for (final address in [...header.to, ...header.cc])
+        mailAddressKey(address.address),
+    };
+    final matches = senderAddresses.where(
+      (address) => recipients.contains(mailAddressKey(address)),
     );
-    _bumpRevision();
+    return matches.length == 1 ? matches.first : defaultSenderAddress;
   }
+
+  Future<void> updateAlias({
+    required String accountEmail,
+    required String? alias,
+    bool preferAlias = false,
+  }) => _accountQueue.run(() async {
+    await initialize();
+    final config = _config;
+    if (config == null ||
+        mailAddressKey(config.email) != mailAddressKey(accountEmail) ||
+        !canUseAlias ||
+        !state.value.hasCredential) {
+      throw const MailException(MailErrorKind.rejected, '当前邮箱无法设置别名');
+    }
+    final address = alias == null ? null : config.aliasFromPrefix(alias);
+    if (alias != null && address == null) {
+      throw const MailException(MailErrorKind.rejected, '别名不可用');
+    }
+    final updated = config.withAlias(address, preferAlias: preferAlias);
+    await _configStore.save(updated);
+    _config = updated;
+    state.value = state.value.copyWith(config: updated);
+  });
+
+  Future<void> configure(MailAccountConfig config, String secret) =>
+      _accountQueue.run(() async {
+        await initialize();
+        final validation = config.validationError;
+        if (validation != null) {
+          throw MailException(MailErrorKind.notConfigured, validation);
+        }
+        final normalizedSecret = secret.trim();
+        if (normalizedSecret.isEmpty) {
+          throw const MailException(MailErrorKind.invalidCredentials, '请输入密码');
+        }
+
+        final folders = await testConnection(config, normalizedSecret);
+
+        final previous = _config;
+        final previousEmail = previous?.email;
+        config =
+            previous != null &&
+                    previousEmail != null &&
+                    mailAddressKey(previousEmail) == mailAddressKey(config.email)
+                ? config.withAlias(
+                  previous.validAlias,
+                  preferAlias: previous.preferAlias,
+                )
+                : config.withAlias(null);
+        ++_epoch;
+        await _dropConnection();
+        await _configStore.save(config);
+        await _credentials.save(config.email, normalizedSecret);
+        if (previousEmail != null && previousEmail != config.email) {
+          await _cache.clear(previousEmail);
+        }
+        await _cache.writeFolders(config.email, folders);
+        _config = config;
+        state.value = state.value.copyWith(
+          config: config,
+          hasCredential: true,
+          folders: folders,
+        );
+        _bumpRevision();
+      });
 
   /// 修改服务器地址等非机密配置；邮箱不变时保留已保存的密码，保存前先验证连通性。
-  Future<void> updateConfig(MailAccountConfig config) async {
-    await initialize();
-    final validation = config.validationError;
-    if (validation != null) {
-      throw MailException(MailErrorKind.notConfigured, validation);
-    }
-    final existing = _config;
-    final secret = await _credentials.readSecret(config.email);
-    if (existing?.email != config.email || secret == null) {
-      throw const MailException(MailErrorKind.invalidCredentials, '请输入密码');
-    }
+  Future<void> updateConfig(MailAccountConfig config) =>
+      _accountQueue.run(() async {
+        await initialize();
+        final validation = config.validationError;
+        if (validation != null) {
+          throw MailException(MailErrorKind.notConfigured, validation);
+        }
+        final existing = _config;
+        final secret = await _credentials.readSecret(config.email);
+        if (existing == null ||
+            mailAddressKey(existing.email) != mailAddressKey(config.email) ||
+            secret == null) {
+          throw const MailException(MailErrorKind.invalidCredentials, '请输入密码');
+        }
 
-    final folders = await testConnection(config, secret);
+        config = config.withAlias(
+          existing.validAlias,
+          preferAlias: existing.preferAlias,
+        );
+        final folders = await testConnection(config, secret);
 
-    ++_epoch;
-    await _dropConnection();
-    await _configStore.save(config);
-    await _cache.writeFolders(config.email, folders);
-    _config = config;
-    state.value = state.value.copyWith(
-      config: config,
-      hasCredential: true,
-      folders: folders,
-    );
-    _bumpRevision();
-  }
+        ++_epoch;
+        await _dropConnection();
+        await _configStore.save(config);
+        await _cache.writeFolders(config.email, folders);
+        _config = config;
+        state.value = state.value.copyWith(
+          config: config,
+          hasCredential: true,
+          folders: folders,
+        );
+        _bumpRevision();
+      });
 
   /// 仅读取本地未过期文件夹缓存，不发起任何网络连接。
   Future<List<MailFolder>?> readCachedFolders() async {
@@ -505,13 +581,14 @@ class MailSession {
 
   /// 发送一封纯文本邮件。
   ///
-  /// SMTP 使用独立连接与独立串行队列，不阻塞收信；发送成功后尽力把副本
-  /// 追加到服务器「已发送」，副本失败不回滚发送结果。
-  Future<MailSendResult> send(MailDraft draft) {
+  /// SMTP 使用独立连接与独立串行队列，不阻塞收信；SMTP 投递后由网易企业邮
+  /// 服务端自动存入「已发送」，客户端仅清理本地「已发送」邮件头缓存并递增版本。
+  Future<void> send(MailDraft draft) {
     return _sendQueue.run(() async {
       await initialize();
       final config = _config;
       if (config == null) throw MailException.notConfigured();
+      final epoch = _epoch;
       final validation = draft.validationError;
       if (validation != null) {
         throw MailException(MailErrorKind.rejected, validation);
@@ -524,24 +601,27 @@ class MailSession {
           '请重新输入邮箱密码',
         );
       }
-      final receipt = await _sender.send(config, secret, draft);
-      final sentCopyStored = await _storeSentCopy(receipt.messageText);
+      final current = _config;
+      if (current == null || !_isCurrentOwner(epoch, config)) {
+        throw const MailException(MailErrorKind.rejected, '邮箱设置已变更，请确认后重试');
+      }
+      final sender = draft.senderAddress;
+      if (sender != null &&
+          !senderAddresses.any(
+            (address) => mailAddressKey(address) == mailAddressKey(sender),
+          )) {
+        throw const MailException(MailErrorKind.rejected, '发件地址不可用，请重选发件人');
+      }
+      await _sender.send(current, secret, draft);
+      if (_isCurrentOwner(epoch, current)) {
+        for (final folder in state.value.folders) {
+          if (folder.role == MailFolderRole.sent) {
+            await _cache.clearFolderHeaders(current.email, folder.path);
+          }
+        }
+      }
       _bumpRevision();
-      return MailSendResult(sentCopyStored: sentCopyStored);
     });
-  }
-
-  Future<bool> _storeSentCopy(String messageText) async {
-    try {
-      return await _withConnection(
-        (connection) => connection.appendToSent(messageText),
-        retry: false,
-      );
-    } on Object catch (error, stackTrace) {
-      // 副本写入失败不影响已投递的邮件，页面只提示未保存副本。
-      AppLogger.error(error, stackTrace: stackTrace, context: '保存已发送邮件副本失败');
-      return false;
-    }
   }
 
   /// 首页焦点使用的轻量未读检查：单独短连接，不复用页面连接。
@@ -573,7 +653,7 @@ class MailSession {
   /// 在焦点摘要等本地持久化更新完成后通知首页监听刷新。
   void notifyUpdated() => _bumpRevision();
 
-  Future<void> signOut() async {
+  Future<void> signOut() => _accountQueue.run(() async {
     final init = _initialization;
     if (init != null) {
       try {
@@ -594,7 +674,7 @@ class MailSession {
     _initialization = null;
     state.value = MailSessionState.initial;
     _bumpRevision();
-  }
+  });
 
   Future<void> clearCache() async {
     final config = _config;

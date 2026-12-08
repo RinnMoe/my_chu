@@ -103,6 +103,10 @@ class PublicHolidaySnapshot {
         if (_sameDate(day.date, dateOnly)) day,
     ];
   }
+
+  /// Whether [date] has any statutory holiday (`isOffDay == true`) or makeup
+  /// workday (`isOffDay == false`) arrangement.
+  bool hasArrangementOn(DateTime date) => daysFor(date).isNotEmpty;
 }
 
 abstract interface class PublicHolidayProvider {

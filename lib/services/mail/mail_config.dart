@@ -6,6 +6,11 @@ library;
 
 enum MailSecurity { ssl, starttls }
 
+/// 已经校方 SMTP 验证的别名信封策略。未配置策略时只允许账号地址发信。
+enum MailAliasEnvelope { account, alias }
+
+String mailAddressKey(String value) => value.trim().toLowerCase();
+
 class MailAccountConfig {
   static const chdDomain = 'chd.edu.cn';
   static const defaultImapHost = 'imaphz.qiye.163.com';
@@ -18,7 +23,13 @@ class MailAccountConfig {
   static const _emailPattern = r'^[^@\s]+@[^@\s]+\.[^@\s]+$';
   static final _emailRegExp = RegExp(_emailPattern);
 
+  static final _aliasLocalPart = RegExp(
+    r"^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*$",
+  );
+
   final String email;
+  final String? aliasEmail;
+  final bool preferAlias;
   final String imapHost;
   final int imapPort;
   final MailSecurity imapSecurity;
@@ -28,6 +39,8 @@ class MailAccountConfig {
 
   const MailAccountConfig({
     required this.email,
+    this.aliasEmail,
+    this.preferAlias = false,
     required this.imapHost,
     required this.imapPort,
     this.imapSecurity = MailSecurity.ssl,
@@ -78,6 +91,47 @@ class MailAccountConfig {
     return prefix.replaceAll(RegExp(r'\s+'), '');
   }
 
+  bool get usesCampusSmtp =>
+      mailAddressKey(email).endsWith('@$chdDomain') &&
+      mailAddressKey(smtpHost) == defaultSmtpHost &&
+      smtpPort == defaultSmtpPort &&
+      smtpSecurity == MailSecurity.ssl;
+
+  String? aliasFromPrefix(String input) {
+    if (input.contains(RegExp(r'[\x00-\x1F\x7F]'))) return null;
+    final local = input.trim();
+    if (local.length > 64 || !_aliasLocalPart.hasMatch(local)) return null;
+    final address = '$local@$chdDomain';
+    return mailAddressKey(address) == mailAddressKey(email) ? null : address;
+  }
+
+  String? _parseStoredAlias(String input) {
+    if (input.contains(RegExp(r'[\x00-\x1F\x7F]'))) return null;
+    final trimmed = input.trim();
+    const suffix = '@$chdDomain';
+    if (!trimmed.toLowerCase().endsWith(suffix)) return null;
+    return aliasFromPrefix(
+      trimmed.substring(0, trimmed.length - suffix.length),
+    );
+  }
+
+  String? get validAlias =>
+      aliasEmail == null ? null : _parseStoredAlias(aliasEmail!);
+
+  MailAccountConfig withAlias(String? alias, {bool preferAlias = false}) {
+    return MailAccountConfig(
+      email: email,
+      aliasEmail: alias,
+      preferAlias: alias != null && preferAlias,
+      imapHost: imapHost,
+      imapPort: imapPort,
+      imapSecurity: imapSecurity,
+      smtpHost: smtpHost,
+      smtpPort: smtpPort,
+      smtpSecurity: smtpSecurity,
+    );
+  }
+
   String? get validationError {
     final normalizedEmail = email.trim();
     if (!_emailRegExp.hasMatch(normalizedEmail)) {
@@ -118,6 +172,8 @@ class MailAccountConfig {
   }) {
     return MailAccountConfig(
       email: email ?? this.email,
+      aliasEmail: email == null || email == this.email ? aliasEmail : null,
+      preferAlias: (email == null || email == this.email) && preferAlias,
       imapHost: imapHost ?? this.imapHost,
       imapPort: imapPort ?? this.imapPort,
       imapSecurity: imapSecurity ?? this.imapSecurity,
@@ -131,6 +187,8 @@ class MailAccountConfig {
   Map<String, dynamic> toJson() => {
     'schema': 2,
     'email': email,
+    if (validAlias case final alias?) 'aliasEmail': alias,
+    if (validAlias != null && preferAlias) 'preferAlias': true,
     'imapHost': imapHost,
     'imapPort': imapPort,
     'imapSecurity': imapSecurity.name,
@@ -169,7 +227,10 @@ class MailAccountConfig {
       smtpPort: smtpPort,
       smtpSecurity: smtpSecurity,
     );
-    return config.isValid ? config : null;
+    if (!config.isValid) return null;
+    final rawAlias = json['aliasEmail'];
+    final alias = rawAlias is String ? config._parseStoredAlias(rawAlias) : null;
+    return config.withAlias(alias, preferAlias: json['preferAlias'] == true);
   }
 
   static MailSecurity _securityFrom(Object? value) =>
@@ -188,6 +249,8 @@ class MailAccountConfig {
   bool operator ==(Object other) {
     return other is MailAccountConfig &&
         other.email == email &&
+        other.aliasEmail == aliasEmail &&
+        other.preferAlias == preferAlias &&
         other.imapHost == imapHost &&
         other.imapPort == imapPort &&
         other.imapSecurity == imapSecurity &&
@@ -199,6 +262,8 @@ class MailAccountConfig {
   @override
   int get hashCode => Object.hash(
     email,
+    aliasEmail,
+    preferAlias,
     imapHost,
     imapPort,
     imapSecurity,

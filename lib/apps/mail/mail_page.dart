@@ -418,7 +418,7 @@ class _MailPageState extends State<MailPage> {
           wasUnread: !header.isRead,
         );
         _removeHeader(header.uid);
-        if (mounted) showMailSnackBar(context, isTrash ? '已永久删除' : '已移至已删除');
+        if (mounted) showMailSnackBar(context, isTrash ? '已永久删除' : '已删除');
       } on MailException catch (error, stackTrace) {
         AppLogger.error(error, stackTrace: stackTrace, context: '删除邮件失败');
         if (mounted) showMailSnackBar(context, error.userMessage);
@@ -492,11 +492,11 @@ class _MailPageState extends State<MailPage> {
   }
 
   Future<void> _openCompose() async {
-    final result = await Navigator.of(context).push<MailSendResult>(
+    final sent = await Navigator.of(context).push<bool>(
       MaterialPageRoute(builder: (_) => MailComposePage(session: _session)),
     );
-    if (!mounted || result == null) return;
-    showMailSnackBar(context, mailSentFeedbackMessage(result));
+    if (!mounted || sent != true) return;
+    showMailSnackBar(context, '已发送');
     await _reload(refreshFolders: true);
   }
 

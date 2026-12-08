@@ -60,7 +60,11 @@ class _MailDetailPageState extends State<MailDetailPage> {
 
   @override
   Widget build(BuildContext context) {
-    final allowReplyAll = hasReplyAllRecipients(_header, _selfAddress);
+    final allowReplyAll = hasReplyAllRecipients(
+      _header,
+      _selfAddress,
+      selfAlias: (widget.session ?? MailSession.instance).senderAlias,
+    );
     return Scaffold(
       appBar: AppBar(
         actions: [
@@ -406,12 +410,14 @@ class MailDetailViewState extends State<MailDetailView> {
   Future<void> reply({bool replyAll = false}) async {
     final header = widget.header;
     if ((header.from?.address ?? '').trim().isEmpty) {
-      showMailSnackBar(context, '无法回复：缺少发件人地址');
+      showMailSnackBar(context, '缺少发件人地址');
       return;
     }
     final draft = buildReplyDraft(
       header: header,
       selfAddress: _selfAddress,
+      selfAlias: _session.senderAlias,
+      senderAddress: _session.replySenderAddress(header),
       originalText: _originalText,
       replyAll: replyAll,
     );
@@ -427,7 +433,7 @@ class MailDetailViewState extends State<MailDetailView> {
   }
 
   Future<void> _openCompose(MailDraft draft, String title) async {
-    final result = await Navigator.of(context).push<MailSendResult>(
+    final sent = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder:
             (_) => MailComposePage(
@@ -437,8 +443,8 @@ class MailDetailViewState extends State<MailDetailView> {
             ),
       ),
     );
-    if (!mounted || result == null) return;
-    showMailSnackBar(context, mailSentFeedbackMessage(result));
+    if (!mounted || sent != true) return;
+    showMailSnackBar(context, '已发送');
     widget.onSent?.call();
   }
 
@@ -511,7 +517,7 @@ class MailDetailViewState extends State<MailDetailView> {
 
   Future<void> _download(MailAttachment attachment) async {
     if (_downloading) {
-      showMailSnackBar(context, '正在下载附件，请稍候');
+      showMailSnackBar(context, '正在下载附件');
       return;
     }
     _downloading = true;
@@ -595,7 +601,11 @@ class MailDetailViewState extends State<MailDetailView> {
   }
 
   Widget _buildEmbeddedToolbar(BuildContext context) {
-    final allowReplyAll = hasReplyAllRecipients(widget.header, _selfAddress);
+    final allowReplyAll = hasReplyAllRecipients(
+      widget.header,
+      _selfAddress,
+      selfAlias: _session.senderAlias,
+    );
     final textScale = MediaQuery.textScalerOf(context).scale(1);
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -681,7 +691,11 @@ class MailDetailViewState extends State<MailDetailView> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final dark = theme.brightness == Brightness.dark;
-    final allowReplyAll = hasReplyAllRecipients(widget.header, _selfAddress);
+    final allowReplyAll = hasReplyAllRecipients(
+      widget.header,
+      _selfAddress,
+      selfAlias: _session.senderAlias,
+    );
     final signature = Object.hash(
       _body,
       _allowRemoteImages,

@@ -172,16 +172,19 @@ enum ChargingPileFailure {
   cancelled,
   consentRequired;
 
+  /// 面向用户的说明。
+  ///
+  /// [consentRequired] 只在协议被撤回、进程随后退出时出现，因此不再单独写一句
+  /// 「请先同意用户协议」：启动门禁已经保证进入应用即已同意，这里直接沿用设备
+  /// 不可用。
   String get message => switch (this) {
     credentialUnavailable => '共享凭证暂不可用，待源站更新后重试。',
     network => '网络暂时无法连接，请稍后重试。',
-    rateLimited => '这一分钟查得太多，先用最近一次的结果，过十几秒再点。',
-    throttled => '这一分钟查得太多，先用最近一次的结果，过十几秒再点。',
+    rateLimited || throttled => '这一分钟查得太多，先用最近一次的结果，过十几秒再点。',
     malformed => '平台返回的数据无法识别，请稍后重试。',
-    platform => '设备暂不可用，请稍后重试。',
+    platform || consentRequired => '设备暂不可用，请稍后重试。',
     storage => '本机存储不可用，请重试。',
     cancelled => '查询已停止。',
-    consentRequired => '请先同意用户协议。',
   };
 }
 

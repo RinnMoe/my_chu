@@ -22,8 +22,6 @@ enum AndroidDeviceCompatibilityFeature {
   originOs('origin_os'),
   funtouchOs('funtouch_os'),
   magicOs('magic_os'),
-  harmonyOs('harmony_os'),
-  harmonyOsNextAndroidCompatible('harmony_os_next_android_compatible'),
   emui('emui'),
   oneUi('one_ui'),
   oxygenOs('oxygen_os'),

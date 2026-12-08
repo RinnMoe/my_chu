@@ -217,22 +217,3 @@ class MailPage {
 
   static const empty = MailPage(items: [], nextBeforeUid: null, hasMore: false);
 }
-
-/// SMTP 发送成功后交给 IMAP 追加副本的已渲染邮件。
-///
-/// [messageText] 是完整的 RFC 5322 文本，已剔除密送头；只在内存中短暂存在。
-class MailSendReceipt {
-  final String messageText;
-  final int size;
-
-  const MailSendReceipt({required this.messageText, required this.size});
-}
-
-/// 一次发送的可见结果。
-///
-/// [sentCopyStored] 只表示服务器「已发送」副本是否写入成功，不代表发送失败。
-class MailSendResult {
-  final bool sentCopyStored;
-
-  const MailSendResult({required this.sentCopyStored});
-}

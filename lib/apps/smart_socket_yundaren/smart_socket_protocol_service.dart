@@ -5,19 +5,9 @@ import '../../capabilities/east8_time.dart';
 import '../../services/host_platform.dart';
 import 'smart_socket_protocol.dart';
 import 'smart_socket_protocol_transport.dart';
-import 'ble_protocol_transport_ohos.dart';
 import 'classic_spp_protocol_transport.dart';
 
 import '../../services/logging/logger.dart';
-
-BleProtocolTransport _createDefaultBleProtocolTransport({
-  HostPlatform? hostPlatform,
-}) {
-  if ((hostPlatform ?? HostPlatform.current) == HostPlatform.harmony) {
-    return HarmonyBleProtocolTransport();
-  }
-  return FlutterBlueProtocolTransport();
-}
 
 BleProtocolTransport createSmartSocketTransport(
   BleQrInfo qr, {
@@ -25,7 +15,7 @@ BleProtocolTransport createSmartSocketTransport(
 }) {
   final platform = hostPlatform ?? HostPlatform.current;
   if (qr.usesBle) {
-    return _createDefaultBleProtocolTransport(hostPlatform: platform);
+    return FlutterBlueProtocolTransport();
   }
   if (platform == HostPlatform.android) return ClassicSppProtocolTransport();
   throw const SmartSocketFailure('当前平台不支持经典蓝牙插座', userMessage: '此手机无法连接该插座');

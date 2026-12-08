@@ -33,8 +33,7 @@ class AppLogger {
 
   static Future<void> startHostErrors() async {
     if (_hostErrorsStarted ||
-        (HostPlatform.current != HostPlatform.android &&
-            HostPlatform.current != HostPlatform.harmony)) {
+        HostPlatform.current != HostPlatform.android) {
       return;
     }
     _hostErrorsStarted = true;

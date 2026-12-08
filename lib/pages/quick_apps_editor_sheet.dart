@@ -84,14 +84,6 @@ class _QuickAppsEditorSheetState extends State<QuickAppsEditorSheet> {
     await _refresh();
   }
 
-  void _reorderLegacy(int oldIndex, int newIndex) {
-    // Flutter OH 3.41 exposes the original callback semantics. The callback
-    // reports the insertion slot before the dragged item is removed, whereas
-    // the newer onReorderItem API reports the final list index.
-    final adjustedIndex = oldIndex < newIndex ? newIndex - 1 : newIndex;
-    _reorder(oldIndex, adjustedIndex);
-  }
-
   @override
   Widget build(BuildContext context) {
     return _buildMaterial(context);
@@ -173,9 +165,7 @@ class _QuickAppsEditorSheetState extends State<QuickAppsEditorSheet> {
             else if (manual)
               SliverReorderableList(
                 itemCount: selected.length,
-                // Flutter OH 3.41 does not expose onReorderItem yet.
-                // ignore: deprecated_member_use
-                onReorder: _reorderLegacy,
+                onReorderItem: _reorder,
                 itemBuilder: (context, index) {
                   final plugin = selected[index];
                   return ReorderableDragStartListener(

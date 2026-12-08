@@ -19,7 +19,7 @@ class FriendScheduleTransferException implements Exception {
   const FriendScheduleTransferException(this.code);
   final String code;
   String get message => switch (code) {
-    'consent_required' => '请先同意用户协议，并在选项中开启“应用远程服务”。',
+    'consent_required' => AppRemoteServicesDisabledException.gateMessage,
     'state_changed' => '操作已中断，请重新打开页面。',
     'invalid_student_id' => '请填写完整的好友学号。',
     'account_required' => '请先登录校园账号，再分享或接收课表。',

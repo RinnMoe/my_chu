@@ -40,6 +40,7 @@ import 'home_focus_section.dart';
 import 'app_sheet.dart';
 import 'quick_apps_editor_sheet.dart';
 import '../widgets/feature_icon_tile.dart';
+import '../widgets/seasonal_home.dart';
 
 const _quickAppsColumns = 4;
 const _quickAppsSpacing = 12.0;
@@ -295,7 +296,7 @@ class _HomePageState extends State<HomePage> with CampusAuthRefresh<HomePage> {
       unawaited(_loadWeather());
       if (account != null &&
           !PortalIdentityService.hasDisplayName(account.name)) {
-        unawaited(_refreshAccountName(account, generation));
+        unawaited(_refreshAccountName());
       }
       await _refreshTeachingWeek();
       if (!_isCurrentRequest(generation, _bootstrapGeneration) ||
@@ -569,36 +570,12 @@ class _HomePageState extends State<HomePage> with CampusAuthRefresh<HomePage> {
     }
   }
 
-  Future<void> _refreshAccountName(
-    Account account,
-    int bootstrapGeneration,
-  ) async {
+  Future<void> _refreshAccountName() async {
     try {
-      final updated = await PortalIdentityService.refreshAccountName();
-      if (!_isCurrentRequest(bootstrapGeneration, _bootstrapGeneration) ||
-          updated == null ||
-          _account?.accountKey != account.accountKey) {
-        return;
-      }
-      if (updated.name != _account?.name) {
-        setState(() => _account = updated);
-      }
+      await PortalIdentityService.refreshAccountName();
     } catch (error, diagnosticStack) {
       AppLogger.error(error, stackTrace: diagnosticStack);
-      if (!_isCurrentRequest(bootstrapGeneration, _bootstrapGeneration) ||
-          _account?.accountKey != account.accountKey) {
-        return;
-      }
-      AppLogger.error(error, stackTrace: StackTrace.current);
     }
-  }
-
-  String _greeting() {
-    final hour = east8Now().hour;
-    if (hour >= 6 && hour < 12) return '早上好';
-    if (hour >= 12 && hour < 14) return '中午好';
-    if (hour >= 14 && hour < 18) return '下午好';
-    return '晚上好';
   }
 
   String _dateLine() {
@@ -812,7 +789,9 @@ class _HomePageState extends State<HomePage> with CampusAuthRefresh<HomePage> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => SeasonalHome(builder: _buildHome);
+
+  Widget _buildHome(BuildContext context, String greeting) {
     final quickApps = _orderedQuickApps();
     final credentialSyncVisible =
         _visibleCredentialSyncState(
@@ -833,10 +812,7 @@ class _HomePageState extends State<HomePage> with CampusAuthRefresh<HomePage> {
         sliver: SliverList.list(
           children: [
             _GreetingHeader(
-              title:
-                  _account != null
-                      ? '${_greeting()}，${_account!.name}'
-                      : _greeting(),
+              title: greeting,
               subtitle: _dateLine(),
               weekday: _weekdayLine(),
               teachingWeek: _teachingWeek,
@@ -877,10 +853,7 @@ class _HomePageState extends State<HomePage> with CampusAuthRefresh<HomePage> {
         quickApps: quickApps,
 
         header: _GreetingHeader(
-          title:
-              _account != null
-                  ? '${_greeting()}，${_account!.name}'
-                  : _greeting(),
+          title: greeting,
           subtitle: _dateLine(),
           weekday: _weekdayLine(),
           teachingWeek: _teachingWeek,

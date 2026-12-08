@@ -264,9 +264,6 @@ void showMailSnackBar(
     ..showSnackBar(SnackBar(content: Text(message), action: action));
 }
 
-String mailSentFeedbackMessage(MailSendResult result) =>
-    result.sentCopyStored ? '已发送' : '已发送，未保存到已发送文件夹';
-
 Future<bool> confirmPermanentMailDelete(BuildContext context) async =>
     await showAdaptiveConfirmationDialog(
       context,

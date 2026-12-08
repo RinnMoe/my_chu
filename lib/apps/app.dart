@@ -174,6 +174,9 @@ class AppMetadata {
     if (iconCodePoint == Icons.auto_stories_outlined.codePoint) {
       return Icons.auto_stories_outlined;
     }
+    if (iconCodePoint == Icons.music_note_outlined.codePoint) {
+      return Icons.music_note_outlined;
+    }
     return Icons.extension_outlined;
   }
 

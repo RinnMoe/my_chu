@@ -132,7 +132,7 @@ class PublicHolidayRepository {
   /// Update this timestamp whenever the bundled JSON snapshots are updated.
   /// Cached responses fetched after this point remain preferred because they
   /// may contain a newer upstream arrangement than the app bundle.
-  static final bundledSnapshotAt = DateTime.utc(2026, 9, 4);
+  static final bundledSnapshotAt = DateTime.utc(2026, 12, 7);
 
   final Future<String> Function(String path) loadAsset;
   final Future<SharedPreferences> Function() preferences;
@@ -145,6 +145,8 @@ class PublicHolidayRepository {
   final Map<int, Future<void>> _refreshInFlight = {};
   final Map<int, PublicHolidayYear> _memory = {};
   final ValueNotifier<int> revision = ValueNotifier<int>(0);
+  static final ValueNotifier<int> globalRevision = ValueNotifier<int>(0);
+  static final PublicHolidayRepository shared = PublicHolidayRepository();
   bool _closed = false;
 
   PublicHolidayRepository({
@@ -185,35 +187,41 @@ class PublicHolidayRepository {
     return future;
   }
 
+  bool _isPermanent(PublicHolidayYear value) =>
+      value.status == PublicHolidayYearStatus.available;
+
   Future<PublicHolidayYear> _loadYear(
     int sourceYear, {
     required bool force,
   }) async {
     final inMemory = _memory[sourceYear];
-    if (inMemory != null && !force && _isFresh(inMemory)) {
-      return inMemory;
+    if (inMemory != null) {
+      if (_isPermanent(inMemory)) return inMemory;
+      if (!force &&
+          inMemory.status == PublicHolidayYearStatus.empty &&
+          _isFresh(inMemory)) {
+        return inMemory;
+      }
     }
 
-    if (!force) {
-      final cached = await _loadCached(sourceYear, freshOnly: true);
-      if (cached != null) {
-        final bundled = await _loadBundled(sourceYear);
-        final local = _selectLocalFallback(cached, bundled);
-        if (!identical(local, cached)) {
-          final remembered = _remember(sourceYear, local!);
-          _refreshInBackground(sourceYear);
-          return remembered;
-        }
-        return _remember(sourceYear, cached);
-      }
+    final local = await _loadLocalFallback(sourceYear);
+    if (local != null && _isPermanent(local)) {
+      // Published years (bundled or cached) are permanent and never hit network.
+      return _remember(sourceYear, local);
+    }
 
-      final local = await _loadLocalFallback(sourceYear);
-      if (local != null) {
-        final remembered = _remember(sourceYear, local);
-        _refreshInBackground(sourceYear);
-        return remembered;
+    if (!force && local != null) {
+      if (local.status == PublicHolidayYearStatus.empty &&
+          local.sourceType == PublicHolidaySourceType.cached &&
+          _isFresh(local)) {
+        return _remember(sourceYear, local);
       }
-    } else {
+      final remembered = _remember(sourceYear, local);
+      _refreshInBackground(sourceYear);
+      return remembered;
+    }
+
+    if (force) {
       final refresh = _refreshInFlight[sourceYear];
       if (refresh != null) {
         await refresh;
@@ -227,7 +235,6 @@ class PublicHolidayRepository {
     final remote = await _loadRemote(sourceYear);
     if (remote != null) return _remember(sourceYear, remote);
 
-    final local = await _loadLocalFallback(sourceYear);
     if (local != null) return _remember(sourceYear, local);
 
     final unavailable = PublicHolidayYear(
@@ -238,6 +245,22 @@ class PublicHolidayRepository {
       sourceType: PublicHolidaySourceType.unavailable,
     );
     return _remember(sourceYear, unavailable);
+  }
+
+  /// Reads cached or bundled public-holiday data without triggering any
+  /// network request or background refresh.
+  Future<PublicHolidayYear> readLocalYear(int sourceYear) async {
+    final inMemory = _memory[sourceYear];
+    if (inMemory != null) return inMemory;
+    final local = await _loadLocalFallback(sourceYear);
+    if (local != null) return _remember(sourceYear, local);
+    return PublicHolidayYear(
+      sourceYear: sourceYear,
+      papers: const [],
+      days: const [],
+      status: PublicHolidayYearStatus.unavailable,
+      sourceType: PublicHolidaySourceType.unavailable,
+    );
   }
 
   Future<PublicHolidayYear?> _loadLocalFallback(int sourceYear) async {
@@ -438,6 +461,7 @@ class PublicHolidayRepository {
         value.sourceType == PublicHolidaySourceType.remote &&
         !identical(previous, value)) {
       revision.value++;
+      globalRevision.value++;
     }
     return value;
   }
@@ -458,7 +482,7 @@ class PublicHolidayCapability
   PublicHolidayCapability({
     PublicHolidayRepository? repository,
     this.maxConcurrent = 3,
-  }) : repository = repository ?? PublicHolidayRepository() {
+  }) : repository = repository ?? PublicHolidayRepository.shared {
     if (maxConcurrent < 1) {
       throw ArgumentError.value(maxConcurrent, 'maxConcurrent');
     }
@@ -472,7 +496,41 @@ class PublicHolidayCapability
     DateTime startDate,
     DateTime endDate, {
     bool force = false,
-  }) async {
+  }) => _loadRangeWith(
+    startDate,
+    endDate,
+    (year) => repository.loadYear(year, force: force),
+  );
+
+  /// Loads [startDate]..[endDate] solely from local cache and bundled assets.
+  Future<PublicHolidaySnapshot> readLocalRange(
+    DateTime startDate,
+    DateTime endDate,
+  ) => _loadRangeWith(startDate, endDate, repository.readLocalYear);
+
+  /// Convenience offline query that manages its own temporary capability so
+  /// callers never leak HTTP client resources.
+  static Future<PublicHolidaySnapshot> readLocalRangeOffline(
+    DateTime startDate,
+    DateTime endDate,
+  ) async {
+    final capability = PublicHolidayCapability(
+      repository: PublicHolidayRepository(
+        remoteLoader: (_) => Future.error(StateError('offline')),
+      ),
+    );
+    try {
+      return await capability.readLocalRange(startDate, endDate);
+    } finally {
+      capability.close();
+    }
+  }
+
+  Future<PublicHolidaySnapshot> _loadRangeWith(
+    DateTime startDate,
+    DateTime endDate,
+    Future<PublicHolidayYear> Function(int sourceYear) yearLoader,
+  ) async {
     final start = DateTime(startDate.year, startDate.month, startDate.day);
     final end = DateTime(endDate.year, endDate.month, endDate.day);
     if (start.isAfter(end)) {
@@ -488,10 +546,7 @@ class PublicHolidayCapability
         final index = nextIndex++;
         if (index >= sourceYears.length) return;
         try {
-          loaded[index] = await repository.loadYear(
-            sourceYears[index],
-            force: force,
-          );
+          loaded[index] = await yearLoader(sourceYears[index]);
         } catch (diagnosticError, diagnosticStack) {
           AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
           loaded[index] = _unavailable(sourceYears[index]);
@@ -596,5 +651,9 @@ class PublicHolidayCapability
     sourceType: PublicHolidaySourceType.unavailable,
   );
 
-  void close() => repository.close();
+  void close() {
+    if (!identical(repository, PublicHolidayRepository.shared)) {
+      repository.close();
+    }
+  }
 }

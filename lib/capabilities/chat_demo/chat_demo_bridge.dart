@@ -15,8 +15,6 @@ import 'chat_demo_page.dart';
 /// Android 原生 WebMessageListener 的最小宿主桥。
 ///
 /// 只向同源主 Frame 暴露已注册的宿主方法。
-/// OHOS 当前插件的 WebMessageListener 是 JS 模拟，不提供真实 Frame 来源，
-/// 因此不会创建此桥。
 class ChatDemoBridge {
   ChatDemoBridge({
     required this.controller,

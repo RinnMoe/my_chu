@@ -14,6 +14,12 @@ import '../widgets/adaptive_feedback.dart';
 import '../widgets/adaptive_settings.dart';
 import '../widgets/app_bottom_sheet.dart';
 
+// 设置页与密钥编辑弹层共用的提示：一个动作只留一句，不再逐处追加「，请稍后重试」。
+// 这些常量同时是测试的断言口径，改文案只需改这里。
+const String deepSeekSaveFailedMessage = '保存失败';
+const String deepSeekExportFailedMessage = '导出失败';
+const String deepSeekExportTooLargeMessage = '对话附件过大，暂无法导出';
+
 /// MyCHU 原生「问 Yui」设置页。
 class DeepSeekApiSettingsPage extends StatefulWidget {
   const DeepSeekApiSettingsPage({
@@ -57,6 +63,8 @@ class _DeepSeekApiSettingsPageState extends State<DeepSeekApiSettingsPage> {
   bool _saving = false;
   bool _exporting = false;
   bool _clearing = false;
+  bool _conversationTitles = true;
+  bool _savingConversationTitles = false;
 
   @override
   void initState() {
@@ -81,18 +89,38 @@ class _DeepSeekApiSettingsPageState extends State<DeepSeekApiSettingsPage> {
 
   Future<void> _load() async {
     unawaited(_loadUserIdentity());
+    final conversationTitles = _service.readConversationTitles();
     String? key;
     try {
       key = await _service.read();
     } on Object catch (diagnosticError, diagnosticStack) {
       AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
     }
+    final titlesEnabled = await conversationTitles;
     if (!mounted) return;
     setState(() {
+      _conversationTitles = titlesEnabled;
       _configured = key != null;
       _maskedKey = key == null ? null : DeepSeekApiSettingsService.mask(key);
       _loading = false;
     });
+  }
+
+  Future<void> _setConversationTitles(bool enabled) async {
+    setState(() => _savingConversationTitles = true);
+    try {
+      await _service.writeConversationTitles(enabled);
+      if (mounted) setState(() => _conversationTitles = enabled);
+    } on Object catch (error, stackTrace) {
+      AppLogger.error(error, stackTrace: stackTrace);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text(deepSeekSaveFailedMessage)),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _savingConversationTitles = false);
+    }
   }
 
   Future<void> _loadUserIdentity() async {
@@ -125,9 +153,9 @@ class _DeepSeekApiSettingsPageState extends State<DeepSeekApiSettingsPage> {
               final result = await verify(key);
               switch (result) {
                 case DeepSeekApiKeyCheckResult.invalidKey:
-                  return 'API Key 无效，请检查后重试';
+                  return 'API Key 无效';
                 case DeepSeekApiKeyCheckResult.networkError:
-                  return '无法连接 DeepSeek，请检查网络后重试';
+                  return '无法连接 DeepSeek，请检查网络';
                 case DeepSeekApiKeyCheckResult.valid:
                   await _service.write(key);
                   return null;
@@ -179,7 +207,7 @@ class _DeepSeekApiSettingsPageState extends State<DeepSeekApiSettingsPage> {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(const SnackBar(content: Text('删除失败，请稍后重试')));
+        ).showSnackBar(const SnackBar(content: Text('删除失败')));
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -208,9 +236,9 @@ class _DeepSeekApiSettingsPageState extends State<DeepSeekApiSettingsPage> {
       );
       if (!mounted) return;
       if (savedPath == null || savedPath.isEmpty) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('导出失败，请稍后重试')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text(deepSeekExportFailedMessage)),
+        );
         return;
       }
       ScaffoldMessenger.of(context).showSnackBar(
@@ -218,16 +246,16 @@ class _DeepSeekApiSettingsPageState extends State<DeepSeekApiSettingsPage> {
       );
     } on ChatDemoExportTooLargeException {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('对话附件过大，暂无法导出')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text(deepSeekExportTooLargeMessage)),
+        );
       }
     } on Object catch (diagnosticError, diagnosticStack) {
       AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('导出失败，请稍后重试')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text(deepSeekExportFailedMessage)),
+        );
       }
     } finally {
       if (mounted) setState(() => _exporting = false);
@@ -256,7 +284,7 @@ class _DeepSeekApiSettingsPageState extends State<DeepSeekApiSettingsPage> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              widget.onClearHistory != null ? '清除失败，请稍后重试' : '清除失败，请关闭对话页后重试',
+              widget.onClearHistory != null ? '清除失败' : '清除失败，请关闭对话页',
             ),
           ),
         );
@@ -332,6 +360,16 @@ class _DeepSeekApiSettingsPageState extends State<DeepSeekApiSettingsPage> {
                       AdaptiveSettingsSection(
                         title: '对话记录',
                         children: [
+                          SwitchListTile(
+                            secondary: const Icon(Icons.title),
+                            title: const Text('随对话更新标题'),
+                            subtitle: const Text('开启后，发送文字消息时会额外请求生成标题。'),
+                            value: _conversationTitles,
+                            onChanged:
+                                _savingConversationTitles
+                                    ? null
+                                    : _setConversationTitles,
+                          ),
                           ListTile(
                             leading:
                                 _exporting
@@ -499,7 +537,7 @@ class _ApiKeyEditorSheetState extends State<_ApiKeyEditorSheet> {
       errorMessage = await widget.onVerifyAndSave(_controller.text);
     } on Object catch (diagnosticError, diagnosticStack) {
       AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
-      errorMessage = '保存失败，请稍后重试';
+      errorMessage = deepSeekSaveFailedMessage;
     }
     if (!mounted) return;
     if (errorMessage == null) {

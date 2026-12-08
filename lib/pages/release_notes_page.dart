@@ -15,6 +15,9 @@ import 'app_update_prompts.dart';
 import 'app_update_section.dart';
 import 'release_history_page.dart';
 
+/// 「在线功能」关闭、检查更新被门禁拦下时的提示；页面与测试共用同一常量。
+const String releaseNotesUpdateDisabledMessage = '暂时无法检查更新';
+
 /// 版本中心：版本信息、更新检查与历史更新日志。
 ///
 /// 新特性内容随包发布，不依赖网络与「在线功能」开关；只有检查更新需要远程服务。
@@ -109,7 +112,7 @@ class _ReleaseNotesPageState extends State<ReleaseNotesPage> {
       case UpdateCheckState.unavailable:
         return '检查失败，可重试';
       case UpdateCheckState.disabled:
-        return '暂时无法检查更新';
+        return releaseNotesUpdateDisabledMessage;
     }
   }
 

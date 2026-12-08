@@ -7,6 +7,7 @@ import '../../services/academic_affairs_backend.dart';
 import '../../services/auth_service.dart';
 import '../../services/campus_settings_service.dart';
 import '../../services/demo_data_service.dart';
+import '../../services/host_auth_state.dart';
 import '../../services/teaching_schedule_service.dart';
 import '../../services/temporal_change_service.dart';
 import '../../services/logging/logger.dart';
@@ -16,6 +17,7 @@ import '../../apps/academic_calendar/academic_calendar_models.dart';
 import '../../apps/academic_calendar/academic_calendar_service.dart';
 import '../../apps/academic_affairs/academic_affairs_widgets.dart';
 import '../../apps/academic_web/shuwei_schedule_importer.dart';
+import '../desktop_widgets/desktop_widget_bridge.dart';
 import 'academic_schedule_navigation.dart';
 import 'academic_schedule_store.dart';
 import 'academic_schedule_utils.dart';
@@ -108,6 +110,9 @@ class _AcademicScheduleHomeModuleState
   Object? _publicHolidayError;
   bool _publicHolidayLoading = false;
   bool _publicHolidayPartial = false;
+  bool _appliedHideAcademicLayer = false;
+  final Set<String> _academicWarmupAttempted = <String>{};
+  final Set<String> _academicWarmupInFlight = <String>{};
 
   @override
   void initState() {
@@ -173,6 +178,7 @@ class _AcademicScheduleHomeModuleState
 
   void _onPublicHolidayRevision() {
     if (!mounted) return;
+    unawaited(DesktopWidgetSyncService.refresh());
     unawaited(_loadPublicHolidays(_generation, _clock()));
   }
 
@@ -204,13 +210,38 @@ class _AcademicScheduleHomeModuleState
     _publicHolidayPartial = false;
   }
 
+  bool _snapshotCoversDate(PublicHolidaySnapshot? snapshot, DateTime date) {
+    if (snapshot == null) return false;
+    final day = DateTime(date.year, date.month, date.day);
+    return !day.isBefore(snapshot.startDate) && !day.isAfter(snapshot.endDate);
+  }
+
+  Future<({PublicHolidaySnapshot? snapshot, Object? error, bool partial})>
+  _fetchPublicHolidayForDate(DateTime now, {bool force = false}) async {
+    final date = DateTime(now.year, now.month, now.day);
+    try {
+      final snapshot = await _publicHolidayProvider.loadRange(
+        date,
+        date,
+        force: force,
+      );
+      return (
+        snapshot: snapshot,
+        error: null,
+        partial: snapshot.hasUnavailableYears,
+      );
+    } catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
+      return (snapshot: null, error: error, partial: false);
+    }
+  }
+
   Future<void> _loadPublicHolidays(
     int scheduleGeneration,
     DateTime now, {
     bool force = false,
   }) async {
     final publicGeneration = ++_publicHolidayGeneration;
-    final date = DateTime(now.year, now.month, now.day);
     if (mounted && scheduleGeneration == _generation) {
       setState(() {
         _publicHolidaySnapshot = null;
@@ -219,49 +250,89 @@ class _AcademicScheduleHomeModuleState
         _publicHolidayPartial = false;
       });
     }
-    try {
-      final snapshot = await _publicHolidayProvider.loadRange(
-        date,
-        date,
-        force: force,
-      );
-      if (!mounted ||
-          scheduleGeneration != _generation ||
-          publicGeneration != _publicHolidayGeneration) {
-        return;
-      }
-      setState(() {
-        _publicHolidaySnapshot = snapshot;
-        _publicHolidayError = null;
-        _publicHolidayLoading = false;
-        _publicHolidayPartial = snapshot.hasUnavailableYears;
-      });
-    } catch (error, diagnosticStack) {
-      AppLogger.error(error, stackTrace: diagnosticStack);
-      if (!mounted ||
-          scheduleGeneration != _generation ||
-          publicGeneration != _publicHolidayGeneration) {
-        return;
-      }
-      AppLogger.error(error, stackTrace: StackTrace.current);
-      setState(() {
-        _publicHolidayError = error;
-        _publicHolidayLoading = false;
-        _publicHolidayPartial = false;
-      });
+    final result = await _fetchPublicHolidayForDate(now, force: force);
+    if (!mounted ||
+        scheduleGeneration != _generation ||
+        publicGeneration != _publicHolidayGeneration) {
+      return;
+    }
+    setState(() {
+      _publicHolidaySnapshot = result.snapshot;
+      _publicHolidayError = result.error;
+      _publicHolidayLoading = false;
+      _publicHolidayPartial = result.partial;
+    });
+    final nextHideAcademic = result.snapshot?.hasArrangementOn(now) ?? false;
+    if (result.error == null &&
+        nextHideAcademic != _appliedHideAcademicLayer &&
+        _error == null &&
+        !_demoMode) {
+      unawaited(_load(reloadPublicHolidays: false));
     }
   }
 
-  Future<void> _load({bool forceWeek = false, bool forcePublic = false}) async {
+  Future<void> _warmAcademicScheduleCache(String accountKey) async {
+    if (HostAuthState.initialized &&
+        HostAuthState.snapshot.value.blocksRequests) {
+      return;
+    }
+    _academicWarmupAttempted.add(accountKey);
+    _academicWarmupInFlight.add(accountKey);
+    try {
+      final backend = await AcademicAffairsBackendResolver.resolveCurrent();
+      final imported =
+          backend == AcademicAffairsBackend.graduate
+              ? await _graduateLoader(null)
+              : await _importer.importSemester();
+      if (!mounted) return;
+      final currentAccount = await _accountKeyLoader();
+      if (currentAccount == null || currentAccount != accountKey) return;
+      final persisted = await _store.saveFetchedSchedule(accountKey, imported);
+      if (widget.calendarState?.termStartDate == null) {
+        try {
+          final calendarService = AcademicCalendarService();
+          final cachedTermStart = await calendarService
+              .readCachedTermStartDateForSemester(
+                accountKey,
+                persisted.schedule.semesterLabel,
+              );
+          if (cachedTermStart == null) {
+            await calendarService.ensureTermStartDateForSemester(
+              persisted.schedule.semesterLabel,
+            );
+          }
+        } catch (diagnosticError, diagnosticStack) {
+          AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
+        }
+      }
+      unawaited(DesktopWidgetSyncService.refresh());
+      if (mounted) unawaited(_load());
+    } catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
+    } finally {
+      _academicWarmupInFlight.remove(accountKey);
+    }
+  }
+
+  Future<void> _load({
+    bool forceWeek = false,
+    bool forcePublic = false,
+    bool reloadPublicHolidays = true,
+  }) async {
     _recordEntryTimer?.cancel();
     final generation = ++_generation;
     var calendarUnavailable = false;
+    final initialNow = _clock();
+    final keepExistingHolidaySnapshot =
+        !reloadPublicHolidays ||
+        (!forcePublic &&
+            _snapshotCoversDate(_publicHolidaySnapshot, initialNow));
     if (mounted) {
       setState(() {
-        _loading = true;
+        if (reloadPublicHolidays) _loading = true;
         _error = null;
         _calendarUnavailable = false;
-        _clearPublicHolidayState();
+        if (!keepExistingHolidaySnapshot) _clearPublicHolidayState();
       });
     }
     try {
@@ -286,9 +357,11 @@ class _AcademicScheduleHomeModuleState
                   ? const AcademicAffairsException('Demo 课程加载失败')
                   : null;
         });
-        unawaited(
-          _loadPublicHolidays(generation, _clock(), force: forcePublic),
-        );
+        if (reloadPublicHolidays) {
+          unawaited(
+            _loadPublicHolidays(generation, _clock(), force: forcePublic),
+          );
+        }
         return;
       }
       _demoMode = false;
@@ -296,9 +369,9 @@ class _AcademicScheduleHomeModuleState
       if (accountKey == null || accountKey.trim().isEmpty) {
         throw const AcademicAffairsException('请先登录后查看我的课表');
       }
+      final now = _clock();
       final repository = _recentRepository;
       final window = await repository.read(accountKey);
-      final now = _clock();
       if (window != null && window.covers(now)) {
         AcademicPersonalSchedule? academic;
         AcademicCalendarData? cachedCalendar;
@@ -340,6 +413,10 @@ class _AcademicScheduleHomeModuleState
           AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
           // Cached academic data is optional while the dated source is ready.
         }
+        final hideAcademicLayer =
+            _snapshotCoversDate(_publicHolidaySnapshot, now)
+                ? _publicHolidaySnapshot!.hasArrangementOn(now)
+                : false;
         final day = resolveRecentScheduleDay(
           date: now,
           window: window,
@@ -348,10 +425,7 @@ class _AcademicScheduleHomeModuleState
           teachingWeek: teachingWeek,
           teaching:
               scheduleMode == null ? null : teachingScheduleFor(scheduleMode),
-          holiday:
-              widget.calendarState?.isHoliday ??
-              cachedCalendar?.weekFor(now)?.isHoliday ??
-              false,
+          hideAcademicLayer: hideAcademicLayer,
           userEdits: userEdits,
         );
         final rows = groupRecentCourseRows(day.courses);
@@ -416,9 +490,17 @@ class _AcademicScheduleHomeModuleState
           _projectionNow = now;
           _loading = false;
           _error = null;
+          _appliedHideAcademicLayer = hideAcademicLayer;
         });
         _scheduleRecordEntryTimer();
-        unawaited(_loadPublicHolidays(generation, now, force: forcePublic));
+        if (reloadPublicHolidays) {
+          unawaited(_loadPublicHolidays(generation, now, force: forcePublic));
+        }
+        if (academic == null &&
+            !_academicWarmupAttempted.contains(accountKey) &&
+            !_academicWarmupInFlight.contains(accountKey)) {
+          unawaited(_warmAcademicScheduleCache(accountKey));
+        }
         return;
       }
       _recentCourses.clear();
@@ -455,7 +537,7 @@ class _AcademicScheduleHomeModuleState
       }
 
       CurrentTeachingWeek? currentWeek;
-      var holiday = false;
+      var calendarHoliday = false;
       late final AcademicCalendarState state;
       try {
         if (widget.useSharedCalendarState) {
@@ -469,8 +551,8 @@ class _AcademicScheduleHomeModuleState
                   : await _calendarStateLoader();
         }
         currentWeek = state.teachingWeek;
-        holiday = state.isHoliday;
-        if (currentWeek == null && !holiday) {
+        calendarHoliday = state.isHoliday;
+        if (currentWeek == null && !calendarHoliday) {
           throw const AcademicCalendarException('当前教学周暂不可用');
         }
       } catch (error, diagnosticStack) {
@@ -492,24 +574,36 @@ class _AcademicScheduleHomeModuleState
         AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       }
       final academicNow = now;
+      final termStartDate = currentWeek?.termStartDate ?? state.termStartDate;
+      final resolvedTeachingWeek =
+          currentWeek != null || termStartDate != null
+              ? CurrentTeachingWeek(
+                term: currentWeek?.term ?? state.term,
+                week: currentWeek?.week ?? state.calendarWeek ?? 1,
+                termStartDate: termStartDate,
+              )
+              : null;
+      final hideAcademicLayer =
+          _snapshotCoversDate(_publicHolidaySnapshot, academicNow)
+              ? _publicHolidaySnapshot!.hasArrangementOn(academicNow)
+              : false;
       final day = resolveRecentScheduleDay(
         date: academicNow,
         academic: schedule,
-        teachingWeek: CurrentTeachingWeek(
-          term: currentWeek?.term ?? state.term,
-          week: currentWeek?.week ?? state.calendarWeek ?? 1,
-          termStartDate: currentWeek?.termStartDate ?? state.termStartDate,
-        ),
+        teachingWeek: resolvedTeachingWeek,
         teaching: teachingScheduleFor(scheduleMode),
-        holiday: holiday,
+        hideAcademicLayer: hideAcademicLayer,
         userEdits: fallbackUserEdits,
       );
       final courses = <AcademicPersonalScheduleEntry>[
         for (final course in day.courses)
-          ...schedule.entries.where(
-            (entry) =>
-                academicScheduleEntryKey(entry) == course.academicEntryKey,
-          ),
+          if (schedule.entries.cast<AcademicPersonalScheduleEntry?>().firstWhere(
+                (entry) =>
+                    academicScheduleEntryKey(entry!) == course.academicEntryKey,
+                orElse: () => null,
+              )
+              case final matched?)
+            matched,
       ];
       if (!mounted || generation != _generation) return;
       setState(() {
@@ -517,16 +611,19 @@ class _AcademicScheduleHomeModuleState
         _allCourses = schedule?.entries ?? const [];
         _semesterId = schedule?.semesterId ?? '';
         _scheduleMode = scheduleMode;
-        _holiday = holiday && courses.isEmpty;
+        _holiday = false;
         _calendarUnavailable = false;
         _projectionNow = academicNow;
         _loading = false;
         _error = null;
+        _appliedHideAcademicLayer = hideAcademicLayer;
       });
       _scheduleRecordEntryTimer();
-      unawaited(
-        _loadPublicHolidays(generation, academicNow, force: forcePublic),
-      );
+      if (reloadPublicHolidays) {
+        unawaited(
+          _loadPublicHolidays(generation, academicNow, force: forcePublic),
+        );
+      }
     } catch (error, diagnosticStack) {
       AppLogger.error(error, stackTrace: diagnosticStack);
       if (!mounted || generation != _generation) return;
@@ -539,7 +636,11 @@ class _AcademicScheduleHomeModuleState
         _calendarUnavailable = calendarUnavailable;
         _error = error;
       });
-      unawaited(_loadPublicHolidays(generation, _clock(), force: forcePublic));
+      if (reloadPublicHolidays) {
+        unawaited(
+          _loadPublicHolidays(generation, _clock(), force: forcePublic),
+        );
+      }
     }
   }
 
@@ -572,6 +673,7 @@ class _AcademicScheduleHomeModuleState
   }
 
   Future<void> _retry() async {
+    _academicWarmupAttempted.clear();
     await _recentRepository.refresh();
     if (_calendarUnavailable &&
         widget.useSharedCalendarState &&

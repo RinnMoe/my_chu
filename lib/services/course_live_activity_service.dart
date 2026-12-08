@@ -70,7 +70,9 @@ class CourseLiveActivityService {
       throw UnsupportedError('仅 Android Debug 可用');
     }
     final epoch = _epoch;
-    if (!await _accepted()) throw StateError('请先同意隐私协议');
+    // 协议门禁与宿主状态共用一句：启动门禁已保证同意，撤回同意会直接退出进程，
+    // 这里不再输出面向用户的协议提示。
+    if (!await _accepted()) throw StateError('宿主状态已变更，请重试');
     return _serial(() async {
       if (!await _accepted() || epoch != _epoch) {
         throw StateError('宿主状态已变更，请重试');

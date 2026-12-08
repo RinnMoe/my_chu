@@ -18,7 +18,6 @@ object MyChuPluginRegistrant {
 
     @JvmStatic
     fun registerWith(flutterEngine: FlutterEngine) {
-        add(flutterEngine) { dev.fluttercommunity.plus.device_info.DeviceInfoPlusPlugin() }
         add(flutterEngine) { io.material.plugins.dynamic_color.DynamicColorPlugin() }
         add(flutterEngine) { dev.flutter.packages.file_selector_android.FileSelectorAndroidPlugin() }
         add(flutterEngine) { com.lib.flutter_blue_plus.FlutterBluePlusPlugin() }

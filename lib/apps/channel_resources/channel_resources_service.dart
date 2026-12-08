@@ -52,6 +52,12 @@ class ChannelResourcesService {
 
   final ChannelAccountCapability _account;
 
+  /// 资料站返回 HTML（通常是登录页）时的统一提示。
+  static const String _loginPageMessage = '资料暂时无法加载，请重新登录后再试。';
+
+  /// 资料站返回体无法按预期解析时的统一提示，覆盖全部解码分支。
+  static const String _malformedMessage = '资料内容异常，请稍后重试。';
+
   @visibleForTesting
   ChannelAccountCapability get accountForTesting => _account;
 
@@ -329,26 +335,20 @@ class ChannelResourcesService {
     final body = response.body.trimLeft();
     final contentType = response.contentType?.toLowerCase() ?? '';
     if (contentType.startsWith('text/html') || body.startsWith('<')) {
-      throw const ChannelResourcesServiceException(
-        '资料暂时加载不出来，请稍后重试；多次失败请重新登录。',
-      );
+      throw const ChannelResourcesServiceException(_loginPageMessage);
     }
     try {
       return jsonDecode(response.body);
     } on Object catch (diagnosticError, diagnosticStack) {
       AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
-      throw const ChannelResourcesServiceException(
-        '资料站返回的内容异常，请稍后重试；仍不行请重新登录。',
-      );
+      throw const ChannelResourcesServiceException(_malformedMessage);
     }
   }
 
   static Map<String, dynamic> _map(Object? value) {
     final map = ChannelResourcesJson.map(value);
     if (map == null) {
-      throw const ChannelResourcesServiceException(
-        '资料站返回的内容异常，请稍后重试；仍不行请重新登录。',
-      );
+      throw const ChannelResourcesServiceException(_malformedMessage);
     }
     return map;
   }
@@ -357,9 +357,7 @@ class ChannelResourcesService {
     final map = _map(value);
     final list = ChannelResourcesJson.list(map[key]);
     if (list == null) {
-      throw const ChannelResourcesServiceException(
-        '资料站返回的内容异常，请稍后重试；仍不行请重新登录。',
-      );
+      throw const ChannelResourcesServiceException(_malformedMessage);
     }
     return list;
   }
@@ -369,18 +367,14 @@ class ChannelResourcesService {
     final ticker =
         raw == null ? const <Object?>[] : ChannelResourcesJson.list(raw);
     if (ticker == null) {
-      throw const ChannelResourcesServiceException(
-        '资料站返回的内容异常，请稍后重试；仍不行请重新登录。',
-      );
+      throw const ChannelResourcesServiceException(_malformedMessage);
     }
 
     final popup = root['popup_announcement'];
     if (popup == null) return ticker;
     final popupMap = ChannelResourcesJson.map(popup);
     if (popupMap == null) {
-      throw const ChannelResourcesServiceException(
-        '资料站返回的内容异常，请稍后重试；仍不行请重新登录。',
-      );
+      throw const ChannelResourcesServiceException(_malformedMessage);
     }
 
     final popupId = ChannelResourcesJson.text(popupMap, 'id');

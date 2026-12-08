@@ -20,8 +20,6 @@ class OpenSourcePage extends StatelessWidget {
     _DependencyEntry('flutter_blue_plus', '蓝牙设备连接'),
     _DependencyEntry('geolocator', '定位'),
     _DependencyEntry('flutter_local_notifications', '本地通知'),
-    _DependencyEntry('aptabase_flutter', '匿名使用统计'),
-    _DependencyEntry('zxing2', '条码编解码'),
     _DependencyEntry('archive', '压缩包处理'),
     _DependencyEntry('file_selector', '文件选择'),
     _DependencyEntry('enough_mail', '校园邮箱收发协议'),

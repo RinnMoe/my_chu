@@ -68,6 +68,15 @@ class NetworkSelfServiceAuthService {
   static const _requestTimeout = Duration(seconds: 12);
   static const _maxCaptchaOcrAttempts = 3;
 
+  // 面向用户的失败提示：一个动作只留一句，不再逐处追加「，请稍后重试。」。
+  static const _loginPageUnavailable = '登录页暂时不可用。';
+  static const _loginPageChanged = '登录页结构已变化。';
+  static const _connectFailed = '网络自服暂时无法连接。';
+  static const _loginFailed = '网络自服登录失败。';
+  static const _credentialRejected = '账号或验证码校验失败。';
+  static const _sessionMissing = '登录状态未建立。';
+  static const _captchaRefreshFailed = '验证码刷新失败。';
+
   static final Map<String, _NetworkSelfServiceTransaction> _transactions = {};
   static final Map<String, Future<NetworkSelfServiceLoginSession?>> _active =
       {};
@@ -199,7 +208,7 @@ class NetworkSelfServiceAuthService {
         return null;
       }
       if (login.statusCode != HttpStatus.ok) {
-        return _failTransaction(key, '登录页暂时不可用，请稍后重试。', transaction);
+        return _failTransaction(key, _loginPageUnavailable, transaction);
       }
       final document = html_parser.parse(_decode(login.bytes));
       final csrfToken =
@@ -217,7 +226,7 @@ class NetworkSelfServiceAuthService {
       final publicKey =
           document.querySelector('#public')?.attributes['value']?.trim() ?? '';
       if (csrfToken.isEmpty || publicKey.isEmpty) {
-        return _failTransaction(key, '登录页结构已变化，请稍后重试。', transaction);
+        return _failTransaction(key, _loginPageChanged, transaction);
       }
       transaction
         ..csrfToken = csrfToken
@@ -269,7 +278,7 @@ class NetworkSelfServiceAuthService {
           {'phase': error.kind},
         ].join(' | '),
       );
-      return _failTransaction(key, '网络自服暂时无法连接，请稍后重试。', transaction);
+      return _failTransaction(key, _connectFailed, transaction);
     } catch (error, diagnosticStack) {
       AppLogger.error(
         error,
@@ -279,7 +288,7 @@ class NetworkSelfServiceAuthService {
           '网络自服登录流程失败',
         ].join(' | '),
       );
-      return _failTransaction(key, '网络自服登录暂时失败，请稍后重试。', transaction);
+      return _failTransaction(key, _loginFailed, transaction);
     }
   }
 
@@ -317,7 +326,7 @@ class NetworkSelfServiceAuthService {
               '网络自服验证码校验失败',
             ].join(' | '),
           );
-          return _failTransaction(key, '账号或验证码校验失败，请稍后重试。', transaction);
+          return _failTransaction(key, _credentialRejected, transaction);
         }
         if (result['success'] != true) {
           if (_looksLikeInvalidCredential(result['message'])) {
@@ -426,7 +435,7 @@ class NetworkSelfServiceAuthService {
               CampusServiceEndpoints.networkSelfServiceLoginUri.port ||
           resolved?.path !=
               CampusServiceEndpoints.networkSelfServiceHomeUri.path) {
-        return _failTransaction(key, '账号或验证码校验失败，请稍后重试。', transaction);
+        return _failTransaction(key, _credentialRejected, transaction);
       }
 
       final home = await _request(
@@ -439,13 +448,13 @@ class NetworkSelfServiceAuthService {
         return null;
       }
       if (home.statusCode != HttpStatus.ok || _looksLikeLoginHtml(home.bytes)) {
-        return _failTransaction(key, '登录状态未建立，请稍后重试。', transaction);
+        return _failTransaction(key, _sessionMissing, transaction);
       }
       final cookies = transaction.jar.headerFor(
         CampusServiceEndpoints.networkSelfServiceHomeUri,
       );
       if (cookies.isEmpty) {
-        return _failTransaction(key, '登录状态未建立，请稍后重试。', transaction);
+        return _failTransaction(key, _sessionMissing, transaction);
       }
       _cooldownUntil.remove(key);
       _setStateForTransaction(
@@ -464,7 +473,7 @@ class NetworkSelfServiceAuthService {
           {'phase': error.kind},
         ].join(' | '),
       );
-      return _failTransaction(key, '网络自服暂时无法连接，请稍后重试。', transaction);
+      return _failTransaction(key, _connectFailed, transaction);
     } catch (error, diagnosticStack) {
       AppLogger.error(
         error,
@@ -474,7 +483,7 @@ class NetworkSelfServiceAuthService {
           '网络自服登录提交失败',
         ].join(' | '),
       );
-      return _failTransaction(key, '网络自服登录暂时失败，请稍后重试。', transaction);
+      return _failTransaction(key, _loginFailed, transaction);
     }
   }
 
@@ -569,7 +578,7 @@ class NetworkSelfServiceAuthService {
         transaction,
         const NetworkSelfServiceAuthState(
           NetworkSelfServiceAuthStatus.networkError,
-          message: '验证码刷新失败，请稍后重试。',
+          message: _captchaRefreshFailed,
         ),
       );
     } catch (error, diagnosticStack) {
@@ -585,7 +594,7 @@ class NetworkSelfServiceAuthService {
         transaction,
         const NetworkSelfServiceAuthState(
           NetworkSelfServiceAuthStatus.networkError,
-          message: '验证码刷新失败，请稍后重试。',
+          message: _captchaRefreshFailed,
         ),
       );
     }

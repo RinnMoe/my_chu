@@ -10,6 +10,7 @@ import 'academic_calendar/academic_calendar_app.dart';
 import 'academic_affairs/academic_syllabus_app.dart';
 import 'academic_web/academic_web_app.dart';
 import 'charging_pile/charging_pile_app.dart';
+import 'chuxiaomai/chuxiaomai_app.dart';
 import 'dorm_electricity/dorm_electricity_app.dart';
 import 'plate_report/plate_report_app.dart';
 import 'classroom_usage/classroom_usage_app.dart';
@@ -79,6 +80,7 @@ class AppRegistry {
     plateReportApp,
     dormElectricityApp,
     computerClinicApp,
+    chuxiaomaiApp,
     aiAssistantApp,
   ];
 

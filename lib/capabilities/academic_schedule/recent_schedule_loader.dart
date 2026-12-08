@@ -3,6 +3,8 @@ import '../../apps/academic_calendar/academic_calendar_models.dart';
 import '../../apps/academic_calendar/academic_calendar_service.dart';
 import '../../services/campus_settings_service.dart';
 import '../../services/teaching_schedule_service.dart';
+import '../public_holidays/public_holiday_capability.dart';
+import '../public_holidays/public_holiday_models.dart';
 import 'academic_schedule_store.dart';
 import 'recent_schedule.dart';
 import 'recent_schedule_repository.dart';
@@ -19,6 +21,8 @@ Future<List<RecentScheduleDay>> loadRecentScheduleDays(
   Future<DateTime?> Function(String, String)? readTermStartDate,
   Future<TeachingScheduleMode> Function(String)? readMode,
   Future<RecentScheduleUserEdits> Function(String, String)? readUserEdits,
+  Future<PublicHolidaySnapshot?> Function(DateTime start, DateTime end)?
+  readPublicHolidays,
   RecentScheduleRepository? repository,
   void Function(Object)? onAcademicFailure,
 }) async {
@@ -30,8 +34,26 @@ Future<List<RecentScheduleDay>> loadRecentScheduleDays(
   TeachingSchedule? teaching;
   AcademicCalendarData? cachedCalendar;
   RecentScheduleUserEdits? userEdits;
-  var holiday = false;
+  PublicHolidaySnapshot? publicHolidays;
   if (dates.isNotEmpty) {
+    var minDate = DateTime(
+      dates.first.year,
+      dates.first.month,
+      dates.first.day,
+    );
+    var maxDate = minDate;
+    for (final date in dates.skip(1)) {
+      final normalized = DateTime(date.year, date.month, date.day);
+      if (normalized.isBefore(minDate)) minDate = normalized;
+      if (normalized.isAfter(maxDate)) maxDate = normalized;
+    }
+    try {
+      publicHolidays = await (readPublicHolidays ??
+          PublicHolidayCapability.readLocalRangeOffline)(minDate, maxDate);
+    } catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
+      // Public holiday unavailability must not block or hide schedule layers.
+    }
     try {
       academic = await (readSchedule ??
           scheduleStore.readCachedCurrentSchedule)(accountKey);
@@ -54,7 +76,6 @@ Future<List<RecentScheduleDay>> loadRecentScheduleDays(
           if (hasUncoveredDate) {
             final calendar = await calendarService.fetchCurrentCalendarState();
             week = calendar.teachingWeek;
-            holiday = calendar.isHoliday;
           }
           try {
             cachedCalendar = await calendarService
@@ -104,7 +125,7 @@ Future<List<RecentScheduleDay>> loadRecentScheduleDays(
         academic: academic,
         teachingWeek: week,
         teaching: teaching,
-        holiday: cachedCalendar?.weekFor(date)?.isHoliday ?? holiday,
+        hideAcademicLayer: publicHolidays?.hasArrangementOn(date) ?? false,
         userEdits: userEdits,
       ),
   ];

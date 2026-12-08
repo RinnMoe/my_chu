@@ -14,32 +14,36 @@ import 'mail_transport.dart';
 /// 该文件是除 IMAP 传输外唯一接触协议类型的地方：页面与会话只提交
 /// [MailDraft]，这里负责 MIME 组装、认证与错误收敛。
 class EnoughMailSender implements MailSender {
-  const EnoughMailSender();
+  final MailAliasEnvelope? aliasEnvelope;
+
+  const EnoughMailSender({this.aliasEnvelope});
 
   static const maxMessageBytes = 25 * 1024 * 1024;
 
   @override
-  Future<MailSendReceipt> send(
+  Future<void> send(
     MailAccountConfig config,
     String secret,
     MailDraft draft,
   ) async {
-    final MailSendReceipt receipt;
+    final from = _senderAddress(config, draft);
+    final isAlias = mailAddressKey(from) != mailAddressKey(config.email);
+    final envelope = envelopeSender(config, from);
+    final authUser = authUsername(config, from);
+    final String messageText;
+    final int messageSize;
     try {
-      final messageText = renderMessage(config, draft);
-      if (messageText.length > maxMessageBytes) {
+      messageText = renderMessage(config, draft);
+      messageSize = messageText.length;
+      if (messageSize > maxMessageBytes) {
         throw _tooLarge();
       }
-      receipt = MailSendReceipt(
-        messageText: messageText,
-        size: messageText.length,
-      );
     } on MailException {
       rethrow;
     } on Object catch (error) {
       throw MailException(
         MailErrorKind.malformed,
-        '邮件内容无法编码，请检查主题或附件名',
+        '邮件内容无法编码',
         cause: error,
       );
     }
@@ -66,37 +70,32 @@ class EnoughMailSender implements MailSender {
       }
       final mechanism = _authMechanism(client);
       await client
-          .authenticate(config.email, secret, mechanism)
+          .authenticate(authUser, secret, mechanism)
           .timeout(const Duration(seconds: 20));
 
       final serverLimit = client.serverInfo.maxMessageSize;
-      if (serverLimit != null && serverLimit > 0 && receipt.size > serverLimit) {
+      if (serverLimit != null && serverLimit > 0 && messageSize > serverLimit) {
         throw _tooLarge();
       }
 
       final response = await client
           .sendMessageText(
-            receipt.messageText,
-            mail.MailAddress(null, config.email),
-            _toEnoughAddresses([
-              ...draft.to,
-              ...draft.cc,
-              ...draft.bcc,
-            ]),
+            messageText,
+            mail.MailAddress(null, envelope),
+            _toEnoughAddresses([...draft.to, ...draft.cc, ...draft.bcc]),
           )
           .timeout(const Duration(seconds: 90));
       if (response.isFailedStatus) {
-        throw _responseError(response);
+        throw _codeError(response.code, null, isAlias: isAlias);
       }
-      return receipt;
     } on mail.SmtpException catch (error) {
-      throw _smtpError(error);
+      throw _codeError(error.response.code, error, isAlias: isAlias);
     } on MailException {
       rethrow;
     } on TimeoutException catch (error) {
       throw MailException(
         MailErrorKind.timeout,
-        '发送邮件超时，请稍后重试',
+        '发送超时，请稍后重试',
         cause: error,
       );
     } catch (error) {
@@ -145,7 +144,7 @@ class EnoughMailSender implements MailSender {
     }
 
     builder
-      ..from = [mail.MailAddress(null, config.email)]
+      ..from = [mail.MailAddress(null, _senderAddress(config, draft))]
       ..to = _toEnoughAddresses(draft.to)
       ..subject = draft.sanitizedSubject
       ..date = DateTime.now();
@@ -201,17 +200,43 @@ class EnoughMailSender implements MailSender {
     );
   }
 
-  static MailException _smtpError(mail.SmtpException error) =>
-      _codeError(error.response.code, error);
+  @visibleForTesting
+  String authUsername(MailAccountConfig config, String from) =>
+      envelopeSender(config, from);
 
-  static MailException _responseError(mail.SmtpResponse response) =>
-      _codeError(response.code, null);
+  @visibleForTesting
+  String envelopeSender(MailAccountConfig config, String from) {
+    if (mailAddressKey(from) != mailAddressKey(config.email) &&
+        (aliasEnvelope == null || !config.usesCampusSmtp)) {
+      throw const MailException(MailErrorKind.rejected, '所选别名不可用，请重选发件人');
+    }
+    return aliasEnvelope == MailAliasEnvelope.alias ? from : config.email;
+  }
 
-  static MailException _codeError(int? code, Object? cause) {
+  static String _senderAddress(MailAccountConfig config, MailDraft draft) {
+    final requested = draft.senderAddress;
+    if (requested == null ||
+        mailAddressKey(requested) == mailAddressKey(config.email)) {
+      return config.email;
+    }
+    final alias = config.validAlias;
+    if (alias != null && mailAddressKey(requested) == mailAddressKey(alias)) {
+      return alias;
+    }
+    throw const MailException(MailErrorKind.rejected, '发件地址不可用，请重选发件人');
+  }
+
+  static MailException _codeError(
+    int? code,
+    Object? cause, {
+    required bool isAlias,
+  }) {
     if (code == 535 || code == 534 || code == 530) {
       return MailException(
         MailErrorKind.invalidCredentials,
-        '邮箱拒绝了登录，请检查密码或客户端授权码',
+        isAlias
+            ? '别名登录失败，请确认别名已生效或检查密码'
+            : '登录失败，请检查密码或授权码',
         cause: cause,
       );
     }
@@ -221,26 +246,26 @@ class EnoughMailSender implements MailSender {
     if (code == 550 || code == 551 || code == 553 || code == 554) {
       return MailException(
         MailErrorKind.rejected,
-        '邮件被服务器拒绝，请检查收件地址',
+        isAlias ? '发送被拒绝，请检查收件人或别名' : '发送被拒绝，请检查收件人',
         cause: cause,
       );
     }
     return MailException(
       MailErrorKind.protocol,
-      '邮件服务器拒绝了本次发送',
+      '发送被服务器拒绝',
       cause: cause,
     );
   }
 
   static MailException _tooLarge({Object? cause}) => MailException(
     MailErrorKind.tooLarge,
-    '邮件过大，请减少附件后再发送',
+    '邮件过大，请减少附件',
     cause: cause,
   );
 
   static MailException _protocol() => const MailException(
     MailErrorKind.protocol,
-    '邮件服务器拒绝了本次发送',
+    '发送被服务器拒绝',
   );
 
   static Future<void> _quitQuietly(mail.SmtpClient client) async {

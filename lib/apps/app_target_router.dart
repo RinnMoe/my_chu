@@ -11,6 +11,7 @@ import '../widgets/beta_feature_notice.dart';
 import '../widgets/feature_access_notice.dart';
 import '../services/navigation_layout_service.dart';
 import '../services/root_navigation_service.dart';
+import '../services/usage_analytics_service.dart';
 import 'app.dart';
 import 'app_registry.dart';
 import 'app_route_tracker.dart';
@@ -87,6 +88,7 @@ Future<void> openAppDefinition(
     }
     if (!opened) return;
     _recordAppUsage(plugin);
+    UsageAnalyticsService.recordFeatureOpened(plugin.metadata.id);
     return;
   }
 
@@ -108,8 +110,12 @@ Future<void> openAppDefinition(
   // 已有同名 Push 页面时回到该页面，避免重复创建 WebView。
   final existingRoute = AppRouteTracker.instance.routeFor(plugin.metadata.id);
   if (existingRoute != null) {
+    final alreadyVisible = existingRoute.isCurrent;
     Navigator.of(context).popUntil((route) => route == existingRoute);
     _recordAppUsage(plugin);
+    if (!alreadyVisible) {
+      UsageAnalyticsService.recordFeatureOpened(plugin.metadata.id);
+    }
     return;
   }
 
@@ -136,6 +142,7 @@ Future<void> openAppDefinition(
     ),
   );
   _recordAppUsage(plugin);
+  UsageAnalyticsService.recordFeatureOpened(plugin.metadata.id);
 }
 
 void _recordAppUsage(AppDefinition plugin) {

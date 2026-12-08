@@ -1,5 +1,7 @@
 import '../academic_schedule/recent_schedule.dart';
 import '../academic_schedule/recent_schedule_repository.dart';
+import '../public_holidays/public_holiday_capability.dart';
+import '../public_holidays/public_holiday_models.dart';
 import '../../apps/academic_affairs/academic_affairs_models.dart';
 import '../../apps/academic_calendar/academic_calendar_models.dart';
 import '../../apps/academic_calendar/academic_calendar_service.dart';
@@ -148,7 +150,8 @@ class DesktopWidgetProjectionService {
   final DateTime Function() _clock;
   final Future<RecentScheduleWindow?> Function(String)? _readRecentSchedule;
   final bool Function(String, RecentScheduleWindow)? _isRecentFresh;
-  final Future<AcademicCalendarData?> Function(String, String)? _readCalendar;
+  final Future<PublicHolidaySnapshot?> Function(DateTime start, DateTime end)?
+  _readPublicHolidays;
   final DesktopWidgetStyleReader? _readStyle;
 
   DesktopWidgetProjectionService({
@@ -161,6 +164,8 @@ class DesktopWidgetProjectionService {
     Future<RecentScheduleWindow?> Function(String)? readRecentSchedule,
     bool Function(String, RecentScheduleWindow)? isRecentFresh,
     Future<AcademicCalendarData?> Function(String, String)? readCalendar,
+    Future<PublicHolidaySnapshot?> Function(DateTime start, DateTime end)?
+    readPublicHolidays,
     DesktopWidgetStyleReader? readStyle,
   }) : _readAccountKey = readAccountKey,
        _readSchedule = readSchedule,
@@ -170,7 +175,7 @@ class DesktopWidgetProjectionService {
        _clock = clock ?? DateTime.now,
        _readRecentSchedule = readRecentSchedule,
        _isRecentFresh = isRecentFresh,
-       _readCalendar = readCalendar,
+       _readPublicHolidays = readPublicHolidays,
        _readStyle = readStyle;
 
   factory DesktopWidgetProjectionService.forHost() {
@@ -189,7 +194,7 @@ class DesktopWidgetProjectionService {
       readUserEdits: scheduleStore.readRecentScheduleUserEdits,
       readRecentSchedule: RecentScheduleRepository.instance.read,
       isRecentFresh: RecentScheduleRepository.instance.isFresh,
-      readCalendar: calendarService.readCachedCalendarForSemester,
+      readPublicHolidays: PublicHolidayCapability.readLocalRangeOffline,
       readStyle: () async {
         final widgetPrefs = await DesktopWidgetPreferencesStore.read();
         final palette =
@@ -273,19 +278,26 @@ class DesktopWidgetProjectionService {
       }
     }
 
-    AcademicCalendarData? calendarForRecent;
+    PublicHolidaySnapshot? publicHolidaysForRecent;
     RecentScheduleUserEdits? userEditsForRecent;
-    if (recent != null && academicForRecent != null) {
-      try {
-        calendarForRecent = await _readCalendar?.call(
-          accountKey!,
-          academicForRecent.semesterLabel,
-        );
-      } catch (diagnosticError, diagnosticStack) {
-        AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
-        // A calendar cache failure does not hide the dated widget courses.
+    if (recent != null) {
+      if (_readPublicHolidays != null) {
+        try {
+          final parsedFirst = DateTime.parse(recent.startDate);
+          final first = DateTime(
+            parsedFirst.year,
+            parsedFirst.month,
+            parsedFirst.day,
+          );
+          publicHolidaysForRecent = await _readPublicHolidays(
+            first,
+            first.add(const Duration(days: 6)),
+          );
+        } catch (diagnosticError, diagnosticStack) {
+          AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
+        }
       }
-      if (_readUserEdits != null) {
+      if (academicForRecent != null && _readUserEdits != null) {
         try {
           userEditsForRecent = await _readUserEdits(
             accountKey!,
@@ -315,7 +327,7 @@ class DesktopWidgetProjectionService {
                 academicForRecent,
                 termStartForRecent,
                 teachingForRecent,
-                calendarForRecent,
+                publicHolidaysForRecent,
                 userEditsForRecent,
               ),
       recentScheduleFresh:
@@ -331,7 +343,7 @@ RecentScheduleWindow _projectRecentWindowForWidget(
   AcademicPersonalSchedule? academic,
   DateTime? termStart,
   TeachingSchedule? teaching,
-  AcademicCalendarData? calendar,
+  PublicHolidaySnapshot? publicHolidays,
   RecentScheduleUserEdits? userEdits,
 ) {
   final parsedFirst = DateTime.parse(window.startDate);
@@ -357,7 +369,7 @@ RecentScheduleWindow _projectRecentWindowForWidget(
       academic: academic,
       teachingWeek: teachingWeek,
       teaching: teaching,
-      holiday: calendar?.weekFor(date)?.isHoliday ?? false,
+      hideAcademicLayer: publicHolidays?.hasArrangementOn(date) ?? false,
       userEdits: userEdits,
     );
     for (final course in groupRecentCourseRows(day.courses)) {

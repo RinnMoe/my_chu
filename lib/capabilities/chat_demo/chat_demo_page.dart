@@ -43,6 +43,7 @@ class ChatDemoPage extends StatefulWidget {
 class _ChatDemoPageState extends State<ChatDemoPage> {
   final _settingsService = DeepSeekApiSettingsService.instance;
   String? _apiKey;
+  bool _conversationTitles = true;
   String? _loadError;
   String _bridgeMode = 'degraded';
   ChatDemoBridge? _bridge;
@@ -65,6 +66,7 @@ class _ChatDemoPageState extends State<ChatDemoPage> {
   void initState() {
     super.initState();
     _settingsService.revision.addListener(_onKeyRevision);
+    _settingsService.conversationTitles.addListener(_onConversationTitlesChanged);
     CampusSettingsService.revision.addListener(_onHostIdentityRevision);
     if (Platform.isAndroid) {
       _keyboardInsetSubscription = _keyboardInsetsChannel
@@ -187,6 +189,7 @@ return true;
     _bridge?.dispose();
     CampusSettingsService.revision.removeListener(_onHostIdentityRevision);
     _settingsService.revision.removeListener(_onKeyRevision);
+    _settingsService.conversationTitles.removeListener(_onConversationTitlesChanged);
     super.dispose();
   }
 
@@ -229,8 +232,10 @@ return true;
       AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
     }
     final hostIdentity = await ChatDemoHostIdentity.read();
+    final conversationTitles = await _settingsService.readConversationTitles();
     if (!mounted) return;
     setState(() {
+      _conversationTitles = conversationTitles;
       _bridgeMode = mode;
       _apiKey = key;
       _hostIdentity = hostIdentity;
@@ -262,6 +267,7 @@ return true;
       AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
     }
     final hostIdentity = await ChatDemoHostIdentity.read();
+    await _settingsService.readConversationTitles();
     if (!mounted) return;
     _bridge?.dispose();
     _bridge = null;
@@ -280,6 +286,34 @@ return true;
   void _onKeyRevision() {
     if (_disposed) return;
     unawaited(_loadKey());
+  }
+
+  void _onConversationTitlesChanged() {
+    if (_disposed) return;
+    _conversationTitles = _settingsService.conversationTitles.value ?? true;
+    _pushConversationTitles();
+  }
+
+  void _pushConversationTitles() {
+    final controller = _controller;
+    if (_disposed || controller == null || _pageLoading) {
+      return;
+    }
+    unawaited(
+      controller
+          .evaluateJavascript(
+            source:
+                'window.__MYCHU_SETTINGS__?.setConversationTitles?.($_conversationTitles);',
+          )
+          .then<void>((_) {})
+          .catchError((Object error, StackTrace stackTrace) {
+            if (!_disposed &&
+                identical(_controller, controller) &&
+                !_pageLoading) {
+              AppLogger.error(error, stackTrace: stackTrace);
+            }
+          }),
+    );
   }
 
   Future<void> _openSettings() async {
@@ -302,6 +336,7 @@ return true;
       'bridgeMode': _bridgeMode,
       'bridgeProtocol': chatDemoBridgeProtocol,
       'apiKey': _apiKey,
+      'conversationTitles': _conversationTitles,
       'showBack': showBack,
       'platform': Platform.isAndroid ? 'android' : 'other',
       'theme': theme.brightness == Brightness.dark ? 'dark' : 'light',
@@ -568,13 +603,16 @@ return await window.__MYCHU_SETTINGS__?.clearHistory();
                     unawaited(_bootstrap(controller));
                   },
                   onLoadStart: (controller, url) {
-                    if (mounted) setState(() => _pageLoading = true);
+                    if (!_disposed && identical(_controller, controller)) {
+                      setState(() => _pageLoading = true);
+                    }
                   },
                   onLoadStop: (controller, url) {
-                    if (mounted) {
+                    if (!_disposed && identical(_controller, controller)) {
                       setState(() => _pageLoading = false);
                       _pushKeyboardInset(force: true);
                       _pushHostIdentity();
+                      _pushConversationTitles();
                     }
                   },
                   onReceivedError: (controller, request, error) {

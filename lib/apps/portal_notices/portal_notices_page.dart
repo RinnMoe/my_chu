@@ -21,6 +21,9 @@ import 'portal_notice_presentation.dart';
 export 'portal_notice_detail_page.dart'
     show PortalNoticeDetailLoader, PortalNoticeDetailPage;
 
+/// 公告缺少 ID、无法打开详情时的提示；页面与测试共用同一常量。
+const String portalNoticeUnavailableMessage = '这条公告暂时无法查看，请稍后重试。';
+
 /// 通知公告内容面板：通知中心“公告”Tab 的唯一列表载体。
 class PortalNoticesPanel extends StatefulWidget {
   final List<PortalNotice>? initialNotices;
@@ -329,7 +332,7 @@ class PortalNoticesPanelState extends State<PortalNoticesPanel>
 
   Future<void> _openNotice(PortalNotice notice) async {
     if (notice.id.isEmpty) {
-      _showMessage('这条公告暂时无法查看，请稍后重试。');
+      _showMessage(portalNoticeUnavailableMessage);
       return;
     }
 

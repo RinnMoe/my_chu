@@ -15,8 +15,7 @@ class AppLaunchService {
   static Future<void> initialize() async {
     if (_initialized ||
         kIsWeb ||
-        (defaultTargetPlatform != TargetPlatform.android &&
-            defaultTargetPlatform.name != 'ohos')) {
+        defaultTargetPlatform != TargetPlatform.android) {
       return;
     }
     _initialized = true;

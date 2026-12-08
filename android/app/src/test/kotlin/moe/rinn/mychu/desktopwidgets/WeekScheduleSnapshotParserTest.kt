@@ -126,7 +126,7 @@ class WeekScheduleSnapshotParserTest {
         assertEquals(midnight, DesktopWidgetScheduler.nextRefresh(now, midnight, emptyList()))
     }
 
-    @Test fun `course colors use the same UTF sixteen hash as Harmony across 12 slots`() {
+    @Test fun `course colors use the stable UTF sixteen hash across 12 slots`() {
         assertEquals(10, DesktopWidgetPalette.colorIndex("数学"))
         assertEquals(3, DesktopWidgetPalette.colorIndex("高等数学"))
         assertEquals(10, DesktopWidgetPalette.colorIndex("🧪实验"))

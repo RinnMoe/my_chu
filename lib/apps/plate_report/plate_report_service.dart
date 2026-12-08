@@ -98,6 +98,36 @@ class PlateReportService {
   );
   static const Duration _requestTimeout = Duration(seconds: 10);
 
+  /// 服务端返回体不合预期：所有解码分支共用同一句，不再逐处重复长句。
+  static const PlateException _malformedResponse = PlateException(
+    PlateErrorCode.malformed,
+    '服务返回异常。',
+  );
+
+  /// 车牌号格式校验失败：本地校验与服务端 `bad_plate` 共用同一句。
+  static const PlateException _badPlate = PlateException(
+    PlateErrorCode.badPlate,
+    '车牌号格式不正确。',
+  );
+
+  /// 功能关闭：503 与服务端 `plate_disabled` 共用同一句。
+  static const PlateException _disabled = PlateException(
+    PlateErrorCode.disabled,
+    '该功能暂未开放。',
+  );
+
+  /// 校区/原因选项失效，两类错误都要求重新选择。
+  static const String _invalidOptionMessage = '选项无效，请重选。';
+
+  /// 请求被停止：关闭、取消与传输层中断共用同一句。
+  static const PlateException _cancelled = PlateException(
+    PlateErrorCode.cancelled,
+    '请求已停止。',
+  );
+
+  /// 门禁拒绝时的兜底提示：协议被撤回后进程随即退出，页面无需单独的协议文案。
+  static const String _gateClosedMessage = '加载失败，请稍后重试。';
+
   final PublicHttpClient _http;
   final bool _ownsClient;
   final PlateDeviceTicketStore _ticketStore;
@@ -131,10 +161,7 @@ class PlateReportService {
     final campuses = _parseOptions(body['campuses']);
     final reasons = _parseOptions(body['reasons']);
     if (enabled && (campuses.isEmpty || reasons.isEmpty)) {
-      throw const PlateException(
-        PlateErrorCode.malformed,
-        '服务返回异常，请稍后重试。',
-      );
+      throw _malformedResponse;
     }
     return PlateConfig(
       enabled: enabled,
@@ -156,10 +183,7 @@ class PlateReportService {
     await _ensureConsent();
     final normalized = normalizePlate(plate);
     if (!isValidPlate(normalized)) {
-      throw const PlateException(
-        PlateErrorCode.badPlate,
-        '车牌号格式不正确，请检查后再试。',
-      );
+      throw _badPlate;
     }
     final ticket = await _ticketStore.getOrCreate();
     final response = await _sendPostJson(
@@ -185,10 +209,7 @@ class PlateReportService {
     }
     final total = body['total'];
     if (total is! num || total < 0) {
-      throw const PlateException(
-        PlateErrorCode.malformed,
-        '服务返回异常，请稍后重试。',
-      );
+      throw _malformedResponse;
     }
     return PlateReportResult(
       total: total.toInt(),
@@ -200,10 +221,7 @@ class PlateReportService {
     await _ensureConsent();
     final normalized = normalizePlate(plate);
     if (!isValidPlate(normalized)) {
-      throw const PlateException(
-        PlateErrorCode.badPlate,
-        '车牌号格式不正确，请检查后再试。',
-      );
+      throw _badPlate;
     }
     final ticket = await _ticketStore.getOrCreate();
     final uri = _plateEndpoint.replace(
@@ -227,10 +245,7 @@ class PlateReportService {
     }
     final countRaw = body['count'];
     if (countRaw is! num || countRaw < 0) {
-      throw const PlateException(
-        PlateErrorCode.malformed,
-        '服务返回异常，请稍后重试。',
-      );
+      throw _malformedResponse;
     }
     final count = countRaw.toInt();
     final listed = body['listed'] == true || count > 0;
@@ -270,9 +285,13 @@ class PlateReportService {
     );
   }
 
+  /// 协议门禁：未同意时不发请求。
+  ///
+  /// 启动门禁已经保证进入应用即已同意，撤回同意又会直接退出进程，所以这里不再
+  /// 输出「请先同意用户协议」这类面向用户的协议文案，只保留可重试的通用提示。
   Future<void> _ensureConsent() async {
     if (_closed) {
-      throw const PlateException(PlateErrorCode.cancelled, '请求已停止。');
+      throw _cancelled;
     }
     bool accepted;
     try {
@@ -285,11 +304,14 @@ class PlateReportService {
       );
       throw const PlateException(
         PlateErrorCode.consentRequired,
-        '请先同意用户协议',
+        _gateClosedMessage,
       );
     }
     if (!accepted) {
-      throw const PlateException(PlateErrorCode.consentRequired, '请先同意用户协议');
+      throw const PlateException(
+        PlateErrorCode.consentRequired,
+        _gateClosedMessage,
+      );
     }
   }
 
@@ -305,7 +327,7 @@ class PlateReportService {
       throw _mapTransportException(error);
     } on StateError catch (error, diagnosticStack) {
       AppLogger.error(error, stackTrace: diagnosticStack, context: context);
-      throw const PlateException(PlateErrorCode.cancelled, '请求已停止。');
+      throw _cancelled;
     }
   }
 
@@ -327,7 +349,7 @@ class PlateReportService {
       throw _mapTransportException(error);
     } on StateError catch (error, diagnosticStack) {
       AppLogger.error(error, stackTrace: diagnosticStack, context: context);
-      throw const PlateException(PlateErrorCode.cancelled, '请求已停止。');
+      throw _cancelled;
     }
   }
 
@@ -337,10 +359,7 @@ class PlateReportService {
         PlateErrorCode.timeout,
         '请求超时，请稍后重试。',
       ),
-      FailureReason.cancelled => const PlateException(
-        PlateErrorCode.cancelled,
-        '请求已停止。',
-      ),
+      FailureReason.cancelled => _cancelled,
       _ => const PlateException(
         PlateErrorCode.network,
         '网络请求失败，请稍后重试。',
@@ -365,10 +384,7 @@ class PlateReportService {
         stackTrace: diagnosticStack,
         context: '解析违规车牌服务响应失败',
       );
-      throw const PlateException(
-        PlateErrorCode.malformed,
-        '服务返回异常，请稍后重试。',
-      );
+      throw _malformedResponse;
     }
   }
 
@@ -379,7 +395,7 @@ class PlateReportService {
       return _mapErrorCode(code);
     }
     if (response.statusCode == 503) {
-      return const PlateException(PlateErrorCode.disabled, '该功能暂未开放。');
+      return _disabled;
     }
     if (response.statusCode >= 500) {
       return const PlateException(
@@ -387,18 +403,12 @@ class PlateReportService {
         '服务暂时不可用，请稍后重试。',
       );
     }
-    return const PlateException(
-      PlateErrorCode.malformed,
-      '服务返回异常，请稍后重试。',
-    );
+    return _malformedResponse;
   }
 
   PlateException _mapErrorCode(String? code) {
     return switch (code) {
-      'plate_disabled' => const PlateException(
-        PlateErrorCode.disabled,
-        '该功能暂未开放。',
-      ),
+      'plate_disabled' => _disabled,
       'duplicate' => const PlateException(
         PlateErrorCode.duplicate,
         '这台设备今天已经登记过这个车牌了。',
@@ -423,17 +433,14 @@ class PlateReportService {
         PlateErrorCode.queryLimit,
         '今日查询次数已用完，明天再来。',
       ),
-      'bad_plate' => const PlateException(
-        PlateErrorCode.badPlate,
-        '车牌号格式不正确，请检查后再试。',
-      ),
+      'bad_plate' => _badPlate,
       'bad_campus' => const PlateException(
         PlateErrorCode.badCampus,
-        '选项无效，请重新选择。',
+        _invalidOptionMessage,
       ),
       'bad_reason' => const PlateException(
         PlateErrorCode.badReason,
-        '选项无效，请重新选择。',
+        _invalidOptionMessage,
       ),
       _ => const PlateException(PlateErrorCode.unknown, '操作未成功，请稍后重试。'),
     };
