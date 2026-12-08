@@ -6,19 +6,22 @@ import 'charging_pile_models.dart';
 
 /// 一次校区/分区选择的结果。
 class ChargingPileAreaSelection {
-  const ChargingPileAreaSelection({required this.campusId, this.area});
+  const ChargingPileAreaSelection({required this.campusId, required this.area});
 
   final String campusId;
 
-  /// `null` 表示该校区下的「全部分区」。
-  final ChargingPileArea? area;
+  /// 选中的分区，必选。
+  ///
+  /// 面板不再提供「全部分区」：页面一旦有分区可选就必须落在一个具体位置上，
+  /// 头部标题、下拉刷新、逐台查询才有明确目标，也不会出现「选了等于没选」。
+  final ChargingPileArea area;
 }
 
 /// 统一的校区 + 分区选择面板。
 ///
 /// 校区是横向胶囊筛选、分区是下面的列表：选校区只切换列表内容，选中分区时
 /// 校区与分区一起生效并关闭面板。校区不再是独立的下拉，避免「先切校区、
-/// 再切分区」两次操作互相打断。
+/// 再切分区」两次操作互相打断。列表里只有具体分区，没有「全部分区」这一项。
 Future<ChargingPileAreaSelection?> showChargingPileAreaPicker(
   BuildContext context, {
   required List<ChargingPileArea> areas,
@@ -78,7 +81,7 @@ class _AreaPickerSheetState extends State<_AreaPickerSheet> {
   List<ChargingPileArea> get _areasInCampus =>
       widget.areas.where((area) => area.campusId == _campusId).toList();
 
-  void _pick(ChargingPileArea? area) {
+  void _pick(ChargingPileArea area) {
     Navigator.of(
       context,
     ).pop(ChargingPileAreaSelection(campusId: _campusId, area: area));
@@ -123,13 +126,6 @@ class _AreaPickerSheetState extends State<_AreaPickerSheet> {
                 shrinkWrap: true,
                 padding: const EdgeInsets.only(bottom: 12),
                 children: [
-                  _PickerRow(
-                    label: '全部分区',
-                    selected:
-                        widget.activeArea == null &&
-                        _campusId == widget.activeCampusId,
-                    onTap: () => _pick(null),
-                  ),
                   for (final area in _areasInCampus)
                     _PickerRow(
                       label: area.label,

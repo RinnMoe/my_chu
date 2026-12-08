@@ -124,6 +124,10 @@ class ChargingPileRepository extends ChangeNotifier {
   static const _networkFailureLimit = 5;
   static const _pauseDuration = Duration(minutes: 10);
 
+  /// 快照没覆盖到的设备，一次最多按台补多少。站点单个分区最大 57 台，
+  /// 72 = 6 批，既能把一个整区补回来，又不会退化成全目录扫描。
+  static const _snapshotFallbackLimit = 72;
+
   /// A 429 stops the current scan, but the source only asks for "try again in
   /// a moment"; holding the whole feature for ten minutes would outlast the
   /// budget window it is waiting for.
@@ -350,7 +354,15 @@ class ChargingPileRepository extends ChangeNotifier {
           if (!covered.contains(device.id)) device,
       ];
       if (uncovered.isNotEmpty && !_disposed && !runtime.isCancelled) {
-        await _refreshScope(uncovered, force: force, fullCatalog: false);
+        // 补集只在「个别设备没采到」时有意义。整份目录都缺的时候按台补就是
+        // 一次全量扫描（320 台 ≈ 27 批），会撞上站点每分钟 160 台的全局闸门，
+        // 结果是一半设备反而被降级成未知。给个上限：超出部分保留未知，
+        // 等用户选中那个分区再拉实时。
+        final limit =
+            uncovered.length > _snapshotFallbackLimit
+                ? uncovered.sublist(0, _snapshotFallbackLimit)
+                : uncovered;
+        await _refreshScope(limit, force: force, fullCatalog: false);
       }
     } on ChargingPileException catch (error, diagnosticStack) {
       AppLogger.error(error, stackTrace: diagnosticStack);
@@ -385,17 +397,24 @@ class ChargingPileRepository extends ChangeNotifier {
       final sampledAt = areaSnapshot.sampledAt ?? _now();
       for (final device in devicesInArea(area.areaId)) {
         final slots = areaSnapshot.devices[device.id];
-        _states[device.id] =
-            slots == null
-                ? const ChargingPileDeviceState()
-                : ChargingPileDeviceState(
-                  status: ChargingPileDeviceStatus(
-                    device: device,
-                    slots: slots,
-                    fetchedAt: sampledAt,
-                  ),
-                );
-        if (slots != null) covered.add(device.id);
+        // 这个分区这次没采到它：保留上一次的结果。写成空状态等于把「没采到」
+        // 当成「未知」，会把已经拿到的实时值一起抹掉。
+        if (slots == null) continue;
+        final existing = _states[device.id]?.status;
+        // 逐台查询拿到的结果可能比这份采样更新（下拉刷了实时之后又切回页面）。
+        // 快照只负责补齐，不允许把更新的实时结果盖回旧值。
+        if (existing != null && existing.fetchedAt.isAfter(sampledAt)) {
+          covered.add(device.id);
+          continue;
+        }
+        _states[device.id] = ChargingPileDeviceState(
+          status: ChargingPileDeviceStatus(
+            device: device,
+            slots: slots,
+            fetchedAt: sampledAt,
+          ),
+        );
+        covered.add(device.id);
       }
     }
     return covered;

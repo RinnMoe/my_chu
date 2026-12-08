@@ -16,6 +16,8 @@ import 'charging_pile_widgets.dart';
 import 'charging_pile_area_picker.dart';
 import 'charging_pile_credits.dart';
 
+import '../../services/campus_settings_service.dart';
+
 import '../../services/logging/logger.dart';
 
 enum _PileSort {
@@ -47,6 +49,11 @@ class ChargingPilePage extends StatefulWidget {
 class _ChargingPilePageState extends State<ChargingPilePage>
     with WidgetsBindingObserver {
   static const _favoritesKey = 'charging_pile.favorites.v1';
+
+  /// 上一次选中的「校区 + 分区」，形如 `weishui|渭水-北门`。下次打开页面直接
+  /// 落回同一处，不用每次重选。分区字段是必填的，旧版本写下的空分区会在
+  /// 目录加载后被补成该校区第一个分区。
+  static const _selectionKey = 'charging_pile.selection.v1';
   late final ChargingPileRepository _repository;
   final _search = TextEditingController();
   final _scroll = ScrollController();
@@ -57,8 +64,9 @@ class _ChargingPilePageState extends State<ChargingPilePage>
   VoidCallback? _release;
   ChargingPileCancellation? _batch;
 
-  /// `null` is the "全部分区" selection, which is the default on open. A map
-  /// jump may narrow it to the device's area once the page receives a target.
+  /// 当前选中的分区。面板没有「全部分区」这一项：只要目录里有分区，页面就
+  /// 必须落在一个具体位置上。`null` 只可能出现在目录还没加载完或加载失败时。
+  /// A map jump may narrow it to the device's area once the page receives a target.
   ChargingPileArea? _area;
 
   /// 当前校区；源站把多个校区的桩放在同一份目录里，页面按校区收窄。
@@ -72,6 +80,15 @@ class _ChargingPilePageState extends State<ChargingPilePage>
   bool _visible = true;
   bool _foreground = true;
   bool _resumeScheduled = false;
+
+  /// 「当前分区」视图下拉刷新的提示只弹一次，重选分区后复位。
+  bool _areaHintShown = false;
+
+  /// 记忆里的分区 id：分区对象要等目录加载完才拿得到，先存 id 再回填。
+  String? _restoredAreaId;
+
+  /// 本机是否已经记过选区；没有就说明是第一次进这个页面。
+  bool _hasMemorizedSelection = false;
   String? _highlighted;
   int _favoriteRevision = 0;
   Future<void> _favoriteWrites = Future.value();
@@ -89,12 +106,21 @@ class _ChargingPilePageState extends State<ChargingPilePage>
     unawaited(_ensureCatalog());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (_visible && _foreground) unawaited(_refresh());
+      // 首屏不再逐台扫全目录：快照已经在 [_ensureCatalog] 里发出，1 个请求
+      // 铺满全部设备。要实时状态就由用户选定分区后下拉。
       unawaited(_openInitialDevice());
     });
   }
 
   Future<void> _ensureCatalog() async {
+    // 先读回上次的选区：分区对象要等目录加载完才知道还在不在。
+    await _loadSelection();
+    // 本机没记过选区（第一次进页面）时直接落在宿主「校区设置」的默认校区：
+    // 学生已经在宿主层选过校区，这里不该再拦一道「必须选校区与分区」。
+    // 之后 [_defaultArea] 会取该校区的第一个分区，页面立刻可用。
+    if (!_hasMemorizedSelection && _campusId == null) {
+      _campusId = await _readHostDefaultCampus();
+    }
     try {
       await _repository.ensureCatalog();
     } catch (diagnosticError, diagnosticStack) {
@@ -102,10 +128,67 @@ class _ChargingPilePageState extends State<ChargingPilePage>
       // 目录失败时页面保留空列表 + 重试入口，不阻断其他功能。
     }
     if (!mounted) return;
-    setState(() {});
+    setState(() {
+      // 面板里只有具体分区，页面不能停在「没有对应选项」的状态上：
+      // 记忆里的分区还在就用它；分区被合并/改名、或记忆是旧格式（没有分区）
+      // 时退到该校区第一个分区，绝不留一个永远空着的视图。
+      final areaId = _restoredAreaId;
+      _restoredAreaId = null;
+      if (areaId != null) {
+        final match = _repository.loadAreas()
+            .where((area) => area.areaId == areaId)
+            .firstOrNull;
+        if (match != null) {
+          _area = match;
+          if (match.campusId.isNotEmpty) _campusId = match.campusId;
+          return;
+        }
+      }
+      final fallback = _area ?? _defaultArea();
+      _area = fallback;
+      if (fallback != null && fallback.campusId.isNotEmpty) {
+        _campusId = fallback.campusId;
+      }
+    });
     // 首屏用全校快照铺满：1 个请求换全部设备的状态，比逐台查便宜一个量级。
-    if (_visible && _foreground && _repository.needsRefresh) {
+    // 无条件拉一次（客户端 60 秒内自己去重）：本机缓存可能已经是几小时前的，
+    // 只在「没有任何状态」时才拉，会让冷启动停在一份旧数据上。
+    if (_visible && _foreground) {
       unawaited(_repository.refreshSnapshot());
+    }
+  }
+
+  /// 读回上次的「校区 + 分区」。读写都失败只影响便利性，不阻断页面。
+  Future<void> _loadSelection() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final raw = preferences.getString(_selectionKey);
+      if (!mounted || raw == null) return;
+      final separator = raw.indexOf('|');
+      if (separator < 0) return;
+      final campusId = raw.substring(0, separator);
+      final areaId = raw.substring(separator + 1);
+      setState(() {
+        _hasMemorizedSelection = true;
+        if (campusId.isNotEmpty) _campusId = campusId;
+        _restoredAreaId = areaId.isEmpty ? null : areaId;
+      });
+    } catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
+    }
+  }
+
+  /// 记住这次选择。写失败不弹提示：选区记忆是便利功能，不影响查询。
+  Future<void> _rememberSelection(String campusId, ChargingPileArea? area) async {
+    if (campusId.isEmpty && area == null) return;
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final value = '$campusId|${area?.areaId ?? ''}';
+      if (!await preferences.setString(_selectionKey, value)) {
+        throw StateError('preference write failed');
+      }
+    } catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
     }
   }
 
@@ -189,11 +272,15 @@ class _ChargingPilePageState extends State<ChargingPilePage>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _resumeScheduled = false;
       if (!mounted || !_visible || !_foreground) return;
-      if (_repository.needsRefresh) {
-        unawaited(_repository.refreshSnapshot());
-        return;
+      // 回到前台：先补一次全校快照（1 个请求，客户端 60 秒内自己就回放了），
+      // 再只刷当前选中的分区。不再用 refreshIfStale() 逐台补「过期」设备 ——
+      // 快照的年龄本来就在站点的采样周期（每个分区 8 分钟）附近，
+      // 一判过期就是三百多台回源，正好撞上服务端每分钟 160 台的硬闸。
+      unawaited(_repository.refreshSnapshot());
+      final area = _area;
+      if (area != null && area.areaId.isNotEmpty) {
+        unawaited(_repository.refreshArea(area.areaId));
       }
-      unawaited(_repository.refreshIfStale());
     });
   }
 
@@ -206,12 +293,16 @@ class _ChargingPilePageState extends State<ChargingPilePage>
     if (device == null) return;
     final area = device.area;
     setState(() {
-      // An unmapped location keeps "all areas" so its card is not filtered away.
-      _area = area == ChargingPileArea.unknown ? null : area;
+      // 未归属分区的桩没有对应的分区视图可切：保持当前选区，别把它换成
+      // 一个面板里已经不存在的位置。
+      if (area != ChargingPileArea.unknown) _area = area;
       // 校区跟着设备走，否则从校本部的设备跳进来会被当前校区过滤掉。
       if (area.campusId.isNotEmpty) _campusId = area.campusId;
+      // 地图点进来的位置也是用户的选择：记下来，下次打开直接落在这一区。
+      _hasMemorizedSelection = true;
       _highlighted = deviceId;
     });
+    unawaited(_rememberSelection(_campusId ?? '', _area));
     await _revealDevice(device);
     if (!mounted) return;
     await _showDevice(device);
@@ -270,6 +361,31 @@ class _ChargingPilePageState extends State<ChargingPilePage>
   String get _activeCampusId =>
       _campusId ?? _repository.loadAreas().firstOrNull?.campusId ?? '';
 
+  /// 宿主「校区设置」里的默认校区；读失败退回渭水，绝不让页面卡住。
+  Future<String> _readHostDefaultCampus() async {
+    try {
+      return await campusSettingsService.read();
+    } catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(
+        diagnosticError,
+        stackTrace: diagnosticStack,
+        context: '读取默认校区失败',
+      );
+      return CampusSettingsService.defaultCampusId;
+    }
+  }
+
+  /// 页面必须落在一个具体分区上（面板里没有「全部分区」）。这里给一个不用
+  /// 用户操作的兜底：优先当前校区的第一个分区，再退到目录第一个分区。
+  ChargingPileArea? _defaultArea() {
+    final areas = _repository.loadAreas();
+    if (areas.isEmpty) return null;
+    final campusId = _campusId;
+    if (campusId == null) return areas.first;
+    return areas.where((area) => area.campusId == campusId).firstOrNull ??
+        areas.first;
+  }
+
   String _campusLabel(String campusId) => _campusNames[campusId] ?? campusId;
 
   /// 设备详情副标题：校区 · 分区。
@@ -285,7 +401,7 @@ class _ChargingPilePageState extends State<ChargingPilePage>
     ].join(' · ');
   }
 
-  /// 当前校区的分区；没选校区（目录为空）时回退到全部分区。
+  /// 当前校区的分区；没选校区（目录为空）时退回整个目录。
   List<ChargingPileArea> get _campusAreas {
     final areas = _repository.loadAreas();
     final campusId = _activeCampusId;
@@ -294,6 +410,10 @@ class _ChargingPilePageState extends State<ChargingPilePage>
   }
 
   /// 打开统一的校区/分区面板：选中的项同时决定校区与分区。
+  ///
+  /// 选完就地记住（下次打开直接落回这里）。同一个选项重复选时不再写一次，
+  /// 但「第一次进页面被弹出、用户就选了默认项」这种情况必须写，否则下次
+  /// 还会被问一遍。
   Future<void> _openAreaPicker() async {
     final selection = await showChargingPileAreaPicker(
       context,
@@ -303,13 +423,18 @@ class _ChargingPilePageState extends State<ChargingPilePage>
       campusLabel: _campusLabel,
     );
     if (!mounted || selection == null) return;
-    if (selection.campusId == _activeCampusId && selection.area == _area) {
+    if (selection.campusId == _activeCampusId &&
+        selection.area == _area &&
+        _hasMemorizedSelection) {
       return;
     }
     setState(() {
       _campusId = selection.campusId;
       _area = selection.area;
+      _hasMemorizedSelection = true;
+      _areaHintShown = false;
     });
+    await _rememberSelection(selection.campusId, selection.area);
   }
 
   void _changed() {
@@ -335,22 +460,17 @@ class _ChargingPilePageState extends State<ChargingPilePage>
     super.dispose();
   }
 
+  /// 下拉刷新 / 重试。
+  ///
+  /// 只查**当前选中的分区**。没有分区（目录还没加载完或加载失败）时没有逐台
+  /// 查询的目标，只会提示先选位置；`sync`（错误卡片上的「重试」）在这种情况下
+  /// 用来重新拉一次快照，不让重试按钮变成死路。
   Future<void> _refresh({bool sync = false, bool force = false}) async {
     if (!_visible || !_foreground) return;
-    // The source gates manual whole-catalog refreshes to one per minute; a
-    // pull-to-refresh inside that window would only burn the proxy budget and
-    // come back throttled. Retry (`sync`) resets the window itself, so it is
-    // not blocked here.
-    if (force && !sync) {
-      final wait = _repository.refreshCooldown;
-      if (wait != null) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('刚更新过，${wait.inSeconds + 1} 秒后才能再刷')),
-          );
-        }
-        return;
-      }
+    final area = _area;
+    if (area == null && !sync) {
+      _hintPickArea();
+      return;
     }
     _batch?.cancel();
     final request = ChargingPileCancellation();
@@ -361,9 +481,14 @@ class _ChargingPilePageState extends State<ChargingPilePage>
       if (sync) {
         await _repository.syncCredential(force: force);
         if (_repository.failure != null) return;
+        if (!mounted || request.isCancelled) return;
+        // 重试是「把页面拉回可用状态」：先补一次快照，失败态才真的被清掉。
+        await _repository.refreshSnapshot(force: true);
       }
+      // 没有分区就没有逐台查询的目标：到此为止，页面上只有快照。
+      if (area == null || area.areaId.isEmpty) return;
       if (!mounted || request.isCancelled) return;
-      await _repository.refreshAll(force: force);
+      await _repository.refreshArea(area.areaId, force: force);
     } finally {
       _requests.remove(request);
       // The source reports a degraded scan as a transient toast and keeps the
@@ -374,6 +499,17 @@ class _ChargingPilePageState extends State<ChargingPilePage>
         );
       }
     }
+  }
+
+  /// 目录还没给出分区时下拉只需提示一次，别让用户以为下拉坏了。
+  void _hintPickArea() {
+    if (_areaHintShown || !mounted) return;
+    _areaHintShown = true;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('请先在上方选择一个位置，下拉刷新只会查当前分区'),
+      ),
+    );
   }
 
   /// 排序与「只看空闲」共用的排序键：未知 -1、已满 0、空闲为插座数。
@@ -589,7 +725,7 @@ class _ChargingPilePageState extends State<ChargingPilePage>
                                             // 头部再复述一遍会让这一行读起来像两段信息。
                                             Flexible(
                                               child: Text(
-                                                _area?.label ?? '全部分区',
+                                                _area?.label ?? '选择位置',
                                                 style: theme
                                                     .textTheme
                                                     .titleMedium
@@ -652,6 +788,17 @@ class _ChargingPilePageState extends State<ChargingPilePage>
                                 ),
                               ],
                             ),
+                            if (_area == null) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                // 只有目录还没加载完（或加载失败）才会出现：
+                                // 此时位置列表是空的，标题上点也点不出选项。
+                                '正在读取校区与位置…',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
                             if (_searching) ...[
                               const SizedBox(height: 8),
                               AppSearchField(
