@@ -16,6 +16,8 @@ import 'charging_pile_widgets.dart';
 import 'charging_pile_area_picker.dart';
 import 'charging_pile_credits.dart';
 
+import '../../services/campus_settings_service.dart';
+
 import '../../services/logging/logger.dart';
 
 enum _PileSort {
@@ -87,9 +89,6 @@ class _ChargingPilePageState extends State<ChargingPilePage>
 
   /// 本机是否已经记过选区；没有就说明是第一次进这个页面。
   bool _hasMemorizedSelection = false;
-
-  /// 首次进页面的选区面板只自动弹一次，用户取消后本次会话不再打扰。
-  bool _selectionPrompted = false;
   String? _highlighted;
   int _favoriteRevision = 0;
   Future<void> _favoriteWrites = Future.value();
@@ -116,6 +115,12 @@ class _ChargingPilePageState extends State<ChargingPilePage>
   Future<void> _ensureCatalog() async {
     // 先读回上次的选区：分区对象要等目录加载完才知道还在不在。
     await _loadSelection();
+    // 本机没记过选区（第一次进页面）时直接落在宿主「校区设置」的默认校区：
+    // 学生已经在宿主层选过校区，这里不该再拦一道「必须选校区与分区」。
+    // 之后 [_defaultArea] 会取该校区的第一个分区，页面立刻可用。
+    if (!_hasMemorizedSelection && _campusId == null) {
+      _campusId = await _readHostDefaultCampus();
+    }
     try {
       await _repository.ensureCatalog();
     } catch (diagnosticError, diagnosticStack) {
@@ -151,7 +156,6 @@ class _ChargingPilePageState extends State<ChargingPilePage>
     if (_visible && _foreground) {
       unawaited(_repository.refreshSnapshot());
     }
-    _scheduleSelectionPrompt();
   }
 
   /// 读回上次的「校区 + 分区」。读写都失败只影响便利性，不阻断页面。
@@ -186,21 +190,6 @@ class _ChargingPilePageState extends State<ChargingPilePage>
     } catch (diagnosticError, diagnosticStack) {
       AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
     }
-  }
-
-  /// 第一次进页面（本机没记过选区）先把校区与位置选出来。
-  ///
-  /// 从地图点桩跳进来时位置已经确定，不打扰；目录还没加载完也没有可选项，
-  /// 等下一次 [_ensureCatalog] 完成时再说。用户取消后本次会话不再自动弹。
-  void _scheduleSelectionPrompt() {
-    if (_selectionPrompted || _hasMemorizedSelection || !mounted) return;
-    if (widget.initialDeviceId != null) return;
-    if (_repository.loadAreas().isEmpty) return;
-    _selectionPrompted = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      unawaited(_openAreaPicker());
-    });
   }
 
   Future<void> _loadFavorites() async {
@@ -371,6 +360,20 @@ class _ChargingPilePageState extends State<ChargingPilePage>
 
   String get _activeCampusId =>
       _campusId ?? _repository.loadAreas().firstOrNull?.campusId ?? '';
+
+  /// 宿主「校区设置」里的默认校区；读失败退回渭水，绝不让页面卡住。
+  Future<String> _readHostDefaultCampus() async {
+    try {
+      return await campusSettingsService.read();
+    } catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(
+        diagnosticError,
+        stackTrace: diagnosticStack,
+        context: '读取默认校区失败',
+      );
+      return CampusSettingsService.defaultCampusId;
+    }
+  }
 
   /// 页面必须落在一个具体分区上（面板里没有「全部分区」）。这里给一个不用
   /// 用户操作的兜底：优先当前校区的第一个分区，再退到目录第一个分区。
