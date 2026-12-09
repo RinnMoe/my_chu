@@ -10,6 +10,7 @@ import android.widget.RemoteViews
 import moe.rinn.mychu.desktopwidgets.TodayScheduleWidgetReceiver
 import moe.rinn.mychu.desktopwidgets.UpcomingScheduleWidgetReceiver
 import moe.rinn.mychu.desktopwidgets.WeekScheduleWidgetReceiver
+import moe.rinn.mychu.shared.SharedBootstrap
 
 class MyChuApplication : Application() {
     override fun onCreate() {
@@ -75,12 +76,21 @@ class MyChuApplication : Application() {
         if (published) preferences.edit().putBoolean(attemptKey, true).apply()
     }
 
-    private companion object {
-        const val PREVIEW_PREFERENCES = "desktop_widget_previews"
+    companion object {
+        /**
+         * Linkage probe for the `:shared` KMP module.
+         *
+         * Pure function of compile-time constants: it touches no Android API and
+         * changes no startup behaviour. M0.1 only needs the module to be resolved
+         * at compile time and loaded at run time.
+         */
+        fun sharedBootstrapIdentity(): String = SharedBootstrap.describe()
+
+        private const val PREVIEW_PREFERENCES = "desktop_widget_previews"
 
         /** Bumped whenever a preview layout changes so existing installs republish. */
-        const val TODAY_SCHEDULE_PREVIEW_ATTEMPTED = "today_schedule_published_v9"
-        const val UPCOMING_SCHEDULE_PREVIEW_ATTEMPTED = "upcoming_schedule_published_v2"
-        const val WEEK_SCHEDULE_PREVIEW_ATTEMPTED = "week_schedule_published_v4"
+        private const val TODAY_SCHEDULE_PREVIEW_ATTEMPTED = "today_schedule_published_v9"
+        private const val UPCOMING_SCHEDULE_PREVIEW_ATTEMPTED = "upcoming_schedule_published_v2"
+        private const val WEEK_SCHEDULE_PREVIEW_ATTEMPTED = "week_schedule_published_v4"
     }
 }

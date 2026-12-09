@@ -1,0 +1,35 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
+
+// RIN-23 / M0.1: minimal Kotlin Multiplatform module.
+// Only the Android target exists; commonMain stays pure Kotlin so a later
+// target can be added without touching this file's common declarations.
+plugins {
+    id("org.jetbrains.kotlin.multiplatform")
+    id("com.android.kotlin.multiplatform.library")
+}
+
+kotlin {
+    androidLibrary {
+        namespace = "moe.rinn.mychu.shared"
+        compileSdk = 36
+        minSdk = 24
+
+        // Host (JVM) unit tests run the commonTest suite on the build machine.
+        withHostTestBuilder {}
+    }
+
+    sourceSets {
+        commonMain.dependencies {
+            // Intentionally empty: no Android, Flutter or third-party runtime here.
+        }
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+        }
+    }
+}
+
+// Match the host app and the Flutter plugin subprojects.
+tasks.withType<KotlinJvmCompile>().configureEach {
+    compilerOptions.jvmTarget.set(JvmTarget.JVM_17)
+}

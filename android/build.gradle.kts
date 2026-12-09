@@ -35,7 +35,12 @@ subprojects {
     }
 }
 subprojects {
-    project.evaluationDependsOn(":app")
+    // :app depends on :shared, so neither may evaluate :app first: that would
+    // close an evaluation cycle. Flutter plugin subprojects keep the ordering
+    // they had before :shared existed.
+    if (project.path != ":app" && project.path != ":shared") {
+        project.evaluationDependsOn(":app")
+    }
     plugins.withId("com.android.library") {
         extensions.configure<LibraryExtension> {
             compileSdk = projectCompileSdk

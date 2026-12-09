@@ -246,6 +246,8 @@ flutter {
 }
 
 dependencies {
+    // RIN-23 M0.1: the shared KMP module; Android target only.
+    implementation(project(":shared"))
     // Glance 等原生依赖使用 core library desugaring。
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
     // Android 设备品牌、厂商系统与市场机型名识别。
