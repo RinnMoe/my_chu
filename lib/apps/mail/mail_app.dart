@@ -14,7 +14,7 @@ final mailApp = AppDefinition(
     description: '收发校园邮件',
     iconCodePoint: Icons.mail_outline.codePoint,
     category: AppCategory.campus,
-    developmentFlag: DevelopmentFlag.beta,
+    developmentFlag: DevelopmentFlag.none,
   ),
   builder: (_) => const MailPage(),
   account: MailAccountProvider(),
