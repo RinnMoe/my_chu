@@ -20,6 +20,8 @@ import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
+import androidx.glance.appwidget.lazy.LazyColumn
+import androidx.glance.appwidget.lazy.items
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.layout.Alignment
@@ -60,11 +62,7 @@ internal data class TodayScheduleLayoutPlan(
     val maxCardCount: Int,
 )
 
-internal data class TodayScheduleVisibleSlice(
-    val cardCourses: List<TodayScheduleCourse>,
-    val nextOverflowCourse: TodayScheduleCourse?,
-    val extraOverflowCount: Int,
-)
+internal typealias TodayScheduleVisibleSlice = StaticCourseSlice
 
 /**
  * Resolves the responsive body mode and card budget for a given widget bucket.
@@ -103,23 +101,7 @@ internal fun resolveTodayScheduleLayout(
 internal fun sliceTodayCoursesForLayout(
     courses: List<TodayScheduleCourse>,
     plan: TodayScheduleLayoutPlan,
-): TodayScheduleVisibleSlice {
-    if (courses.isEmpty()) {
-        return TodayScheduleVisibleSlice(
-            cardCourses = emptyList(),
-            nextOverflowCourse = null,
-            extraOverflowCount = 0,
-        )
-    }
-    val visibleCards = courses.take(plan.maxCardCount.coerceAtLeast(1))
-    val nextOverflow = courses.getOrNull(visibleCards.size)
-    val extraOverflow = (courses.size - visibleCards.size - 1).coerceAtLeast(0)
-    return TodayScheduleVisibleSlice(
-        cardCourses = visibleCards,
-        nextOverflowCourse = nextOverflow,
-        extraOverflowCount = extraOverflow,
-    )
-}
+): TodayScheduleVisibleSlice = sliceStaticCourses(courses, plan.maxCardCount)
 
 internal class TodayScheduleWidget : GlanceAppWidget() {
     override val sizeMode: SizeMode = SizeMode.Responsive(TODAY_SCHEDULE_RESPONSIVE_SIZES)
@@ -174,6 +156,7 @@ private fun TodayScheduleContent(
     val displayDate = if (showingTomorrow) data.tomorrowDate else data.businessDate
     val activeSource = if (showingTomorrow) data.tomorrowSourceLabel else data.sourceLabel
     val displayCount = activeCourses.size
+    val compatibilityMode = data.style.compatibilityMode
     val layoutPlan = resolveTodayScheduleLayout(
         widthDp = size.width.value,
         heightDp = size.height.value,
@@ -181,7 +164,8 @@ private fun TodayScheduleContent(
     )
     val compactSquare = layoutPlan.mode == TodayScheduleBodyMode.COMPACT_SQUARE
     val shortHeight = size.height < 180.dp
-    val denseLayout = compactSquare || shortHeight || layoutPlan.compactCards
+    val useStaticStandard = compatibilityMode && !compactSquare
+    val denseLayout = compactSquare || (useStaticStandard && (shortHeight || layoutPlan.compactCards))
 
     WidgetSurfaceScaffold(
         style = data.style,
@@ -209,11 +193,19 @@ private fun TodayScheduleContent(
                     courseCount = displayCount,
                     showingTomorrow = showingTomorrow,
                     sourceLabel = activeSource,
-                    compact = shortHeight,
+                    compact = useStaticStandard && shortHeight,
                 )
             }
 
-            Spacer(GlanceModifier.height(if (denseLayout) 6.dp else 9.dp))
+            Spacer(
+                GlanceModifier.height(
+                    when {
+                        useStaticStandard && denseLayout -> 6.dp
+                        compactSquare -> 8.dp
+                        else -> 9.dp
+                    },
+                ),
+            )
 
             if (data.status != TodayScheduleStatus.READY) {
                 val (message, cta) = unavailableStatusCopy(data.status)
@@ -240,7 +232,7 @@ private fun TodayScheduleContent(
                     now = if (showingTomorrow) null else now,
                     openSchedule = openSchedule,
                 )
-            } else {
+            } else if (compatibilityMode) {
                 StandardTodayBody(
                     courses = activeCourses,
                     style = data.style,
@@ -248,6 +240,37 @@ private fun TodayScheduleContent(
                     layout = layoutPlan,
                     openSchedule = openSchedule,
                 )
+            } else {
+                LazyColumn(
+                    modifier = GlanceModifier
+                        .fillMaxWidth()
+                        .defaultWeight(),
+                ) {
+                    items(
+                        items = activeCourses,
+                        itemId = { course ->
+                            listOf(
+                                course.courseName,
+                                course.location,
+                                course.displayTime,
+                                course.startPeriod,
+                                course.endPeriod,
+                                showingTomorrow,
+                            ).joinToString("|").hashCode().toLong()
+                        },
+                    ) { course ->
+                        Column(modifier = GlanceModifier.fillMaxWidth()) {
+                            WidgetCourseCardRow(
+                                course = course,
+                                style = data.style,
+                                ongoing = !showingTomorrow && course.isOngoing(now),
+                                compact = shortHeight,
+                                openSchedule = openSchedule,
+                            )
+                            Spacer(GlanceModifier.height(6.dp))
+                        }
+                    }
+                }
             }
         }
     }
@@ -494,62 +517,6 @@ private fun CompactSquareBody(
                 style = style,
                 extraCount = extraCount,
                 openSchedule = openSchedule,
-            )
-        }
-    }
-}
-
-@Composable
-private fun CompactNextCourseRow(
-    course: TodayScheduleCourse,
-    style: DesktopWidgetStyle,
-    extraCount: Int,
-    openSchedule: Intent,
-) {
-    val slot = DesktopWidgetPalette.slotFor(style.palette, course.courseName)
-    val timeText = course.startTimeText ?: course.periodLabel.ifBlank { course.displayTime }
-    Row(
-        modifier = GlanceModifier
-            .fillMaxWidth()
-            .clickable(actionStartActivity(openSchedule, actionParametersOf())),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = GlanceModifier
-                .size(6.dp)
-                .background(slot.accentColorProvider())
-                .cornerRadius(3.dp),
-        ) {}
-        Spacer(GlanceModifier.width(5.dp))
-        if (timeText.isNotBlank()) {
-            Text(
-                text = timeText,
-                style = TextStyle(
-                    color = DesktopWidgetColors.onSurfaceVariant,
-                    fontSize = 10.sp,
-                ),
-                maxLines = 1,
-            )
-            Spacer(GlanceModifier.width(4.dp))
-        }
-        Text(
-            text = course.courseName,
-            modifier = GlanceModifier.defaultWeight(),
-            style = TextStyle(
-                color = DesktopWidgetColors.onSurface,
-                fontSize = 10.5.sp,
-            ),
-            maxLines = 1,
-        )
-        if (extraCount > 0) {
-            Text(
-                text = "+$extraCount",
-                style = TextStyle(
-                    color = DesktopWidgetColors.primary,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                ),
-                maxLines = 1,
             )
         }
     }

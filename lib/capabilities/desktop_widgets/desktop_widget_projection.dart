@@ -204,6 +204,7 @@ class DesktopWidgetProjectionService {
           showWeekend: widgetPrefs.showWeekend,
           showTomorrowWhenDone: widgetPrefs.showTomorrowWhenDone,
           backgroundOpacity: widgetPrefs.backgroundOpacity,
+          compatibilityMode: widgetPrefs.compatibilityMode,
         );
       },
     );

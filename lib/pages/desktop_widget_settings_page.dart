@@ -291,6 +291,20 @@ class _DesktopWidgetSettingsPageState extends State<DesktopWidgetSettingsPage> {
                                       ],
                                     ),
                                   ),
+                                  SwitchListTile(
+                                    title: const Text('兼容模式'),
+                                    value: _prefs.compatibilityMode,
+                                    onChanged:
+                                        _saving
+                                            ? null
+                                            : (enabled) => unawaited(
+                                              _save(
+                                                _prefs.copyWith(
+                                                  compatibilityMode: enabled,
+                                                ),
+                                              ),
+                                            ),
+                                  ),
                                 ],
                               ),
                               if (selectedKind == DesktopWidgetKind.today ||

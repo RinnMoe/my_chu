@@ -12,9 +12,9 @@ import io.flutter.plugin.common.MethodChannel
 object PlatformCompatibilityChannel {
     private const val CHANNEL = "mychu/platform_compatibility"
 
-    fun register(context: Context, flutterEngine: FlutterEngine) {
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
-            .setMethodCallHandler { call, result ->
+    fun register(context: Context, flutterEngine: FlutterEngine): () -> Unit {
+        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
+        channel.setMethodCallHandler { call, result ->
                 when (call.method) {
                     "androidSdkInt" -> result.success(Build.VERSION.SDK_INT)
                     "exactAlarmStatus" -> result.success(exactAlarmStatus(context))
@@ -37,6 +37,7 @@ object PlatformCompatibilityChannel {
                     else -> result.notImplemented()
                 }
             }
+        return { channel.setMethodCallHandler(null) }
     }
 
     private fun exactAlarmStatus(context: Context): Map<String, Boolean> {

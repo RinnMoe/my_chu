@@ -33,22 +33,28 @@ class DesktopWidgetPreferences {
   /// Shared background surface opacity (`0.0` transparent .. `1.0` opaque).
   final double backgroundOpacity;
 
+  /// Render desktop widgets without scrollable collections for OEM launcher compatibility.
+  final bool compatibilityMode;
+
   const DesktopWidgetPreferences({
     this.showWeekend = true,
     this.showTomorrowWhenDone = true,
     this.backgroundOpacity = 1.0,
+    this.compatibilityMode = false,
   });
 
   DesktopWidgetPreferences copyWith({
     bool? showWeekend,
     bool? showTomorrowWhenDone,
     double? backgroundOpacity,
+    bool? compatibilityMode,
   }) => DesktopWidgetPreferences(
     showWeekend: showWeekend ?? this.showWeekend,
     showTomorrowWhenDone: showTomorrowWhenDone ?? this.showTomorrowWhenDone,
     backgroundOpacity: normalizeDesktopWidgetOpacity(
       backgroundOpacity ?? this.backgroundOpacity,
     ),
+    compatibilityMode: compatibilityMode ?? this.compatibilityMode,
   );
 
   Map<String, Object?> toJson() => {
@@ -56,11 +62,13 @@ class DesktopWidgetPreferences {
     'showWeekend': showWeekend,
     'showTomorrowWhenDone': showTomorrowWhenDone,
     'backgroundOpacity': backgroundOpacity,
+    'compatibilityMode': compatibilityMode,
   };
 
   factory DesktopWidgetPreferences.fromJson(Map<String, dynamic> json) {
     final showWeekend = json['showWeekend'];
     final showTomorrowWhenDone = json['showTomorrowWhenDone'];
+    final compatibilityMode = json['compatibilityMode'];
     return DesktopWidgetPreferences(
       showWeekend: showWeekend is bool ? showWeekend : true,
       showTomorrowWhenDone:
@@ -68,6 +76,8 @@ class DesktopWidgetPreferences {
       backgroundOpacity: normalizeDesktopWidgetOpacity(
         json['backgroundOpacity'],
       ),
+      compatibilityMode:
+          compatibilityMode is bool ? compatibilityMode : false,
     );
   }
 
@@ -77,11 +87,16 @@ class DesktopWidgetPreferences {
       other is DesktopWidgetPreferences &&
           showWeekend == other.showWeekend &&
           showTomorrowWhenDone == other.showTomorrowWhenDone &&
-          backgroundOpacity == other.backgroundOpacity;
+          backgroundOpacity == other.backgroundOpacity &&
+          compatibilityMode == other.compatibilityMode;
 
   @override
-  int get hashCode =>
-      Object.hash(showWeekend, showTomorrowWhenDone, backgroundOpacity);
+  int get hashCode => Object.hash(
+    showWeekend,
+    showTomorrowWhenDone,
+    backgroundOpacity,
+    compatibilityMode,
+  );
 }
 
 class DesktopWidgetPreferencesStore {

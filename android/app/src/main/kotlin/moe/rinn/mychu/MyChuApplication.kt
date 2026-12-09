@@ -7,12 +7,23 @@ import android.content.ComponentName
 import android.content.SharedPreferences
 import android.os.Build
 import android.widget.RemoteViews
+import moe.rinn.mychu.desktopwidgets.DesktopWidgetRefresher
 import moe.rinn.mychu.desktopwidgets.TodayScheduleWidgetReceiver
 import moe.rinn.mychu.desktopwidgets.UpcomingScheduleWidgetReceiver
 import moe.rinn.mychu.desktopwidgets.WeekScheduleWidgetReceiver
+import moe.rinn.mychu.desktopwidgets.WidgetSnapshotStore
 import moe.rinn.mychu.shared.SharedBootstrap
 
 class MyChuApplication : Application() {
+    /**
+     * Process-scoped composition root (RIN-25 / M1.1).
+     *
+     * Exactly one instance per process. It is built on first use — after the
+     * framework attached this Application — and never rebuilt, so an Activity or
+     * FlutterEngine recreation cannot reset process state.
+     */
+    val appContainer: AppContainer by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { createAppContainer() }
+
     override fun onCreate() {
         super.onCreate()
         // Public crash reports are opt-in for this process.
@@ -29,6 +40,18 @@ class MyChuApplication : Application() {
             publishWidgetPreviews()
         }
     }
+
+    /**
+     * Wires the process graph. Every dependency is passed explicitly: this is the
+     * only place that knows how to build an [AppContainer].
+     */
+    private fun createAppContainer(): AppContainer = AppContainer(
+        appUpdateEngine = AppUpdateEngine(this),
+        publishDesktopWidgetSnapshot = { snapshot ->
+            WidgetSnapshotStore(this).writeSnapshot(snapshot)
+            DesktopWidgetRefresher.refreshAll(this)
+        },
+    )
 
     private fun publishWidgetPreviews() {
         val preferences = getSharedPreferences(PREVIEW_PREFERENCES, MODE_PRIVATE)

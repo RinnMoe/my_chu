@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.LocalContext
+import androidx.glance.LocalSize
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
@@ -42,14 +43,42 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import moe.rinn.mychu.NativeErrorLog
 
-internal class UpcomingScheduleWidget : GlanceAppWidget() {
-    override val sizeMode: SizeMode = SizeMode.Responsive(
-        setOf(
-            DpSize(250.dp, 110.dp),
-            DpSize(300.dp, 180.dp),
-            DpSize(300.dp, 220.dp),
-        ),
+internal val UPCOMING_SCHEDULE_RESPONSIVE_SIZES: Set<DpSize> = setOf(
+    DpSize(250.dp, 110.dp),
+    DpSize(300.dp, 180.dp),
+    DpSize(300.dp, 220.dp),
+    DpSize(300.dp, 290.dp),
+)
+
+internal data class UpcomingScheduleLayoutPlan(
+    val compactCards: Boolean,
+    val maxCardCount: Int,
+)
+
+/**
+ * Resolves static card count and density for dual-column compatibility mode.
+ */
+internal fun resolveUpcomingScheduleLayout(
+    heightDp: Float,
+    maxColumnCourseCount: Int,
+): UpcomingScheduleLayoutPlan {
+    val maxCardCount = when {
+        heightDp < 180f -> 1
+        heightDp < 220f -> 2
+        heightDp < 290f -> 3
+        else -> 4
+    }
+    val compactCards = heightDp < 180f ||
+        maxColumnCourseCount > maxCardCount ||
+        (heightDp < 290f && maxCardCount >= 3 && maxColumnCourseCount >= 3)
+    return UpcomingScheduleLayoutPlan(
+        compactCards = compactCards,
+        maxCardCount = maxCardCount,
     )
+}
+
+internal class UpcomingScheduleWidget : GlanceAppWidget() {
+    override val sizeMode: SizeMode = SizeMode.Responsive(UPCOMING_SCHEDULE_RESPONSIVE_SIZES)
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val appContext = context.applicationContext
@@ -90,8 +119,16 @@ private fun UpcomingScheduleContent(
     now: Instant,
 ) {
     val context = LocalContext.current
+    val size = LocalSize.current
     val openSchedule = DesktopWidgetTargets.scheduleIntent(context)
     val scheduleClick = actionStartActivity(openSchedule, actionParametersOf())
+    val compatibilityMode = data.style.compatibilityMode
+    val maxColumnCourseCount = maxOf(data.todayCourses.size, data.tomorrowCourses.size)
+    val layoutPlan = resolveUpcomingScheduleLayout(
+        heightDp = size.height.value,
+        maxColumnCourseCount = maxColumnCourseCount,
+    )
+    val denseLayout = compatibilityMode && (size.height < 180.dp || layoutPlan.compactCards)
 
     WidgetSurfaceScaffold(
         style = data.style,
@@ -101,7 +138,7 @@ private fun UpcomingScheduleContent(
             modifier = GlanceModifier
                 .fillMaxSize()
                 .clickable(scheduleClick)
-                .padding(vertical = 12.dp),
+                .padding(vertical = if (denseLayout) 10.dp else 12.dp),
         ) {
             Row(
                 modifier = GlanceModifier.fillMaxWidth(),
@@ -146,7 +183,7 @@ private fun UpcomingScheduleContent(
                 WidgetSettingsButton(targetId = DesktopWidgetTargets.SETTINGS_UPCOMING)
             }
 
-            Spacer(GlanceModifier.height(8.dp))
+            Spacer(GlanceModifier.height(if (denseLayout) 6.dp else 8.dp))
 
             if (data.todayStatus != TodayScheduleStatus.READY &&
                 data.tomorrowStatus != TodayScheduleStatus.READY
@@ -177,6 +214,8 @@ private fun UpcomingScheduleContent(
                         },
                         style = data.style,
                         now = now,
+                        compatibilityMode = compatibilityMode,
+                        layoutPlan = layoutPlan,
                         openSchedule = openSchedule,
                         modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
                     )
@@ -196,6 +235,8 @@ private fun UpcomingScheduleContent(
                         emptyText = "明天没有课哦",
                         style = data.style,
                         now = null,
+                        compatibilityMode = compatibilityMode,
+                        layoutPlan = layoutPlan,
                         openSchedule = openSchedule,
                         modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
                     )
@@ -214,6 +255,8 @@ private fun DayColumn(
     emptyText: String,
     style: DesktopWidgetStyle,
     now: Instant?,
+    compatibilityMode: Boolean,
+    layoutPlan: UpcomingScheduleLayoutPlan,
     openSchedule: Intent,
     modifier: GlanceModifier,
 ) {
@@ -260,6 +303,38 @@ private fun DayColumn(
                 openSchedule = openSchedule,
                 modifier = GlanceModifier.defaultWeight(),
             )
+        } else if (compatibilityMode) {
+            val slice = sliceStaticCourses(courses, layoutPlan.maxCardCount)
+            Column(
+                modifier = GlanceModifier
+                    .fillMaxWidth()
+                    .defaultWeight(),
+                verticalAlignment = Alignment.Top,
+            ) {
+                slice.cardCourses.forEachIndexed { index, course ->
+                    Column(modifier = GlanceModifier.fillMaxWidth()) {
+                        CompactColumnCourseItem(
+                            course = course,
+                            style = style,
+                            ongoing = now != null && course.isOngoing(now),
+                            compact = layoutPlan.compactCards,
+                            openSchedule = openSchedule,
+                        )
+                        if (index < slice.cardCourses.lastIndex || slice.nextOverflowCourse != null) {
+                            Spacer(GlanceModifier.height(4.dp))
+                        }
+                    }
+                }
+                slice.nextOverflowCourse?.let { overflow ->
+                    CompactNextCourseRow(
+                        course = overflow,
+                        style = style,
+                        extraCount = slice.extraOverflowCount,
+                        openSchedule = openSchedule,
+                        dense = true,
+                    )
+                }
+            }
         } else {
             LazyColumn(
                 modifier = GlanceModifier
@@ -300,21 +375,25 @@ private fun CompactColumnCourseItem(
     style: DesktopWidgetStyle,
     ongoing: Boolean,
     openSchedule: Intent,
+    compact: Boolean = false,
 ) {
     val slot = DesktopWidgetPalette.slotFor(style.palette, course.courseName)
     Row(
         modifier = GlanceModifier
             .fillMaxWidth()
             .background(widgetCardColorProvider(style, ongoing))
-            .cornerRadius(10.dp)
+            .cornerRadius(if (compact) 8.5.dp else 10.dp)
             .clickable(actionStartActivity(openSchedule, actionParametersOf()))
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .padding(
+                horizontal = if (compact) 7.dp else 8.dp,
+                vertical = if (compact) 4.dp else 6.dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Spacer(
             modifier = GlanceModifier
                 .width(3.dp)
-                .height(24.dp)
+                .height(if (compact) 20.dp else 24.dp)
                 .background(slot.accentColorProvider())
                 .cornerRadius(1.5.dp),
         )
@@ -327,13 +406,14 @@ private fun CompactColumnCourseItem(
                 text = course.courseName,
                 style = TextStyle(
                     color = if (ongoing) DesktopWidgetColors.onPrimaryContainer else DesktopWidgetColors.onSurface,
-                    fontSize = 11.5.sp,
+                    fontSize = if (compact) 11.sp else 11.5.sp,
                     fontWeight = FontWeight.Medium,
                 ),
                 maxLines = 1,
             )
             val timeText = course.startTimeText ?: course.displayTime
             val subColor = if (ongoing) DesktopWidgetColors.primary else DesktopWidgetColors.onSurfaceVariant
+            val subFontSize = if (compact) 9.sp else 9.5.sp
             Row(
                 modifier = GlanceModifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -343,7 +423,7 @@ private fun CompactColumnCourseItem(
                         text = timeText,
                         style = TextStyle(
                             color = subColor,
-                            fontSize = 9.5.sp,
+                            fontSize = subFontSize,
                         ),
                         maxLines = 1,
                     )
@@ -357,7 +437,7 @@ private fun CompactColumnCourseItem(
                         modifier = GlanceModifier.defaultWeight(),
                         style = TextStyle(
                             color = subColor,
-                            fontSize = 9.5.sp,
+                            fontSize = subFontSize,
                         ),
                         maxLines = 1,
                     )

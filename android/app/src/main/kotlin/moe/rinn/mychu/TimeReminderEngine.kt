@@ -235,9 +235,10 @@ object TimeReminderEngine {
             notificationManager.notify(posted.tag, posted.id, builder.build())
         }
     }
-    fun register(context: Context, engine: FlutterEngine) {
+    fun register(context: Context, engine: FlutterEngine): () -> Unit {
         val c = context.applicationContext
-        MethodChannel(engine.dartExecutor.binaryMessenger, "mychu/time_reminders").setMethodCallHandler { call, result ->
+        val channel = MethodChannel(engine.dartExecutor.binaryMessenger, "mychu/time_reminders")
+        channel.setMethodCallHandler { call, result ->
             try {
                 val args = call.arguments as? Map<*, *> ?: emptyMap<Any, Any>()
                 when (call.method) {
@@ -262,6 +263,7 @@ object TimeReminderEngine {
                 result.error("REMINDER_FAILED", "时间提醒操作失败", null)
             }
         }
+        return { channel.setMethodCallHandler(null) }
     }
 }
 

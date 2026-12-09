@@ -231,6 +231,44 @@ class TodayScheduleSnapshotParserTest {
         assertEquals("明天 第3–4节 实验", formatTomorrowPreview(noClock))
     }
 
+    @Test
+    fun `style parses compatibilityMode defaulting to false`() {
+        val defaultParsed = TodayScheduleSnapshotParser.parseForNow(
+            snapshot("ready", "term-1", emptyList()),
+            Instant.parse("2026-09-28T00:00:00Z"),
+        )
+        assertEquals(false, defaultParsed.style.compatibilityMode)
+
+        val enabledSource = """
+            {
+              "schemaVersion": 1,
+              "generatedAt": "2026-09-27T16:30:00.000Z",
+              "timezoneOffsetMinutes": 480,
+              "style": {
+                "palette": "ocean",
+                "showWeekend": false,
+                "showTomorrowWhenDone": false,
+                "backgroundOpacity": 0.75,
+                "compatibilityMode": true
+              },
+              "schedule": {
+                "status": "ready",
+                "semesterId": "term-1",
+                "occurrences": []
+              }
+            }
+        """.trimIndent()
+        val enabledParsed = TodayScheduleSnapshotParser.parseForNow(
+            enabledSource,
+            Instant.parse("2026-09-28T00:00:00Z"),
+        )
+        assertTrue(enabledParsed.style.compatibilityMode)
+        assertEquals("ocean", enabledParsed.style.palette)
+        assertEquals(false, enabledParsed.style.showWeekend)
+        assertEquals(false, enabledParsed.style.showTomorrowWhenDone)
+        assertEquals(0.75f, enabledParsed.style.backgroundOpacity)
+    }
+
     private fun snapshot(
         status: String,
         semesterId: String?,

@@ -23,6 +23,7 @@ internal data class DesktopWidgetStyle(
     val showWeekend: Boolean = true,
     val showTomorrowWhenDone: Boolean = true,
     val backgroundOpacity: Float = 1f,
+    val compatibilityMode: Boolean = false,
 )
 
 internal sealed interface TermPhase {
@@ -217,6 +218,7 @@ internal object TodayScheduleSnapshotParser {
             showWeekend = raw.optBoolean("showWeekend", true),
             showTomorrowWhenDone = raw.optBoolean("showTomorrowWhenDone", true),
             backgroundOpacity = backgroundOpacity,
+            compatibilityMode = raw.optBoolean("compatibilityMode", false),
         )
     }
 

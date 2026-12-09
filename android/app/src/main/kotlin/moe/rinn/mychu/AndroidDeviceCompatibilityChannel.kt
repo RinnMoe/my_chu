@@ -52,11 +52,12 @@ object AndroidDeviceCompatibilityChannel {
         "ui_360" to { DeviceOs.is360Ui() },
     )
 
-    fun register(context: Context, flutterEngine: FlutterEngine) {
-        MethodChannel(
+    fun register(context: Context, flutterEngine: FlutterEngine): () -> Unit {
+        val channel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             CHANNEL,
-        ).setMethodCallHandler { call, result ->
+        )
+        channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "getProfile" -> result.success(profile(context))
                 "supportsFeature" -> {
@@ -66,6 +67,7 @@ object AndroidDeviceCompatibilityChannel {
                 else -> result.notImplemented()
             }
         }
+        return { channel.setMethodCallHandler(null) }
     }
 
     private fun profile(context: Context): Map<String, Any?> {

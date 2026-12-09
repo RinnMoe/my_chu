@@ -205,6 +205,19 @@ internal object WeekScheduleSnapshotParser {
         }
     }
 
+    /**
+     * Omits a standalone trailing evening section (periods 9+) when every visible day is empty.
+     */
+    fun trimEmptyTrailingEveningSection(
+        sections: List<WeekPeriodSection>,
+    ): List<WeekPeriodSection> {
+        if (sections.size <= 1) return sections
+        val last = sections.last()
+        val isEmptyTrailingEvening = last.startPeriod >= 9 &&
+            last.days.all { daySlots -> daySlots.all { it.isEmpty } }
+        return if (isEmptyTrailingEvening) sections.dropLast(1) else sections
+    }
+
     fun formatCellText(raw: String, maxUnitsPerLine: Int = 6, maxLines: Int = 2): String {
         val normalized = raw.trim().replace(Regex("\\s+"), " ")
         if (normalized.isEmpty() || maxUnitsPerLine <= 0 || maxLines <= 0) return ""

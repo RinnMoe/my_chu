@@ -15,16 +15,10 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import android.content.Intent
 import java.io.File
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import moe.rinn.mychu.desktopwidgets.DesktopWidgetRefresher
-import moe.rinn.mychu.desktopwidgets.WidgetSnapshotStore
 
 class MainActivity : FlutterActivity() {
     private var nativeErrorNotification: (() -> Unit)? = null
@@ -45,8 +39,15 @@ class MainActivity : FlutterActivity() {
     private var mapboxLogMessenger: MapboxLogMessenger? = null
     private var mapboxPluginRegistered = false
     private var appUpdateChannel: AppUpdateChannel? = null
-    private val desktopWidgetScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val desktopWidgetUpdateMutex = Mutex()
+    private var engineBinding: HostEngineLifecycle.Binding? = null
+    private var pendingReplies: PendingReplyRegistry? = null
+    private val engineChannelTeardowns = mutableListOf<() -> Unit>()
+
+    /**
+     * Process-scoped graph (RIN-25 / M1.1). The update engine, the desktop widget
+     * publisher and the engine-binding lifecycle all outlive this Activity.
+     */
+    private val appContainer: AppContainer by lazy { (application as MyChuApplication).appContainer }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -74,14 +75,25 @@ class MainActivity : FlutterActivity() {
     override fun shouldDestroyEngineWithHost(): Boolean = true
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        // 新引擎绝不继承上一个引擎的通道：先按归属句柄释放本实例旧绑定，再注册新绑定。
+        // 整个注册过程若抛异常，catch 会立即清理半注册状态，避免泄露旧绑定引用。
+        detachEngineBindings()
+        val replies = PendingReplyRegistry()
+        pendingReplies = replies
+        val activeBinding = appContainer.hostEngineLifecycle.attach { releaseEngineBindings() }
+        engineBinding = activeBinding
+        try {
         // 不能调用 super：它会注册 GeneratedPluginRegistrant 中的全部插件（含 Mapbox）。
         MyChuPluginRegistrant.registerWith(flutterEngine)
         flutterEngine.plugins.add(ClassicBluetoothPlugin())
-        appUpdateChannel?.dispose()
-        appUpdateChannel = AppUpdateChannel(applicationContext, flutterEngine)
-        PlatformCompatibilityChannel.register(this, flutterEngine)
-        AndroidDeviceCompatibilityChannel.register(this, flutterEngine)
-        TimeReminderEngine.register(this, flutterEngine)
+        appUpdateChannel = AppUpdateChannel(
+            flutterEngine,
+            appContainer.appUpdateEngine,
+            appContainer.applicationScope,
+        )
+        engineChannelTeardowns.add(PlatformCompatibilityChannel.register(this, flutterEngine))
+        engineChannelTeardowns.add(AndroidDeviceCompatibilityChannel.register(this, flutterEngine))
+        engineChannelTeardowns.add(TimeReminderEngine.register(this, flutterEngine))
         val diagnostics = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mychu/diagnostics")
         val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
         nativeErrorNotification?.let { if (NativeErrorLog.onChanged === it) NativeErrorLog.onChanged = null }
@@ -95,7 +107,7 @@ class MainActivity : FlutterActivity() {
         }
         nativeErrorNotification = notifyErrors
         NativeErrorLog.onChanged = nativeErrorNotification
-        diagnostics.setMethodCallHandler { call, result ->
+        bindMethodChannel(diagnostics) { call, result ->
             when (call.method) {
                 "takeErrors" -> result.success(NativeErrorLog.takeErrors())
                 "clearErrors" -> { NativeErrorLog.clear(); result.success(null) }
@@ -144,7 +156,7 @@ class MainActivity : FlutterActivity() {
         }
         desktopWidgetPrefsNotification = notifyDesktopWidgetPrefs
         onDesktopWidgetPreferencesChanged = notifyDesktopWidgetPrefs
-        desktopWidgetChannel.setMethodCallHandler { call, result ->
+        bindMethodChannel(desktopWidgetChannel) { call, result ->
             when (call.method) {
                 "openWallpaperSettings" -> {
                     val initialKind = call.argument<String>("initialKind")
@@ -167,21 +179,36 @@ class MainActivity : FlutterActivity() {
                     val snapshot = call.argument<String>("snapshot")
                     if (snapshot.isNullOrBlank()) {
                         result.error("INVALID_SNAPSHOT", "桌面课表快照无效", null)
-                        return@setMethodCallHandler
+                        return@bindMethodChannel
                     }
-                    desktopWidgetScope.launch {
+                    // 在主线程接收入口同步校验 Binding 归属并按 FIFO 顺序入队，
+                    // 防止旧 Engine 快照在较晚的退出清空或新 Engine 快照之后落盘。
+                    val enqueued = appContainer.desktopWidgetPublisher.enqueue(activeBinding, snapshot)
+                    if (enqueued !is DesktopWidgetPublishCoordinator.EnqueueResult.Accepted) {
+                        result.error("ENGINE_UNAVAILABLE", "桌面课表更新通道已失效", null)
+                        return@bindMethodChannel
+                    }
+                    // 每次请求仅注册唯一一个 one-shot 回调，成功或失败任一路径完成即原子释放槽位，
+                    // Engine 解绑时 PendingReplyRegistry.clear() 也会立即释放未完成槽位。
+                    val completeReply = replies.register { error ->
+                        if (error == null) {
+                            result.success(null)
+                        } else {
+                            result.error("WIDGET_UPDATE_FAILED", "桌面课表更新失败", null)
+                        }
+                    }
+                    appContainer.applicationScope.launch {
                         try {
-                            desktopWidgetUpdateMutex.withLock {
-                                WidgetSnapshotStore(applicationContext).writeSnapshot(snapshot)
-                                DesktopWidgetRefresher.refreshAll(applicationContext)
-                            }
+                            enqueued.completion.await()
                             withContext(Dispatchers.Main.immediate) {
-                                result.success(null)
+                                completeReply(null)
                             }
-                        } catch (diagnosticError: Exception) {
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (diagnosticError: Throwable) {
                             NativeErrorLog.record(diagnosticError, "MainActivity")
                             withContext(Dispatchers.Main.immediate) {
-                                result.error("WIDGET_UPDATE_FAILED", "桌面课表更新失败", null)
+                                completeReply(diagnosticError)
                             }
                         }
                     }
@@ -189,17 +216,14 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
-        temporalChangeChannel?.dispose()
         temporalChangeChannel = TemporalChangeChannel(this, flutterEngine)
-        courseLiveChannel?.dispose()
         courseLiveChannel = CourseLiveActivityChannel(applicationContext, flutterEngine)
-        keyboardInsetChannel?.dispose()
         keyboardInsetChannel = KeyboardInsetChannel(this, flutterEngine)
         appLaunchChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             APP_LAUNCH_CHANNEL,
         ).also { channel ->
-            channel.setMethodCallHandler { call, result ->
+            bindMethodChannel(channel) { call, result ->
                 if (call.method == "consume") {
                     val widgetRequest = pendingWidgetLaunchRequest
                     pendingWidgetLaunchRequest = null
@@ -217,19 +241,18 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
-        MethodChannel(
-            flutterEngine.dartExecutor.binaryMessenger,
-            MAPBOX_LAZY_CHANNEL,
-        ).setMethodCallHandler { call, result ->
+        bindMethodChannel(
+            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, MAPBOX_LAZY_CHANNEL),
+        ) { call, result ->
             if (call.method != "ensure") {
                 result.notImplemented()
-                return@setMethodCallHandler
+                return@bindMethodChannel
             }
             ensureMapboxPlugin(flutterEngine)
             result.success(true)
         }
         handleLaunchIntent(intent)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
+        bindMethodChannel(MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)) { call, result ->
             if (call.method == "getCookies") {
                 val url = call.argument<String>("url")
                 if (url != null) {
@@ -242,13 +265,13 @@ class MainActivity : FlutterActivity() {
                 result.notImplemented()
             }
         }
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, FILE_CHANNEL).setMethodCallHandler { call, result ->
+        bindMethodChannel(MethodChannel(flutterEngine.dartExecutor.binaryMessenger, FILE_CHANNEL)) { call, result ->
             if (call.method == "saveToDownloads") {
                 val fileName = call.argument<String>("fileName")
                 val sourcePath = call.argument<String>("sourcePath")
                 if (fileName.isNullOrBlank() || sourcePath.isNullOrBlank()) {
                     result.error("INVALID_ARG", "fileName and sourcePath are required", null)
-                    return@setMethodCallHandler
+                    return@bindMethodChannel
                 }
                 try {
                     result.success(saveToDownloads(fileName, File(sourcePath)))
@@ -261,7 +284,7 @@ class MainActivity : FlutterActivity() {
                 val fileName = call.argument<String>("fileName")
                 if (path.isNullOrBlank() || fileName.isNullOrBlank()) {
                     result.error("INVALID_ARG", "path and fileName are required", null)
-                    return@setMethodCallHandler
+                    return@bindMethodChannel
                 }
                 result.success(openFileExternally(path, fileName))
             } else if (call.method == "shareText") {
@@ -272,7 +295,7 @@ class MainActivity : FlutterActivity() {
                 val fileName = call.argument<String>("fileName")
                 if (path.isNullOrBlank() || fileName.isNullOrBlank()) {
                     result.error("INVALID_ARG", "path and fileName are required", null)
-                    return@setMethodCallHandler
+                    return@bindMethodChannel
                 }
                 result.success(shareFileExternally(path, fileName))
             } else if (call.method == "openInWakeUp") {
@@ -283,35 +306,34 @@ class MainActivity : FlutterActivity() {
                     !fileName.endsWith(".wakeup_schedule", ignoreCase = true)
                 ) {
                     result.error("INVALID_ARG", "A saved WakeUp schedule is required", null)
-                    return@setMethodCallHandler
+                    return@bindMethodChannel
                 }
                 result.success(openInWakeUp(path, fileName))
             } else {
                 result.notImplemented()
             }
         }
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, APP_INSTALLER_CHANNEL).setMethodCallHandler { call, result ->
+        bindMethodChannel(MethodChannel(flutterEngine.dartExecutor.binaryMessenger, APP_INSTALLER_CHANNEL)) { call, result ->
             if (call.method != "installPackage") {
                 result.notImplemented()
-                return@setMethodCallHandler
+                return@bindMethodChannel
             }
             val path = call.argument<String>("path")
             val fileName = call.argument<String>("fileName")
             if (path.isNullOrBlank() || fileName.isNullOrBlank() || !fileName.endsWith(".apk", ignoreCase = true)) {
                 result.error("INVALID_ARG", "A saved APK is required", null)
-                return@setMethodCallHandler
+                return@bindMethodChannel
             }
             result.success(installPackage(path, fileName))
         }
-        MethodChannel(
-            flutterEngine.dartExecutor.binaryMessenger,
-            EXTERNAL_APP_LAUNCHER_CHANNEL,
-        ).setMethodCallHandler { call, result ->
+        bindMethodChannel(
+            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, EXTERNAL_APP_LAUNCHER_CHANNEL),
+        ) { call, result ->
             if (call.method == "launchPackage") {
                 val androidPackage = call.argument<String>("androidPackage")
                 if (androidPackage.isNullOrBlank()) {
                     result.error("INVALID_ARG", "androidPackage is required", null)
-                    return@setMethodCallHandler
+                    return@bindMethodChannel
                 }
                 try {
                     val intent = packageManager.getLaunchIntentForPackage(androidPackage)
@@ -328,17 +350,17 @@ class MainActivity : FlutterActivity() {
                     NativeErrorLog.record(diagnosticError, "MainActivity")
                     result.success(false)
                 }
-                return@setMethodCallHandler
+                return@bindMethodChannel
             }
             if (call.method != "launch") {
                 result.notImplemented()
-                return@setMethodCallHandler
+                return@bindMethodChannel
             }
             val uri = call.argument<String>("uri")
             val androidPackage = call.argument<String>("androidPackage")
             if (uri.isNullOrBlank() || androidPackage.isNullOrBlank()) {
                 result.error("INVALID_ARG", "uri and androidPackage are required", null)
-                return@setMethodCallHandler
+                return@bindMethodChannel
             }
             try {
                 startActivity(
@@ -355,6 +377,18 @@ class MainActivity : FlutterActivity() {
                 result.success(false)
             }
         }
+        } catch (error: Throwable) {
+            detachEngineBindings()
+            throw error
+        }
+    }
+
+    private fun bindMethodChannel(
+        channel: MethodChannel,
+        handler: MethodChannel.MethodCallHandler,
+    ) {
+        channel.setMethodCallHandler(handler)
+        engineChannelTeardowns.add { channel.setMethodCallHandler(null) }
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -374,6 +408,8 @@ class MainActivity : FlutterActivity() {
      * 必须运行在主线程；重复调用只注册一次。
      */
     private fun ensureMapboxPlugin(flutterEngine: FlutterEngine) {
+        val activeBinding = engineBinding
+        if (activeBinding == null || !appContainer.hostEngineLifecycle.isCurrent(activeBinding)) return
         if (mapboxPluginRegistered) return
         mapboxPluginRegistered = true
         // Manifest 移除了 androidx.startup 的 Mapbox initializer，这里在首次
@@ -394,7 +430,43 @@ class MainActivity : FlutterActivity() {
         handleLaunchIntent(intent)
     }
 
+    /**
+     * FlutterActivity 在 onDestroy 内、引擎销毁前调用。
+     * 先释放本引擎的绑定，再交给父类销毁引擎。
+     */
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        detachEngineBindings()
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
     override fun onDestroy() {
+        detachEngineBindings()
+        super.onDestroy()
+    }
+
+    /**
+     * 释放当前引擎的全部通道与回调。
+     *
+     * 幂等：`configureFlutterEngine` 绑定前、[cleanUpFlutterEngine] 与 `onDestroy`
+     * 都会调用它。只影响引擎级对象，绝不取消进程级 [AppContainer]。
+     */
+    private fun detachEngineBindings() {
+        // 仅解绑本 Activity 持有的句柄：若新 Activity 已接管并替换了旧句柄，此处绝不误伤新绑定。
+        val binding = engineBinding
+        engineBinding = null
+        if (binding != null && appContainer.hostEngineLifecycle.detach(binding)) return
+        releaseEngineBindings()
+    }
+
+    /** 真正拆解引擎级引用；重复调用安全。 */
+    private fun releaseEngineBindings() {
+        pendingReplies?.clear()
+        pendingReplies = null
+        val teardowns = engineChannelTeardowns.toList()
+        engineChannelTeardowns.clear()
+        teardowns.forEach { teardown ->
+            runCatching(teardown).onFailure { NativeErrorLog.record(it, "MainActivity") }
+        }
         nativeErrorNotification?.let { if (NativeErrorLog.onChanged === it) NativeErrorLog.onChanged = null }
         nativeErrorNotification = null
         desktopWidgetPrefsNotification?.let {
@@ -403,16 +475,16 @@ class MainActivity : FlutterActivity() {
         desktopWidgetPrefsNotification = null
         mapboxLogMessenger?.detach()
         mapboxLogMessenger = null
+        mapboxPluginRegistered = false
         appUpdateChannel?.dispose()
         appUpdateChannel = null
-        desktopWidgetScope.cancel()
         temporalChangeChannel?.dispose()
         temporalChangeChannel = null
         courseLiveChannel?.dispose()
         courseLiveChannel = null
         keyboardInsetChannel?.dispose()
         keyboardInsetChannel = null
-        super.onDestroy()
+        appLaunchChannel = null
     }
 
     private fun handleLaunchIntent(intent: Intent?) {

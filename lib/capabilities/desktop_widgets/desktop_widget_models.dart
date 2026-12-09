@@ -75,12 +75,14 @@ class DesktopWidgetStyleV1 {
   final bool showWeekend;
   final bool showTomorrowWhenDone;
   final double backgroundOpacity;
+  final bool compatibilityMode;
 
   const DesktopWidgetStyleV1({
     this.palette = 'classic',
     this.showWeekend = true,
     this.showTomorrowWhenDone = true,
     this.backgroundOpacity = 1.0,
+    this.compatibilityMode = false,
   });
 
   Map<String, Object?> toJson() => {
@@ -88,6 +90,7 @@ class DesktopWidgetStyleV1 {
     'showWeekend': showWeekend,
     'showTomorrowWhenDone': showTomorrowWhenDone,
     'backgroundOpacity': normalizeDesktopWidgetOpacity(backgroundOpacity),
+    'compatibilityMode': compatibilityMode,
   };
 
   factory DesktopWidgetStyleV1.fromJson(Object? raw) {
@@ -95,6 +98,7 @@ class DesktopWidgetStyleV1 {
     final palette = raw['palette'];
     final showWeekend = raw['showWeekend'];
     final showTomorrowWhenDone = raw['showTomorrowWhenDone'];
+    final compatibilityMode = raw['compatibilityMode'];
     return DesktopWidgetStyleV1(
       palette: normalizeDesktopWidgetPalette(
         palette is String ? palette : null,
@@ -105,6 +109,8 @@ class DesktopWidgetStyleV1 {
       backgroundOpacity: normalizeDesktopWidgetOpacity(
         raw['backgroundOpacity'],
       ),
+      compatibilityMode:
+          compatibilityMode is bool ? compatibilityMode : false,
     );
   }
 }

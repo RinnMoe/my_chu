@@ -306,6 +306,97 @@ internal fun WidgetEmptyState(
     }
 }
 
+internal data class StaticCourseSlice(
+    val cardCourses: List<TodayScheduleCourse>,
+    val nextOverflowCourse: TodayScheduleCourse?,
+    val extraOverflowCount: Int,
+)
+
+/**
+ * Slices visible course cards and optional overflow summary within static Glance container limits.
+ */
+internal fun sliceStaticCourses(
+    courses: List<TodayScheduleCourse>,
+    maxCardCount: Int,
+): StaticCourseSlice {
+    if (courses.isEmpty()) {
+        return StaticCourseSlice(
+            cardCourses = emptyList(),
+            nextOverflowCourse = null,
+            extraOverflowCount = 0,
+        )
+    }
+    val visibleCards = courses.take(maxCardCount.coerceAtLeast(1))
+    val nextOverflow = courses.getOrNull(visibleCards.size)
+    val extraOverflow = (courses.size - visibleCards.size - 1).coerceAtLeast(0)
+    return StaticCourseSlice(
+        cardCourses = visibleCards,
+        nextOverflowCourse = nextOverflow,
+        extraOverflowCount = extraOverflow,
+    )
+}
+
+@Composable
+internal fun CompactNextCourseRow(
+    course: TodayScheduleCourse,
+    style: DesktopWidgetStyle,
+    extraCount: Int,
+    openSchedule: Intent,
+    dense: Boolean = false,
+) {
+    val slot = DesktopWidgetPalette.slotFor(style.palette, course.courseName)
+    val timeText = course.startTimeText ?: course.periodLabel.ifBlank { course.displayTime }
+    val dotSize = if (dense) 5.dp else 6.dp
+    val timeFont = if (dense) 9.5.sp else 10.sp
+    val titleFont = if (dense) 10.sp else 10.5.sp
+    val countFont = if (dense) 9.5.sp else 10.sp
+    Row(
+        modifier = GlanceModifier
+            .fillMaxWidth()
+            .clickable(actionStartActivity(openSchedule, actionParametersOf())),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = GlanceModifier
+                .size(dotSize)
+                .background(slot.accentColorProvider())
+                .cornerRadius(dotSize / 2),
+        ) {}
+        Spacer(GlanceModifier.width(if (dense) 4.dp else 5.dp))
+        if (timeText.isNotBlank()) {
+            Text(
+                text = timeText,
+                style = TextStyle(
+                    color = DesktopWidgetColors.onSurfaceVariant,
+                    fontSize = timeFont,
+                ),
+                maxLines = 1,
+            )
+            Spacer(GlanceModifier.width(if (dense) 3.dp else 4.dp))
+        }
+        Text(
+            text = course.courseName,
+            modifier = GlanceModifier.defaultWeight(),
+            style = TextStyle(
+                color = DesktopWidgetColors.onSurface,
+                fontSize = titleFont,
+            ),
+            maxLines = 1,
+        )
+        if (extraCount > 0) {
+            Text(
+                text = "+$extraCount",
+                style = TextStyle(
+                    color = DesktopWidgetColors.primary,
+                    fontSize = countFont,
+                    fontWeight = FontWeight.Bold,
+                ),
+                maxLines = 1,
+            )
+        }
+    }
+}
+
 internal fun unavailableStatusCopy(status: TodayScheduleStatus): Pair<String, String> = when (status) {
     TodayScheduleStatus.SIGNED_OUT -> "未登录" to "去登录"
     TodayScheduleStatus.NO_SCHEDULE -> "尚未导入课表" to "去导入"
