@@ -21,7 +21,9 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            // Intentionally empty: no Android, Flutter or third-party runtime here.
+            // The shared API exposes LocalDate and LocalDateTime.
+            api("org.jetbrains.kotlinx:kotlinx-datetime:0.7.1")
+            implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

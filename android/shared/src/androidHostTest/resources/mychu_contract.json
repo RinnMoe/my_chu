@@ -1,0 +1,388 @@
+{
+  "time": [
+    {
+      "id": "wall only",
+      "input": " 2026-01-01 00:30:00 ",
+      "wall": "2026-01-01T00:30:00.000000",
+      "utc": "2025-12-31T16:30:00.000000Z"
+    },
+    {
+      "id": "Dart trims BOM",
+      "input": "﻿2026-01-01T00:30:00﻿",
+      "wall": "2026-01-01T00:30:00.000000",
+      "utc": "2025-12-31T16:30:00.000000Z"
+    },
+    {
+      "id": "UTC crosses year",
+      "input": "2025-12-31T16:30:00.123456789Z",
+      "wall": "2026-01-01T00:30:00.123456",
+      "utc": "2025-12-31T16:30:00.123456Z"
+    },
+    {
+      "id": "lowercase UTC",
+      "input": "2026-01-01T00:30:00z",
+      "wall": "2026-01-01T08:30:00.000000",
+      "utc": "2026-01-01T00:30:00.000000Z"
+    },
+    {
+      "id": "offset with colon",
+      "input": "2026-01-01T00:30:00+08:00",
+      "wall": "2026-01-01T00:30:00.000000",
+      "utc": "2025-12-31T16:30:00.000000Z"
+    },
+    {
+      "id": "negative offset without colon",
+      "input": "2026-01-01T00:30:00-0430",
+      "wall": "2026-01-01T13:00:00.000000",
+      "utc": "2026-01-01T05:00:00.000000Z"
+    },
+    {
+      "id": "hour-only offset",
+      "input": "2026-01-01T00:30:00+08",
+      "wall": "2025-12-31T16:30:00.000000",
+      "utc": "2025-12-31T08:30:00.000000Z"
+    },
+    {
+      "id": "Dart normalizes civil date",
+      "input": "2026-02-30",
+      "wall": "2026-03-02T00:00:00.000000",
+      "utc": "2026-03-01T16:00:00.000000Z"
+    },
+    {
+      "id": "Dart normalizes time overflow",
+      "input": "2026-01-01T24:00:00",
+      "wall": "2026-01-02T00:00:00.000000",
+      "utc": "2026-01-01T16:00:00.000000Z"
+    },
+    {
+      "id": "no clock",
+      "input": null,
+      "wall": null,
+      "utc": null
+    },
+    {
+      "id": "empty clock",
+      "input": "   ",
+      "wall": null,
+      "utc": null
+    },
+    {
+      "id": "unparseable clock",
+      "input": "not-a-time",
+      "wall": null,
+      "utc": null
+    }
+  ],
+  "years": [
+    {
+      "id": "announcement dates and unknown fields",
+      "year": 2026,
+      "body": "{\"year\":2026,\"papers\":[\"公告\"],\"days\":[{\"date\":\"2025-12-31\",\"name\":\"﻿ 元旦 \",\"isOffDay\":true},{\"date\":\"2026-01-04\",\"name\":\"元旦\",\"isOffDay\":false}],\"futureField\":{\"nested\":[true,null,-1.2e-8]}}",
+      "expected": {
+        "status": "available",
+        "year": 2026,
+        "papers": [
+          "公告"
+        ],
+        "days": [
+          {
+            "date": "2025-12-31",
+            "name": "元旦",
+            "isOffDay": true
+          },
+          {
+            "date": "2026-01-04",
+            "name": "元旦",
+            "isOffDay": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "published empty year",
+      "year": 2026,
+      "body": "{\"year\":2026,\"papers\":[],\"days\":[]}",
+      "expected": {
+        "status": "empty",
+        "year": 2026,
+        "papers": [],
+        "days": []
+      }
+    },
+    {
+      "id": "wrong announcement year",
+      "year": 2026,
+      "body": "{\"year\":2027,\"papers\":[],\"days\":[]}",
+      "expected": null
+    },
+    {
+      "id": "decimal-form year",
+      "year": 2026,
+      "body": "{\"year\":2026.0,\"papers\":[],\"days\":[]}",
+      "expected": null
+    },
+    {
+      "id": "exponent-form year",
+      "year": 2026,
+      "body": "{\"year\":2.026e3,\"papers\":[],\"days\":[]}",
+      "expected": null
+    },
+    {
+      "id": "string year",
+      "year": 2026,
+      "body": "{\"year\":\"2026\",\"papers\":[],\"days\":[]}",
+      "expected": null
+    },
+    {
+      "id": "missing papers",
+      "year": 2026,
+      "body": "{\"year\":2026,\"days\":[]}",
+      "expected": null
+    },
+    {
+      "id": "non-string paper",
+      "year": 2026,
+      "body": "{\"year\":2026,\"papers\":[null],\"days\":[]}",
+      "expected": null
+    },
+    {
+      "id": "null days",
+      "year": 2026,
+      "body": "{\"year\":2026,\"papers\":[],\"days\":null}",
+      "expected": null
+    },
+    {
+      "id": "non-object day",
+      "year": 2026,
+      "body": "{\"year\":2026,\"papers\":[],\"days\":[false]}",
+      "expected": null
+    },
+    {
+      "id": "blank name",
+      "year": 2026,
+      "body": "{\"year\":2026,\"papers\":[],\"days\":[{\"date\":\"2026-01-01\",\"name\":\"   \",\"isOffDay\":true}]}",
+      "expected": null
+    },
+    {
+      "id": "invalid calendar date",
+      "year": 2026,
+      "body": "{\"year\":2026,\"papers\":[],\"days\":[{\"date\":\"2026-02-30\",\"name\":\"示例\",\"isOffDay\":true}]}",
+      "expected": null
+    },
+    {
+      "id": "noncanonical calendar date",
+      "year": 2026,
+      "body": "{\"year\":2026,\"papers\":[],\"days\":[{\"date\":\"2026-1-01\",\"name\":\"示例\",\"isOffDay\":true}]}",
+      "expected": null
+    },
+    {
+      "id": "numeric boolean",
+      "year": 2026,
+      "body": "{\"year\":2026,\"papers\":[],\"days\":[{\"date\":\"2026-01-01\",\"name\":\"示例\",\"isOffDay\":1}]}",
+      "expected": null
+    },
+    {
+      "id": "quoted boolean",
+      "year": 2026,
+      "body": "{\"year\":2026,\"papers\":[],\"days\":[{\"date\":\"2026-01-01\",\"name\":\"示例\",\"isOffDay\":\"true\"}]}",
+      "expected": null
+    },
+    {
+      "id": "uppercase boolean",
+      "year": 2026,
+      "body": "{\"year\":2026,\"papers\":[],\"days\":[{\"date\":\"2026-01-01\",\"name\":\"示例\",\"isOffDay\":TRUE}]}",
+      "expected": null
+    },
+    {
+      "id": "malformed unknown field",
+      "year": 2026,
+      "body": "{\"year\":2026,\"papers\":[],\"days\":[],\"extra\":nonsense}",
+      "expected": null
+    },
+    {
+      "id": "non-object root",
+      "year": 2026,
+      "body": "[]",
+      "expected": null
+    },
+    {
+      "id": "truncated JSON",
+      "year": 2026,
+      "body": "{\"year\":2026",
+      "expected": null
+    },
+    {
+      "id": "unescaped tab in JSON string",
+      "year": 2026,
+      "body": "{\"year\":2026,\"papers\":[\"hi\tthere\"],\"days\":[]}",
+      "expected": null
+    },
+    {
+      "id": "invalid token hidden by duplicate key",
+      "year": 2026,
+      "body": "{\"year\":2026,\"papers\":[],\"days\":[],\"extra\":nonsense,\"extra\":0}",
+      "expected": null
+    },
+    {
+      "id": "valid duplicate key keeps last value",
+      "year": 2026,
+      "body": "{\"year\":2025,\"year\":2026,\"papers\":[\"line\\t2\"],\"days\":[]}",
+      "expected": {
+        "status": "empty",
+        "year": 2026,
+        "papers": [
+          "line\t2"
+        ],
+        "days": []
+      }
+    }
+  ],
+  "resources": [
+    {
+      "id": "missing bundle",
+      "load": "missing",
+      "year": 2026,
+      "expected": {
+        "status": "unavailable",
+        "year": 2026,
+        "papers": [],
+        "days": []
+      }
+    },
+    {
+      "id": "unreadable bundle",
+      "load": "unreadable",
+      "year": 2026,
+      "expected": {
+        "status": "unavailable",
+        "year": 2026,
+        "papers": [],
+        "days": []
+      }
+    },
+    {
+      "id": "malformed bundle",
+      "load": "text",
+      "year": 2026,
+      "body": "{",
+      "expected": {
+        "status": "unavailable",
+        "year": 2026,
+        "papers": [],
+        "days": []
+      }
+    },
+    {
+      "id": "empty bundled year",
+      "load": "text",
+      "year": 2026,
+      "body": "{\"year\":2026,\"papers\":[],\"days\":[]}",
+      "expected": {
+        "status": "empty",
+        "year": 2026,
+        "papers": [],
+        "days": []
+      }
+    }
+  ],
+  "http": [
+    {
+      "status": null,
+      "expected": null
+    },
+    {
+      "status": 200,
+      "expected": null
+    },
+    {
+      "status": 399,
+      "expected": null
+    },
+    {
+      "status": 400,
+      "expected": {
+        "key": "http_client",
+        "kind": "http_client"
+      }
+    },
+    {
+      "status": 401,
+      "expected": {
+        "key": "http_authentication",
+        "kind": "authentication"
+      }
+    },
+    {
+      "status": 403,
+      "expected": {
+        "key": "http_authentication",
+        "kind": "authentication"
+      }
+    },
+    {
+      "status": 404,
+      "expected": {
+        "key": "http_not_found",
+        "kind": "http_client"
+      }
+    },
+    {
+      "status": 429,
+      "expected": {
+        "key": "http_rate_limited",
+        "kind": "http_client"
+      }
+    },
+    {
+      "status": 499,
+      "expected": {
+        "key": "http_client",
+        "kind": "http_client"
+      }
+    },
+    {
+      "status": 500,
+      "expected": {
+        "key": "http_server",
+        "kind": "server"
+      }
+    },
+    {
+      "status": 599,
+      "expected": {
+        "key": "http_server",
+        "kind": "server"
+      }
+    },
+    {
+      "status": 600,
+      "expected": null
+    }
+  ],
+  "reasons": [
+    {
+      "key": "timeout",
+      "kind": "timeout"
+    },
+    {
+      "key": "tls",
+      "kind": "tls"
+    },
+    {
+      "key": "http_transport",
+      "kind": "http_transport"
+    },
+    {
+      "key": "request_cancelled",
+      "kind": "cancelled"
+    },
+    {
+      "key": "unexpected",
+      "kind": "unexpected"
+    },
+    {
+      "key": "malformed_response",
+      "kind": "malformed_response"
+    }
+  ]
+}
