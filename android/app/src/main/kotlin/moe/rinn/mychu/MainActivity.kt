@@ -19,6 +19,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import moe.rinn.mychu.typed.DeviceCompatibilityTypedAdapter
 
 class MainActivity : FlutterActivity() {
     private var nativeErrorNotification: (() -> Unit)? = null
@@ -93,6 +94,21 @@ class MainActivity : FlutterActivity() {
         )
         engineChannelTeardowns.add(PlatformCompatibilityChannel.register(this, flutterEngine))
         engineChannelTeardowns.add(AndroidDeviceCompatibilityChannel.register(this, flutterEngine))
+        // RIN-26 / M1.2: the typed host adapter shares the six profile fields
+        // with the legacy channel and is bound to this engine's handle. The read
+        // gate and the waiter scope come from the process container, so a rebuilt
+        // engine inherits the same admission instead of a fresh one.
+        engineChannelTeardowns.add(
+            DeviceCompatibilityTypedAdapter.register(
+                context = this,
+                flutterEngine = flutterEngine,
+                hostEngineLifecycle = appContainer.hostEngineLifecycle,
+                binding = activeBinding,
+                replies = replies,
+                profileReads = appContainer.profileReadWorker,
+                waiterScope = appContainer.profileWaiterScope,
+            ),
+        )
         engineChannelTeardowns.add(TimeReminderEngine.register(this, flutterEngine))
         val diagnostics = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mychu/diagnostics")
         val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -216,7 +232,12 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
-        temporalChangeChannel = TemporalChangeChannel(this, flutterEngine)
+        temporalChangeChannel = TemporalChangeChannel(
+            context = this,
+            flutterEngine = flutterEngine,
+            hostEngineLifecycle = appContainer.hostEngineLifecycle,
+            binding = activeBinding,
+        )
         courseLiveChannel = CourseLiveActivityChannel(applicationContext, flutterEngine)
         keyboardInsetChannel = KeyboardInsetChannel(this, flutterEngine)
         appLaunchChannel = MethodChannel(

@@ -1,20 +1,21 @@
 package moe.rinn.mychu
 
 import android.content.Context
-import android.os.Build
-import com.hjq.device.compat.DeviceBrand
-import com.hjq.device.compat.DeviceMarketName
 import com.hjq.device.compat.DeviceOs
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 /**
- * Host-only Android device compatibility bridge.
+ * Host-only Android device compatibility bridge (legacy method channel).
  *
  * DeviceCompat may use Android SystemProperties internally, with getprop or
  * /system/build.prop fallbacks. The MyCHU bridge deliberately exposes neither
  * arbitrary property names or raw values nor a shell command surface to Dart
  * code.
+ *
+ * The profile fields and their cleansing rules live in
+ * [DeviceCompatProfileSource], which the typed Pigeon bridge reuses, so the two
+ * transports stay behaviourally identical.
  */
 object AndroidDeviceCompatibilityChannel {
     private const val CHANNEL = "mychu/android_device_compatibility"
@@ -70,25 +71,11 @@ object AndroidDeviceCompatibilityChannel {
         return { channel.setMethodCallHandler(null) }
     }
 
-    private fun profile(context: Context): Map<String, Any?> {
-        val osMajorVersion = runCatching { DeviceOs.getOsBigVersionCode() }.onFailure { NativeErrorLog.record(it, "AndroidDeviceCompatibilityChannel") }
-            .getOrDefault(-1)
-            .takeIf { it >= 0 }
-        return mapOf(
-            "brandName" to safeText(runCatching { DeviceBrand.getBrandName() }.onFailure { NativeErrorLog.record(it, "AndroidDeviceCompatibilityChannel") }.getOrNull()),
-            "marketName" to safeText(
-                runCatching { DeviceMarketName.getMarketName(context) }.onFailure { NativeErrorLog.record(it, "AndroidDeviceCompatibilityChannel") }.getOrNull(),
-            ),
-            "osName" to safeText(runCatching { DeviceOs.getOsName() }.onFailure { NativeErrorLog.record(it, "AndroidDeviceCompatibilityChannel") }.getOrNull()),
-            "osVersionName" to safeText(
-                runCatching { DeviceOs.getOsVersionName() }.onFailure { NativeErrorLog.record(it, "AndroidDeviceCompatibilityChannel") }.getOrNull(),
-            ),
-            "osMajorVersion" to osMajorVersion,
-            "androidSdkInt" to Build.VERSION.SDK_INT,
-        )
-    }
+    /** Legacy map shape, built from the shared profile source. */
+    fun profile(context: Context): Map<String, Any?> =
+        DeviceCompatProfileSource.snapshot(context).toLegacyMap()
 
-    private fun supportsFeature(feature: String?): Boolean {
+    fun supportsFeature(feature: String?): Boolean {
         val check = feature?.takeIf(::isKnownFeature)?.let { featureChecks[it] }
             ?: return false
         return safeBoolean(check)
@@ -100,14 +87,5 @@ object AndroidDeviceCompatibilityChannel {
 
     private fun safeBoolean(check: () -> Boolean): Boolean {
         return runCatching { check() }.onFailure { NativeErrorLog.record(it, "AndroidDeviceCompatibilityChannel") }.getOrDefault(false)
-    }
-
-    private fun safeText(value: String?): String? {
-        val normalized = value
-            ?.trim()
-            ?.replace(Regex("[\\u0000-\\u001F\\u007F]"), " ")
-            ?.take(128)
-            ?.takeIf { it.isNotBlank() }
-        return normalized
     }
 }

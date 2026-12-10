@@ -62,6 +62,8 @@ dev_dependencies:
     sdk: flutter
   flutter_lints: ^5.0.0
   flutter_launcher_icons: ^0.14.0
+  # 类型化 Flutter↔Kotlin 桥接的代码生成器；只在生成期使用，不进入运行时依赖。
+  pigeon: 30.0.4
 
 flutter:
   uses-material-design: true

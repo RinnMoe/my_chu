@@ -1,5 +1,7 @@
 package moe.rinn.mychu
 
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -7,10 +9,12 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import moe.rinn.mychu.shared.SharedAppContainer
+import moe.rinn.mychu.typed.ProfileReadWorker
 
 /**
  * Process-level composition root (RIN-25 / M1.1).
@@ -25,6 +29,10 @@ import moe.rinn.mychu.shared.SharedAppContainer
  * Dependencies are constructor-injected so the graph stays unit-testable on the
  * JVM without introducing a DI framework.
  *
+ * The blocking device-profile read is bounded here as well ([profileReadWorker]
+ * plus [profileWaiterScope] for its wait): the budget is process state, so
+ * rebuilding an Engine cannot reset it.
+ *
  * Production Android processes do not rely on `Application.onTerminate()`; [close]
  * provides an explicit, idempotent teardown boundary for tests and controlled
  * shutdown.
@@ -35,9 +43,44 @@ class AppContainer(
     val sharedContainer: SharedAppContainer = SharedAppContainer(),
     dispatcher: CoroutineDispatcher = Dispatchers.IO,
     val hostEngineLifecycle: HostEngineLifecycle = HostEngineLifecycle(),
+    profileWaiterDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
 ) {
     /** Process scope. Engine and Activity teardown must never cancel it. */
     val applicationScope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatcher)
+
+    /**
+     * Dispatch for the blocking profile read only.
+     *
+     * Exactly as many threads as the worker admits, so an admitted read starts
+     * immediately and a read blocked in the native call never occupies a slot that
+     * widget snapshots or update work need from [applicationScope].
+     */
+    private val profileReadExecutor: ExecutorService = Executors.newFixedThreadPool(
+        ProfileReadWorker.DEFAULT_CAPACITY,
+    ) { runnable -> Thread(runnable, PROFILE_READ_THREAD_NAME).apply { isDaemon = true } }
+
+    /**
+     * Process-wide reader for the blocking `DeviceCompat` profile read.
+     *
+     * Deliberately owned here and not by one Engine: a read that is still blocked
+     * inside the synchronous native call keeps its thread after the Engine that
+     * asked for it is gone, so a rebuilt Engine must inherit the same budget
+     * instead of starting with a fresh one.
+     */
+    internal val profileReadWorker: ProfileReadWorker = ProfileReadWorker(
+        scope = applicationScope,
+        dispatcher = profileReadExecutor.asCoroutineDispatcher(),
+    )
+
+    /**
+     * Main-thread scope for the wait and settlement of one profile read.
+     *
+     * The blocking read never runs here: the wait is suspend-only, so no blocked
+     * reader can starve it. The budget itself is anchored to the request's
+     * reception instant, not to this scope's scheduling.
+     */
+    val profileWaiterScope: CoroutineScope =
+        CoroutineScope(SupervisorJob() + profileWaiterDispatcher)
 
     /** Single-consumer FIFO coordinator for desktop widget snapshot writes. */
     val desktopWidgetPublisher: DesktopWidgetPublishCoordinator =
@@ -54,8 +97,9 @@ class AppContainer(
     val isClosed: Boolean get() = synchronized(closeLock) { closed }
 
     /**
-     * Releases any active host binding first, then stops the widget queue,
-     * cancels [applicationScope], and closes [sharedContainer].
+     * Releases any active host binding first, then stops the widget queue, cancels
+     * [profileWaiterScope], refuses new profile reads, cancels [applicationScope],
+     * and closes [sharedContainer].
      *
      * Idempotent: only the first call performs teardown and returns `true`.
      */
@@ -71,9 +115,18 @@ class AppContainer(
         if (!first) return false
         hostEngineLifecycle.detach()
         desktopWidgetPublisher.close()
+        // A shut-down dispatcher refuses new reads without pretending that a
+        // still-blocked native call was interrupted; its thread keeps running
+        // until `DeviceCompat` returns.
+        profileWaiterScope.cancel()
+        profileReadExecutor.shutdown()
         applicationScope.cancel()
         sharedContainer.close()
         return true
+    }
+
+    private companion object {
+        const val PROFILE_READ_THREAD_NAME = "mychu-profile-read"
     }
 }
 
