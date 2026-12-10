@@ -56,6 +56,11 @@ import UserNotifications
     ) {
       MyCHUAppLaunchPlugin.register(with: appLaunchRegistrar)
     }
+    if let environmentRegistrar = engineBridge.pluginRegistry.registrar(
+      forPlugin: "MyCHUHostEnvironmentPlugin"
+    ) {
+      MyCHUHostEnvironmentPlugin.register(with: environmentRegistrar)
+    }
     guard let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "MyCHUFileSavePlugin") else {
       return
     }
@@ -75,6 +80,34 @@ import UserNotifications
         forPlugin: "MyCHUGlassPlugin"
       ) {
       MyCHUGlassPlugin.register(with: glassRegistrar)
+    }
+  }
+}
+
+/// Reports host facts that Dart cannot observe, such as an iOS build running on
+/// a Mac (PlayCover sideloads or "Designed for iPad"), where an ad-hoc signature
+/// leaves the keychain without the entitlements it needs.
+final class MyCHUHostEnvironmentPlugin: NSObject, FlutterPlugin {
+  static func register(with registrar: FlutterPluginRegistrar) {
+    registrar.addMethodCallDelegate(
+      MyCHUHostEnvironmentPlugin(),
+      channel: FlutterMethodChannel(
+        name: "mychu/host_environment",
+        binaryMessenger: registrar.messenger()
+      )
+    )
+  }
+
+  func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    switch call.method {
+    case "isiOSAppOnMac":
+      if #available(iOS 14.0, *) {
+        result(ProcessInfo.processInfo.isiOSAppOnMac || ProcessInfo.processInfo.isMacCatalystApp)
+      } else {
+        result(false)
+      }
+    default:
+      result(FlutterMethodNotImplemented)
     }
   }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../pages/login_page.dart';
 import '../services/auth_lifecycle_service.dart';
+import '../services/host_auth_coordinator.dart';
 import '../services/host_auth_state.dart';
 import '../services/privacy_agreement_service.dart';
 
@@ -14,11 +15,23 @@ class HostLogin {
   static Future<bool> open(BuildContext context) =>
       _pending ??= _open(context).whenComplete(() => _pending = null);
 
+  static bool get _storageUnavailable =>
+      HostAuthState.snapshot.value.status == HostAuthStatus.storageError;
+
   static Future<bool> _open(BuildContext context) async {
-    if (!await PrivacyAgreementService.isAccepted() ||
-        !context.mounted ||
-        HostAuthState.snapshot.value.status == HostAuthStatus.storageError) {
+    if (!await PrivacyAgreementService.isAccepted() || !context.mounted) {
       return false;
+    }
+    if (_storageUnavailable) {
+      // 账号存储读写失败时先重试一次；仍失败则明确告知，而不是静默无响应。
+      await HostAuthCoordinator.retry();
+      if (!context.mounted) return false;
+      if (_storageUnavailable) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(content: Text('账号存储暂时不可用，无法登录，请重启应用后重试')),
+        );
+        return false;
+      }
     }
     await (debugPrepare ?? AuthLifecycleService.prepareInteractiveLogin)();
     if (!context.mounted) return false;
