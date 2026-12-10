@@ -75,6 +75,32 @@ Android 用常驻通知承载"即将上课/上课中"；iOS 用 Live Activity �
 - Debug 固件（`startDeveloperTest`/`stopDeveloperTest`）对齐
   `CourseLiveDeveloperTest.kt`，仅 Debug 构建可用。
 
+## 在 Mac 上运行 iOS 版（PlayCover 等）
+
+通过 PlayCover 等方式侧载到 Apple Silicon Mac 的 iOS 应用是 ad-hoc 签名，没有
+`application-identifier` 与钥匙串访问组权限，所有钥匙串写入都会失败
+（`errSecMissingEntitlement`，-34018）。账号迁移因此失败，“登录校园账号”无响应。
+
+`lib/services/secure_storage_fallback.dart` 只在同时满足以下条件时启用兜底：
+
+1. 运行在 iOS 上，且 `ProcessInfo.isiOSAppOnMac` 为真；
+2. 实际写一次钥匙串，确认返回 -34018。
+
+iPhone / iPad 真机与正常签名的运行永远继续使用钥匙串。兜底时，
+`flutter_secure_storage` 的平台实现被替换为应用容器内的单个 JSON 文件
+（`Application Support/secure_storage_fallback.json`）：
+
+- 文件权限为 `0600` 并排除备份；
+- 若 Secure Enclave 可用（自检“创建密钥 → 加密 → 解密”通过），内容用绑定本机
+  Secure Enclave 的 P-256 密钥做 ECIES（ECDH + HKDF-SHA256 + AES-GCM）加密，
+  实现见 `ios/Runner/AppDelegate.swift` 的 `MyCHUSecureEnclaveSealer`；
+- 不可用时（如无 T2 的 Intel Mac）保存为明文 JSON，仅靠文件权限保护；
+- 旧的明文文件在下次启动时自动升级为加密文件；无法解开（换设备、损坏）时视为
+  没有会话，用户重新登录即可。
+
+保护范围：能防止文件被复制到其他设备（备份恢复、磁盘镜像、误传）。它**不能**防御
+本机上已经能读取应用容器的软件，这与浏览器在无主密码时保存密码的保护强度相当。
+
 ## 通道一览
 
 | 通道 | iOS 支持 | 备注 |
