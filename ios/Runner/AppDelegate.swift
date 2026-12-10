@@ -1,3 +1,4 @@
+import CryptoKit
 import Flutter
 import UIKit
 import UserNotifications
@@ -84,9 +85,71 @@ import UserNotifications
   }
 }
 
-/// Reports host facts that Dart cannot observe, such as an iOS build running on
-/// a Mac (PlayCover sideloads or "Designed for iPad"), where an ad-hoc signature
-/// leaves the keychain without the entitlements it needs.
+// MARK: SECURE-ENCLAVE-SEALER-BEGIN (compiled standalone by tool tests; keep self-contained)
+/// Seals data to a Secure Enclave P-256 key without touching the keychain.
+///
+/// Scheme: ECIES. `seal` needs only the public key (ephemeral ECDH + HKDF +
+/// AES-GCM); `open` asks the Secure Enclave to complete the key agreement. The
+/// key blob (`dataRepresentation`) is wrapped by the Secure Enclave and is only
+/// usable on this device, so a copied file or backup cannot be opened elsewhere.
+/// It is not bound to this app's identity: it does not stop software that can
+/// already read the app container on the same device.
+enum MyCHUSecureEnclaveSealer {
+  enum SealError: Error { case unavailable, malformed }
+
+  private static let info = Data("mychu.secure-storage.v1".utf8)
+  private static let publicKeyLength = 65  // ANSI X9.63 uncompressed P-256 point
+  private static let gcmOverhead = 12 + 16  // nonce + tag
+
+  static var isAvailable: Bool { SecureEnclave.isAvailable }
+
+  static func createKey() throws -> (blob: Data, publicKey: Data) {
+    guard isAvailable else { throw SealError.unavailable }
+    let key = try SecureEnclave.P256.KeyAgreement.PrivateKey()
+    return (key.dataRepresentation, key.publicKey.x963Representation)
+  }
+
+  static func seal(plaintext: Data, recipientPublicKey: Data) throws -> Data {
+    let recipient = try P256.KeyAgreement.PublicKey(x963Representation: recipientPublicKey)
+    let ephemeral = P256.KeyAgreement.PrivateKey()
+    let ephemeralPublic = ephemeral.publicKey.x963Representation
+    let secret = try ephemeral.sharedSecretFromKeyAgreement(with: recipient)
+    let key = secret.hkdfDerivedSymmetricKey(
+      using: SHA256.self,
+      salt: ephemeralPublic + recipientPublicKey,
+      sharedInfo: info,
+      outputByteCount: 32
+    )
+    guard let combined = try AES.GCM.seal(plaintext, using: key).combined else {
+      throw SealError.malformed
+    }
+    return ephemeralPublic + combined
+  }
+
+  static func open(sealed: Data, keyBlob: Data) throws -> Data {
+    guard sealed.count > publicKeyLength + gcmOverhead else { throw SealError.malformed }
+    let key = try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: keyBlob)
+    let ephemeralPublic = Data(sealed.prefix(publicKeyLength))
+    let ephemeral = try P256.KeyAgreement.PublicKey(x963Representation: ephemeralPublic)
+    let secret = try key.sharedSecretFromKeyAgreement(with: ephemeral)
+    let symmetric = secret.hkdfDerivedSymmetricKey(
+      using: SHA256.self,
+      salt: ephemeralPublic + key.publicKey.x963Representation,
+      sharedInfo: info,
+      outputByteCount: 32
+    )
+    let box = try AES.GCM.SealedBox(combined: Data(sealed.dropFirst(publicKeyLength)))
+    return try AES.GCM.open(box, using: symmetric)
+  }
+}
+// MARK: SECURE-ENCLAVE-SEALER-END
+
+/// Reports host facts that Dart cannot observe, and hosts small native helpers
+/// for the Mac-only secure-storage fallback.
+///
+/// An iOS build running on a Mac (PlayCover sideloads or "Designed for iPad") is
+/// ad-hoc signed and lacks the entitlements the keychain needs, so the Dart side
+/// stores secrets in an app-container file sealed by the Secure Enclave instead.
 final class MyCHUHostEnvironmentPlugin: NSObject, FlutterPlugin {
   static func register(with registrar: FlutterPluginRegistrar) {
     registrar.addMethodCallDelegate(
@@ -99,6 +162,13 @@ final class MyCHUHostEnvironmentPlugin: NSObject, FlutterPlugin {
   }
 
   func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    let arguments = call.arguments as? [String: Any]
+    func bytes(_ name: String) -> Data? { (arguments?[name] as? FlutterStandardTypedData)?.data }
+    func typed(_ data: Data) -> FlutterStandardTypedData { FlutterStandardTypedData(bytes: data) }
+    func fail(_ error: Error) {
+      result(FlutterError(code: "secure_enclave", message: "\(error)", details: nil))
+    }
+
     switch call.method {
     case "isiOSAppOnMac":
       if #available(iOS 14.0, *) {
@@ -106,6 +176,43 @@ final class MyCHUHostEnvironmentPlugin: NSObject, FlutterPlugin {
       } else {
         result(false)
       }
+    case "secureEnclaveAvailable":
+      result(MyCHUSecureEnclaveSealer.isAvailable)
+    case "secureEnclaveCreateKey":
+      do {
+        let key = try MyCHUSecureEnclaveSealer.createKey()
+        result(["blob": typed(key.blob), "publicKey": typed(key.publicKey)])
+      } catch { fail(error) }
+    case "secureEnclaveSeal":
+      guard let publicKey = bytes("publicKey"), let plaintext = bytes("plaintext") else {
+        result(FlutterError(code: "bad_arguments", message: nil, details: nil))
+        return
+      }
+      do {
+        result(typed(try MyCHUSecureEnclaveSealer.seal(plaintext: plaintext, recipientPublicKey: publicKey)))
+      } catch { fail(error) }
+    case "secureEnclaveOpen":
+      guard let keyBlob = bytes("keyBlob"), let sealed = bytes("sealed") else {
+        result(FlutterError(code: "bad_arguments", message: nil, details: nil))
+        return
+      }
+      do {
+        result(typed(try MyCHUSecureEnclaveSealer.open(sealed: sealed, keyBlob: keyBlob)))
+      } catch { fail(error) }
+    case "protectFile":
+      // Owner-only permissions and no Time Machine / iCloud backup.
+      guard let path = arguments?["path"] as? String else {
+        result(FlutterError(code: "bad_arguments", message: nil, details: nil))
+        return
+      }
+      do {
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+        var url = URL(fileURLWithPath: path)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try url.setResourceValues(values)
+        result(true)
+      } catch { fail(error) }
     default:
       result(FlutterMethodNotImplemented)
     }
