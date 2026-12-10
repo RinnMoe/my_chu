@@ -2,8 +2,15 @@ import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 import "package:liquid_glass_widgets/liquid_glass_widgets.dart";
 
+import "../services/host_platform.dart";
 import "../theme/system_ui_style.dart";
 import "glass_surface.dart";
+
+/// “功能”“选项”这类一级页面是否隐藏玻璃标题。
+///
+/// iOS（含 Mac 上运行的 iOS 版）的玻璃标题栏会遮挡首屏内容，这些页面在 iOS 上
+/// 不显示标题，内容让开系统安全区；Android 保持原有标题栏。
+bool get hidesGlassPageTitle => HostPlatform.current == HostPlatform.ios;
 
 /// 贴边直角玻璃标题栏。
 ///

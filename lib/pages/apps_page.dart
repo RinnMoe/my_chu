@@ -72,14 +72,20 @@ class _AppsPageState extends State<AppsPage> {
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     return Scaffold(
       body: SafeArea(
-        top: false,
+        // iOS 不显示页面标题，顶部让开系统安全区；其余平台由玻璃标题栏占位。
+        top: hidesGlassPageTitle,
         bottom: false,
         child: CustomScrollView(
           key: const PageStorageKey<String>('feature-catalog-category'),
           slivers: [
-            const AppGlassSliverAppBar(title: '功能'),
+            if (!hidesGlassPageTitle) const AppGlassSliverAppBar(title: '功能'),
             SliverPadding(
-              padding: EdgeInsets.fromLTRB(16, 4, 16, 24 + bottomInset),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                hidesGlassPageTitle ? 16 : 4,
+                16,
+                24 + bottomInset,
+              ),
               sliver: SliverToBoxAdapter(child: _buildCatalogBody()),
             ),
           ],
