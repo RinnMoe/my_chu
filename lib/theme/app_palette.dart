@@ -2,7 +2,7 @@
 ///
 /// 以长安大学品牌深蓝 [#0A5CAD] 为种子，按 Material 3 生成完整色板：
 /// 五组色调阶梯（主色 / 次色 / 强调色 / 中性 / 错误）、明暗两套 ColorScheme、
-/// 语义状态色与品牌渐变。设计依据见 doc/core/interaction_design.md（深蓝 + 浅蓝
+/// 语义状态色与品牌渐变。设计依据见 doc/product/design-principles.md（深蓝 + 浅蓝
 /// #E5EEFF、暖白背景、深灰正文；深色模式为浅蓝主色 + 深蓝容器）。
 library;
 

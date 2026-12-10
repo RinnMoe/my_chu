@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'ai_assistant/ai_assistant_app.dart';
 import 'wozaichangda/wozaichangda_page.dart';
 import 'app.dart';
 import 'academic_affairs/academic_exams_app.dart';
@@ -9,13 +10,19 @@ import 'academic_calendar/academic_calendar_app.dart';
 import 'academic_affairs/academic_syllabus_app.dart';
 import 'academic_web/academic_web_app.dart';
 import 'charging_pile/charging_pile_app.dart';
+import 'chuxiaomai/chuxiaomai_app.dart';
+import 'dorm_electricity/dorm_electricity_app.dart';
+import 'plate_report/plate_report_app.dart';
 import 'classroom_usage/classroom_usage_app.dart';
 import 'smart_socket_yundaren/smart_socket_yundaren_app.dart';
 import 'classroom_recording/classroom_recording_app.dart';
+import 'course_space/course_space_app.dart';
 import 'commuter_bus/commuter_bus_app.dart';
+import 'computer_clinic/computer_clinic_app.dart';
 import 'experiment_course_selection/experiment_course_selection_app.dart';
 import 'fitness_test/fitness_test_app.dart';
 import 'library/library_app.dart';
+import 'mail/mail_app.dart';
 import 'parcel_identity_code/parcel_identity_code_app.dart';
 import 'portal_notices/portal_notices_app.dart';
 import 'portal_personal/portal_personal_app.dart';
@@ -48,8 +55,10 @@ class AppRegistry {
     academicSyllabusApp,
     classroomUsageApp,
     classroomRecordingApp,
+    courseSpaceApp,
     commuterBusApp,
     libraryApp,
+    mailApp,
     academicWebApp,
     experimentCourseSelectionApp,
     qualityAssuranceApp,
@@ -68,6 +77,11 @@ class AppRegistry {
     parcelIdentityCodeApp,
     smartSocketYundarenApp,
     chargingPileApp,
+    plateReportApp,
+    dormElectricityApp,
+    computerClinicApp,
+    chuxiaomaiApp,
+    aiAssistantApp,
   ];
 
   static AppDefinition? builtInById(String id) {

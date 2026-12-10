@@ -2,27 +2,28 @@ package moe.rinn.mychu.desktopwidgets
 
 import android.content.Context
 import android.content.Intent
-import java.time.Instant
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.LocalContext
 import androidx.glance.LocalSize
-import androidx.glance.GlanceTheme
-import androidx.glance.background
-import androidx.compose.ui.unit.DpSize
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
+import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
-import androidx.glance.appwidget.components.Scaffold
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.lazy.LazyColumn
 import androidx.glance.appwidget.lazy.items
-import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.provideContent
+import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
@@ -32,160 +33,241 @@ import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
+import androidx.glance.layout.size
 import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
+import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import moe.rinn.mychu.MainActivity
-import moe.rinn.mychu.R
-import org.json.JSONObject
+import moe.rinn.mychu.NativeErrorLog
+
+internal val TODAY_SCHEDULE_RESPONSIVE_SIZES: Set<DpSize> = setOf(
+    DpSize(110.dp, 110.dp),
+    DpSize(250.dp, 110.dp),
+    DpSize(250.dp, 180.dp),
+    DpSize(300.dp, 220.dp),
+    DpSize(300.dp, 290.dp),
+)
+
+internal enum class TodayScheduleBodyMode {
+    COMPACT_SQUARE,
+    STANDARD_LIST,
+}
+
+internal data class TodayScheduleLayoutPlan(
+    val mode: TodayScheduleBodyMode,
+    val compactCards: Boolean,
+    val maxCardCount: Int,
+)
+
+internal typealias TodayScheduleVisibleSlice = StaticCourseSlice
+
+/**
+ * Resolves the responsive body mode and card budget for a given widget bucket.
+ */
+internal fun resolveTodayScheduleLayout(
+    widthDp: Float,
+    heightDp: Float,
+    courseCount: Int,
+): TodayScheduleLayoutPlan {
+    if (widthDp < 200f && heightDp < 180f) {
+        return TodayScheduleLayoutPlan(
+            mode = TodayScheduleBodyMode.COMPACT_SQUARE,
+            compactCards = true,
+            maxCardCount = 1,
+        )
+    }
+    val maxCardCount = when {
+        heightDp < 180f -> 1
+        heightDp < 220f -> 2
+        heightDp < 290f -> 3
+        else -> 4
+    }
+    val compactCards = heightDp < 180f ||
+        courseCount > maxCardCount ||
+        (heightDp < 290f && maxCardCount >= 3 && courseCount >= 3)
+    return TodayScheduleLayoutPlan(
+        mode = TodayScheduleBodyMode.STANDARD_LIST,
+        compactCards = compactCards,
+        maxCardCount = maxCardCount,
+    )
+}
+
+/**
+ * Slices visible course cards and optional overflow summary within container limits.
+ */
+internal fun sliceTodayCoursesForLayout(
+    courses: List<TodayScheduleCourse>,
+    plan: TodayScheduleLayoutPlan,
+): TodayScheduleVisibleSlice = sliceStaticCourses(courses, plan.maxCardCount)
 
 internal class TodayScheduleWidget : GlanceAppWidget() {
-    override val sizeMode: SizeMode = SizeMode.Responsive(
-        setOf(
-            DpSize(110.dp, 110.dp),
-            DpSize(180.dp, 110.dp),
-            DpSize(300.dp, 110.dp),
-            DpSize(300.dp, 160.dp),
-            DpSize(300.dp, 220.dp),
-        ),
-    )
+    override val sizeMode: SizeMode = SizeMode.Responsive(TODAY_SCHEDULE_RESPONSIVE_SIZES)
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val now = Instant.now()
-        val data = withContext(Dispatchers.IO) {
-            WidgetSnapshotStore(context.applicationContext).readToday(now)
+        val appContext = context.applicationContext
+        val startVersion = DesktopWidgetSnapshotBus.state.value.version
+        val initialNow = Instant.now()
+        val initialRaw = withContext(Dispatchers.IO) {
+            WidgetSnapshotStore(appContext).readRawSnapshot()
         }
         try {
-            DesktopWidgetScheduler.schedule(context.applicationContext, now)
-        } catch (_: RuntimeException) {
-            // Alarm scheduling is best-effort; the widget can still render cached courses.
+            DesktopWidgetScheduler.schedule(appContext, initialNow)
+        } catch (diagnosticError: Exception) {
+            NativeErrorLog.record(diagnosticError, "TodayScheduleWidget")
         }
         provideContent {
-            TodayScheduleContent(data)
+            val pulse by DesktopWidgetSnapshotBus.state.collectAsState()
+            val effectiveNow = if (pulse.version > startVersion) pulse.now else initialNow
+            val effectiveRaw = if (pulse.version > startVersion) pulse.raw else initialRaw
+            val data = remember(effectiveRaw, effectiveNow) {
+                WidgetSnapshotStore.parseToday(effectiveRaw, effectiveNow)
+            }
+            TodayScheduleContent(data = data, now = effectiveNow)
         }
     }
 }
 
 internal class TodayScheduleWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget = TodayScheduleWidget()
+
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         super.onDeleted(context, appWidgetIds)
-        runCatching { DesktopWidgetScheduler.schedule(context.applicationContext) }
+        DesktopWidgetScheduler.scheduleOffMainThread(context, "TodayScheduleWidget")
     }
 }
 
-@androidx.compose.runtime.Composable
-private fun TodayScheduleContent(data: TodayScheduleWidgetData) {
+@Composable
+private fun TodayScheduleContent(
+    data: TodayScheduleWidgetData,
+    now: Instant,
+) {
     val context = LocalContext.current
-    val scheduleRequest = JSONObject()
-        .put("schemaVersion", 1)
-        .put("targetId", "feature.academic.schedule")
-        .toString()
-    val openSchedule = Intent(context, MainActivity::class.java).apply {
-        action = MainActivity.ACTION_OPEN_WIDGET_TARGET
-        setData(android.net.Uri.parse("mychu-widget://shortcut/feature.academic.schedule"))
-        putExtra(MainActivity.EXTRA_WIDGET_LAUNCH_REQUEST, scheduleRequest)
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-    }
-    val compact = LocalSize.current.width < 180.dp
+    val openSchedule = DesktopWidgetTargets.scheduleIntent(context)
     val scheduleClick = actionStartActivity(openSchedule, actionParametersOf())
-    val weekday = listOf("一", "二", "三", "四", "五", "六", "日")[data.businessDate.dayOfWeek.value - 1]
-    val dateLabel = "${data.businessDate.monthValue}.${data.businessDate.dayOfMonth} 周$weekday"
+    val size = LocalSize.current
+    val showingTomorrow = data.status == TodayScheduleStatus.READY &&
+        data.allEndedToday &&
+        data.style.showTomorrowWhenDone &&
+        data.tomorrowCourses.isNotEmpty()
+    val activeCourses = if (showingTomorrow) data.tomorrowCourses else data.courses
+    val displayDate = if (showingTomorrow) data.tomorrowDate else data.businessDate
+    val activeSource = if (showingTomorrow) data.tomorrowSourceLabel else data.sourceLabel
+    val displayCount = activeCourses.size
+    val compatibilityMode = data.style.compatibilityMode
+    val layoutPlan = resolveTodayScheduleLayout(
+        widthDp = size.width.value,
+        heightDp = size.height.value,
+        courseCount = activeCourses.size,
+    )
+    val compactSquare = layoutPlan.mode == TodayScheduleBodyMode.COMPACT_SQUARE
+    val shortHeight = size.height < 180.dp
+    val useStaticStandard = compatibilityMode && !compactSquare
+    val denseLayout = compactSquare || (useStaticStandard && (shortHeight || layoutPlan.compactCards))
 
-    GlanceTheme {
-        Scaffold(
-            modifier = GlanceModifier.fillMaxSize(),
-            backgroundColor = GlanceTheme.colors.widgetBackground,
-            horizontalPadding = if (compact) 10.dp else 16.dp,
+    WidgetSurfaceScaffold(
+        style = data.style,
+        horizontalPadding = if (compactSquare) 12.dp else 14.dp,
+    ) {
+        Column(
+            modifier = GlanceModifier
+                .fillMaxSize()
+                .clickable(scheduleClick)
+                .padding(vertical = if (denseLayout) 10.dp else 12.dp),
+            verticalAlignment = Alignment.Top,
         ) {
-            if (data.status == TodayScheduleStatus.READY && data.courses.isEmpty()) {
-                Column(
-                    modifier = GlanceModifier.fillMaxSize().clickable(scheduleClick),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "今天没有课程",
-                        style = TextStyle(
-                            color = GlanceTheme.colors.onSurfaceVariant,
-                            fontSize = if (compact) 13.sp else 16.sp,
-                        ),
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = dateLabel,
-                        style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 10.sp),
-                        maxLines = 1,
-                    )
-                }
+            if (compactSquare) {
+                CompactTodayHeader(
+                    dateLabel = formatCompactDate(displayDate),
+                    weekdayOnly = weekdayLabel(displayDate),
+                    showingTomorrow = showingTomorrow,
+                    sourceLabel = activeSource,
+                )
             } else {
-                Column(
+                StandardTodayHeader(
+                    date = displayDate,
+                    termPhase = data.termPhase,
+                    status = data.status,
+                    courseCount = displayCount,
+                    showingTomorrow = showingTomorrow,
+                    sourceLabel = activeSource,
+                    compact = useStaticStandard && shortHeight,
+                )
+            }
+
+            Spacer(
+                GlanceModifier.height(
+                    when {
+                        useStaticStandard && denseLayout -> 6.dp
+                        compactSquare -> 8.dp
+                        else -> 9.dp
+                    },
+                ),
+            )
+
+            if (data.status != TodayScheduleStatus.READY) {
+                val (message, cta) = unavailableStatusCopy(data.status)
+                WidgetEmptyState(
+                    message = message,
+                    ctaLabel = cta,
+                    compact = compactSquare,
+                    openSchedule = openSchedule,
+                    modifier = GlanceModifier.defaultWeight(),
+                )
+            } else if (activeCourses.isEmpty()) {
+                val emptyState = resolveTodayEmptyCopy(data, showingTomorrow)
+                WidgetEmptyState(
+                    message = emptyState.first,
+                    subtitle = emptyState.second,
+                    compact = compactSquare,
+                    openSchedule = openSchedule,
+                    modifier = GlanceModifier.defaultWeight(),
+                )
+            } else if (compactSquare) {
+                CompactSquareBody(
+                    courses = activeCourses,
+                    style = data.style,
+                    now = if (showingTomorrow) null else now,
+                    openSchedule = openSchedule,
+                )
+            } else if (compatibilityMode) {
+                StandardTodayBody(
+                    courses = activeCourses,
+                    style = data.style,
+                    now = if (showingTomorrow) null else now,
+                    layout = layoutPlan,
+                    openSchedule = openSchedule,
+                )
+            } else {
+                LazyColumn(
                     modifier = GlanceModifier
-                        .fillMaxSize()
-                        .clickable(scheduleClick)
-                        .padding(vertical = 5.dp),
-                    verticalAlignment = Alignment.Top,
+                        .fillMaxWidth()
+                        .defaultWeight(),
                 ) {
-                    Row(
-                        modifier = GlanceModifier
-                            .fillMaxWidth()
-                            .clickable(scheduleClick),
-                        verticalAlignment = Alignment.Bottom,
-                    ) {
-                        Text(
-                            text = dateLabel,
-                            modifier = GlanceModifier.defaultWeight(),
-                            style = TextStyle(
-                                color = GlanceTheme.colors.onSurface,
-                                fontSize = if (compact) 12.sp else 14.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            maxLines = 1,
-                        )
-                        if (data.status == TodayScheduleStatus.READY) {
-                            Text(
-                                text = "${data.courses.size}节课",
-                                style = TextStyle(
-                                    color = GlanceTheme.colors.secondary,
-                                    fontSize = if (compact) 11.sp else 12.sp,
-                                ),
-                                maxLines = 1,
+                    items(
+                        items = activeCourses,
+                        itemId = { course ->
+                            listOf(
+                                course.courseName,
+                                course.location,
+                                course.displayTime,
+                                course.startPeriod,
+                                course.endPeriod,
+                                showingTomorrow,
+                            ).joinToString("|").hashCode().toLong()
+                        },
+                    ) { course ->
+                        Column(modifier = GlanceModifier.fillMaxWidth()) {
+                            WidgetCourseCardRow(
+                                course = course,
+                                style = data.style,
+                                ongoing = !showingTomorrow && course.isOngoing(now),
+                                compact = shortHeight,
+                                openSchedule = openSchedule,
                             )
-                        }
-                    }
-                    Spacer(GlanceModifier.height(if (compact) 6.dp else 8.dp))
-                    when (data.status) {
-                        TodayScheduleStatus.SIGNED_OUT ->
-                            EmptyMessage("登录后显示今日课表", compact, openSchedule)
-                        TodayScheduleStatus.NO_SCHEDULE ->
-                            EmptyMessage("暂无课表，打开 MyCHU 获取", compact, openSchedule)
-                        TodayScheduleStatus.CALENDAR_UNAVAILABLE ->
-                            EmptyMessage("课表日期信息暂不可用", compact, openSchedule)
-                        TodayScheduleStatus.UNAVAILABLE ->
-                            EmptyMessage("打开 MyCHU 同步今日课表", compact, openSchedule)
-                        TodayScheduleStatus.READY -> {
-                            LazyColumn(
-                                modifier = GlanceModifier
-                                    .fillMaxWidth()
-                                    .defaultWeight(),
-                            ) {
-                                items(
-                                    items = data.courses,
-                                    itemId = { course ->
-                                        listOf(
-                                            course.courseName,
-                                            course.location,
-                                            course.startPeriod,
-                                            course.endPeriod,
-                                        ).joinToString("|").hashCode().toLong()
-                                    },
-                                ) { course ->
-                                    CourseRow(course, compact, openSchedule)
-                                }
-                            }
+                            Spacer(GlanceModifier.height(6.dp))
                         }
                     }
                 }
@@ -194,79 +276,272 @@ private fun TodayScheduleContent(data: TodayScheduleWidgetData) {
     }
 }
 
-@androidx.compose.runtime.Composable
-private fun CourseRow(
-    course: TodayScheduleCourse,
-    compact: Boolean,
-    openSchedule: Intent,
+@Composable
+private fun CompactTodayHeader(
+    dateLabel: String,
+    weekdayOnly: String,
+    showingTomorrow: Boolean,
+    sourceLabel: String?,
 ) {
-    val metadataStyle = TextStyle(
-        color = GlanceTheme.colors.onSurfaceVariant,
-        fontSize = if (compact) 10.sp else 11.sp,
-    )
     Row(
-        modifier = GlanceModifier
-            .fillMaxWidth()
-            .height(48.dp)
-            .clickable(actionStartActivity(openSchedule, actionParametersOf())),
+        modifier = GlanceModifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Spacer(
-            modifier = GlanceModifier
-                .width(3.dp)
-                .height(36.dp)
-                .background(GlanceTheme.colors.primary)
-                .cornerRadius(2.dp),
-        )
-        Column(
-            modifier = GlanceModifier
-                .defaultWeight()
-                .padding(start = if (compact) 8.dp else 10.dp),
+        Row(
+            modifier = GlanceModifier.defaultWeight(),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = course.courseName,
+                text = if (showingTomorrow) "明 $dateLabel" else "$dateLabel $weekdayOnly",
                 style = TextStyle(
-                    color = GlanceTheme.colors.onSurface,
-                    fontSize = if (compact) 12.sp else 14.sp,
-                    fontWeight = FontWeight.Medium,
+                    color = if (showingTomorrow) DesktopWidgetColors.primary else DesktopWidgetColors.onSurface,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
                 ),
                 maxLines = 1,
             )
-            Row(modifier = GlanceModifier.fillMaxWidth()) {
-                if (course.location.isNotBlank()) {
-                    Text(
-                        text = course.location,
-                        modifier = GlanceModifier.defaultWeight(),
-                        style = metadataStyle,
-                        maxLines = 1,
-                    )
-                    Spacer(GlanceModifier.width(4.dp))
-                }
+            if (sourceLabel != null && !showingTomorrow) {
+                Spacer(GlanceModifier.width(4.dp))
                 Text(
-                    text = course.displayTime,
-                    style = metadataStyle,
+                    text = sourceLabel,
+                    style = TextStyle(
+                        color = DesktopWidgetColors.onSurfaceVariant,
+                        fontSize = 9.5.sp,
+                    ),
                     maxLines = 1,
                 )
             }
         }
+        Spacer(GlanceModifier.width(4.dp))
+        WidgetSettingsButton(
+            targetId = DesktopWidgetTargets.SETTINGS_TODAY,
+            compact = true,
+        )
     }
 }
 
-@androidx.compose.runtime.Composable
-private fun EmptyMessage(
-    message: String,
-    compact: Boolean,
+@Composable
+private fun StandardTodayHeader(
+    date: java.time.LocalDate,
+    termPhase: TermPhase,
+    status: TodayScheduleStatus,
+    courseCount: Int,
+    showingTomorrow: Boolean,
+    sourceLabel: String?,
+    compact: Boolean = false,
+) {
+    Row(
+        modifier = GlanceModifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = GlanceModifier.defaultWeight(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = formatWidgetDate(date),
+                style = TextStyle(
+                    color = DesktopWidgetColors.onSurface,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                ),
+                maxLines = 1,
+            )
+            val weekBadge = when {
+                showingTomorrow -> "今天上完啦 · 明天"
+                termPhase is TermPhase.InTerm -> "第${termPhase.currentWeek}周"
+                termPhase is TermPhase.BeforeTerm -> "${termPhase.daysUntilStart}天后开学"
+                termPhase is TermPhase.AfterTerm -> "已结课"
+                else -> null
+            }
+            if (weekBadge != null) {
+                Spacer(GlanceModifier.width(6.dp))
+                Text(
+                    text = weekBadge,
+                    style = TextStyle(
+                        color = if (showingTomorrow) DesktopWidgetColors.primary else DesktopWidgetColors.onSurfaceVariant,
+                        fontSize = 11.sp,
+                        fontWeight = if (showingTomorrow) FontWeight.Medium else FontWeight.Normal,
+                    ),
+                    maxLines = 1,
+                )
+            }
+            if (sourceLabel != null && !showingTomorrow) {
+                Spacer(GlanceModifier.width(6.dp))
+                Text(
+                    text = sourceLabel,
+                    style = TextStyle(
+                        color = DesktopWidgetColors.onSurfaceVariant,
+                        fontSize = 10.sp,
+                    ),
+                    maxLines = 1,
+                )
+            }
+        }
+        if (status == TodayScheduleStatus.READY && courseCount > 0) {
+            Text(
+                text = if (showingTomorrow) "共${courseCount}门" else "剩${courseCount}门",
+                style = TextStyle(
+                    color = DesktopWidgetColors.onSurfaceVariant,
+                    fontSize = 11.sp,
+                ),
+                maxLines = 1,
+            )
+        }
+        Spacer(GlanceModifier.width(4.dp))
+        WidgetSettingsButton(
+            targetId = DesktopWidgetTargets.SETTINGS_TODAY,
+            compact = compact,
+        )
+    }
+}
+
+@Composable
+private fun StandardTodayBody(
+    courses: List<TodayScheduleCourse>,
+    style: DesktopWidgetStyle,
+    now: Instant?,
+    layout: TodayScheduleLayoutPlan,
     openSchedule: Intent,
 ) {
-    Text(
-        text = message,
-        modifier = GlanceModifier
-            .fillMaxWidth()
-            .clickable(actionStartActivity(openSchedule, actionParametersOf())),
-        style = TextStyle(
-            color = GlanceTheme.colors.onSurfaceVariant,
-            fontSize = if (compact) 12.sp else 14.sp,
-        ),
-        maxLines = 2,
-    )
+    val slice = sliceTodayCoursesForLayout(courses, layout)
+    val itemBottomPadding = if (layout.compactCards) 4.dp else 6.dp
+    Column(
+        modifier = GlanceModifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+    ) {
+        slice.cardCourses.forEachIndexed { index, course ->
+            val hasNextSibling = index < slice.cardCourses.lastIndex || slice.nextOverflowCourse != null
+            Box(
+                modifier = GlanceModifier
+                    .fillMaxWidth()
+                    .padding(bottom = if (hasNextSibling) itemBottomPadding else 0.dp),
+            ) {
+                WidgetCourseCardRow(
+                    course = course,
+                    style = style,
+                    ongoing = now != null && course.isOngoing(now),
+                    compact = layout.compactCards,
+                    openSchedule = openSchedule,
+                )
+            }
+        }
+        val next = slice.nextOverflowCourse
+        if (next != null) {
+            CompactNextCourseRow(
+                course = next,
+                style = style,
+                extraCount = slice.extraOverflowCount,
+                openSchedule = openSchedule,
+            )
+        }
+    }
 }
+
+@Composable
+private fun CompactSquareBody(
+    courses: List<TodayScheduleCourse>,
+    style: DesktopWidgetStyle,
+    now: Instant?,
+    openSchedule: Intent,
+) {
+    val first = courses.first()
+    val slot = DesktopWidgetPalette.slotFor(style.palette, first.courseName)
+    val ongoing = now != null && first.isOngoing(now)
+    val next = courses.getOrNull(1)
+    val extraCount = (courses.size - 2).coerceAtLeast(0)
+
+    Column(
+        modifier = GlanceModifier
+            .fillMaxSize()
+            .clickable(actionStartActivity(openSchedule, actionParametersOf())),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Column(
+            modifier = GlanceModifier
+                .fillMaxWidth()
+                .defaultWeight()
+                .background(widgetCardColorProvider(style, ongoing))
+                .cornerRadius(12.dp)
+                .padding(horizontal = 9.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Spacer(
+                    modifier = GlanceModifier
+                        .width(3.dp)
+                        .height(12.dp)
+                        .background(slot.accentColorProvider())
+                        .cornerRadius(2.dp),
+                )
+                Spacer(GlanceModifier.width(5.dp))
+                Text(
+                    text = if (ongoing) "上课中" else first.displayTime,
+                    style = TextStyle(
+                        color = if (ongoing) DesktopWidgetColors.primary else DesktopWidgetColors.onSurfaceVariant,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    maxLines = 1,
+                )
+            }
+            Spacer(GlanceModifier.height(4.dp))
+            Text(
+                text = first.courseName,
+                style = TextStyle(
+                    color = if (ongoing) DesktopWidgetColors.onPrimaryContainer else DesktopWidgetColors.onSurface,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                ),
+                maxLines = 1,
+            )
+            if (first.location.isNotBlank()) {
+                Spacer(GlanceModifier.height(2.dp))
+                Text(
+                    text = first.location,
+                    style = TextStyle(
+                        color = DesktopWidgetColors.onSurfaceVariant,
+                        fontSize = 10.5.sp,
+                    ),
+                    maxLines = 1,
+                )
+            }
+        }
+        if (next != null) {
+            Spacer(GlanceModifier.height(6.dp))
+            CompactNextCourseRow(
+                course = next,
+                style = style,
+                extraCount = extraCount,
+                openSchedule = openSchedule,
+            )
+        }
+    }
+}
+
+private fun resolveTodayEmptyCopy(
+    data: TodayScheduleWidgetData,
+    viewingTomorrow: Boolean,
+): Pair<String, String?> {
+    if (viewingTomorrow) {
+        return "明天没有课哦" to null
+    }
+    if (data.allEndedToday) {
+        val tomorrowHint = data.tomorrowCourses.firstOrNull()?.let(::formatTomorrowPreview)
+        return "今天上完啦" to tomorrowHint
+    }
+    return when (val phase = data.termPhase) {
+        is TermPhase.BeforeTerm -> "距离开学还有 ${phase.daysUntilStart} 天" to null
+        is TermPhase.AfterTerm -> "学期已经结束啦" to null
+        else -> {
+            val tomorrowHint = data.tomorrowCourses.firstOrNull()?.let(::formatTomorrowPreview)
+            "今天没有课啦" to tomorrowHint
+        }
+    }
+}
+
+private fun weekdayLabel(date: java.time.LocalDate): String =
+    "周" + listOf("一", "二", "三", "四", "五", "六", "日")[date.dayOfWeek.value - 1]

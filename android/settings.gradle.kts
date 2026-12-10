@@ -25,6 +25,9 @@ plugins {
     id("com.android.application") version "9.0.0" apply false
     id("org.jetbrains.kotlin.android") version "2.4.0" apply false
     id("org.jetbrains.kotlin.plugin.compose") version "2.4.0" apply false
+    // RIN-23 M0.1: single :shared KMP module, Android target only.
+    id("org.jetbrains.kotlin.multiplatform") version "2.4.0" apply false
+    id("com.android.kotlin.multiplatform.library") version "8.13.2" apply false
 }
 
 val flutterStorageBaseUrl =
@@ -80,3 +83,4 @@ dependencyResolutionManagement {
 }
 
 include(":app")
+include(":shared")

@@ -1,8 +1,11 @@
+import '../../widgets/adaptive_feedback.dart';
+import '../../services/reliability_event.dart';
 import 'package:mychu/widgets/campus_auth_refresh.dart';
 import 'package:flutter/material.dart';
 
 import '../../capabilities/east8_time.dart';
 import '../../services/user_error_message.dart';
+import '../../services/logging/logger.dart';
 import '../tronclass/tronclass_models.dart';
 import '../tronclass/tronclass_service.dart';
 
@@ -66,10 +69,16 @@ class _PortalTodosViewState extends State<PortalTodosView>
         _todos = todos;
         _loading = false;
       });
-    } catch (error) {
+    } catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (!mounted) return;
       if (widget.active) {
-        logUserFacingError(UserErrorContext.network, error, operation: 'todos');
+        logUserFacingError(
+          UserErrorContext.network,
+          error,
+          stackTrace: diagnosticStack,
+          operationId: UserOperationId.portalTodos,
+        );
       }
       setState(() {
         _error = userFacingError(UserErrorContext.network, error);
@@ -90,7 +99,7 @@ class _PortalTodosViewState extends State<PortalTodosView>
   Widget _buildMaterial() {
     final todos = _todos;
     if (_loading && todos == null) {
-      return const Center(child: CircularProgressIndicator());
+      return const AdaptiveLoadingState();
     }
     if (_error != null && todos == null) {
       return _ErrorState(message: _error!, onRetry: _retry);

@@ -13,7 +13,7 @@
       ]
     },
     {
-      "name": "MyCHU Debug (UL only, no content)",
+      "name": "MyCHU Debug (UL only)",
       "request": "launch",
       "type": "dart",
       "flutterMode": "debug",

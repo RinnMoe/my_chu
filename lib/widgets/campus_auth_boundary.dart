@@ -1,8 +1,11 @@
+import 'adaptive_feedback.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../services/auth_service.dart';
 import '../services/host_auth_state.dart';
 import 'campus_auth_prompt.dart';
+
+import '../services/logging/logger.dart';
 
 /// Prevents account-owned pages (including WebViews) from being constructed for
 /// a guest. Existing same-account content survives transient auth failures.
@@ -62,7 +65,8 @@ class _CampusAuthBoundaryState extends State<CampusAuthBoundary> {
           _ready = true;
         });
       }
-    } catch (_) {
+    } catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       if (mounted) setState(() => _ready = true);
     }
   }
@@ -75,7 +79,7 @@ class _CampusAuthBoundaryState extends State<CampusAuthBoundary> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_ready) return const Center(child: CircularProgressIndicator());
+    if (!_ready) return const AdaptiveLoadingState();
     if (_owner == null && widget.inline && !widget.retainGuestShell) {
       return widget.guestBuilder?.call(context) ??
           CampusAuthPrompt(title: widget.title);

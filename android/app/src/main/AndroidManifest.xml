@@ -2,6 +2,12 @@
     xmlns:tools="http://schemas.android.com/tools">
     <queries>
         <package android:name="com.wisdomgarden.trpc" />
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+        <intent>
+            <action android:name="android.media.action.VIDEO_CAPTURE" />
+        </intent>
     </queries>
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- 应用内下载更新包后交给系统安装程序。 -->
@@ -22,6 +28,8 @@
     <!-- WebView camera/microphone requests are granted only after host origin checks. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Chromium WebView AudioManagerAndroid requires MODIFY_AUDIO_SETTINGS alongside RECORD_AUDIO for getUserMedia. -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- 旧系统（API 28 及以下）保存课件到公共下载目录需要写权限；API 29+ 使用 MediaStore 无需权限 -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <!-- Android 13+ 通知横幅/声音需要运行时权限 -->
@@ -65,6 +73,17 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/today_schedule_widget_info" />
         </receiver>
+        <receiver
+            android:name=".desktopwidgets.UpcomingScheduleWidgetReceiver"
+            android:exported="true"
+            android:label="@string/upcoming_schedule_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/upcoming_schedule_widget_info" />
+        </receiver>
         <receiver android:name=".desktopwidgets.WeekScheduleWidgetReceiver"
             android:exported="true" android:label="@string/week_schedule_widget_label">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
@@ -84,6 +103,7 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
             </intent-filter>
         </receiver>
         <activity
@@ -123,6 +143,17 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <activity
+            android:name=".desktopwidgets.DesktopWidgetSettingsActivity"
+            android:exported="false"
+            android:theme="@style/DesktopWidgetWallpaperTheme"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+            android:hardwareAccelerated="true"
+            android:windowSoftInputMode="adjustResize">
+            <meta-data
+                android:name="flutter_deeplinking_enabled"
+                android:value="false" />
+        </activity>
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -131,6 +162,15 @@
             <meta-data
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
+        </provider>
+        <provider
+            android:name="com.pichillilorenzo.flutter_inappwebview_android.InAppWebViewFileProvider"
+            android:authorities="${applicationId}.flutter_inappwebview_android.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/webview_capture_paths" />
         </provider>
         <receiver
             android:name=".TimeReminderReceiver"

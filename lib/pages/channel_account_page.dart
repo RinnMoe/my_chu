@@ -1,8 +1,12 @@
+import '../widgets/adaptive_confirmation_dialog.dart';
+import '../widgets/adaptive_feedback.dart';
 import 'package:flutter/material.dart';
 
 import '../capabilities/channel_account_capability.dart';
 import '../capabilities/channel_resources_link_capability.dart';
 import '../capabilities/saved_login_credential.dart';
+
+import '../services/logging/logger.dart';
 
 class ChannelAccountPage extends StatefulWidget {
   final ChannelAccountCapability? capability;
@@ -53,7 +57,8 @@ class _ChannelAccountPageState extends State<ChannelAccountPage> {
   Future<void> _restore() async {
     try {
       await _capability.restore();
-    } on Object {
+    } on Object catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       // The account state contains a user-safe error category for the page.
     }
   }
@@ -62,7 +67,8 @@ class _ChannelAccountPageState extends State<ChannelAccountPage> {
     SavedLoginCredential? credential;
     try {
       credential = await _capability.readRememberedCredential();
-    } on Object {
+    } on Object catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       // A secure-storage read failure must not block a manual login.
     }
     if (!mounted) return;
@@ -107,9 +113,11 @@ class _ChannelAccountPageState extends State<ChannelAccountPage> {
       _username.clear();
       _password.clear();
       await _loadRememberedCredential();
-    } on ChannelAccountException catch (error) {
+    } on ChannelAccountException catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (mounted) setState(() => _error = error.userMessage);
-    } on Object {
+    } on Object catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       if (mounted) setState(() => _error = '登录失败，请稍后重试。');
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -117,23 +125,12 @@ class _ChannelAccountPageState extends State<ChannelAccountPage> {
   }
 
   Future<void> _forgetRememberedPassword() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder:
-          (dialogContext) => AlertDialog(
-            title: const Text('删除已保存的密码？'),
-            content: const Text('删除后不会影响当前频道账号登录状态。'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext, false),
-                child: const Text('取消'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(dialogContext, true),
-                child: const Text('删除'),
-              ),
-            ],
-          ),
+    final confirmed = await showAdaptiveConfirmationDialog(
+      context,
+      title: '删除已保存的密码？',
+      message: '删除后不会影响当前频道账号登录状态。',
+      confirmLabel: '删除',
+      destructive: true,
     );
     if (confirmed != true) return;
     await _capability.clearRememberedCredential();
@@ -150,23 +147,12 @@ class _ChannelAccountPageState extends State<ChannelAccountPage> {
   }
 
   Future<void> _logout() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder:
-          (dialogContext) => AlertDialog(
-            title: const Text('退出校园频道账号？'),
-            content: const Text('这只会退出校园频道账号，不会影响统一身份认证登录。'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext, false),
-                child: const Text('取消'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(dialogContext, true),
-                child: const Text('退出'),
-              ),
-            ],
-          ),
+    final confirmed = await showAdaptiveConfirmationDialog(
+      context,
+      title: '退出校园频道账号？',
+      message: ChannelAccountCapability.logoutConfirmationMessage,
+      confirmLabel: '退出',
+      destructive: true,
     );
     if (confirmed != true) return;
     setState(() => _busy = true);
@@ -178,7 +164,8 @@ class _ChannelAccountPageState extends State<ChannelAccountPage> {
           context,
         ).showSnackBar(const SnackBar(content: Text('已退出校园频道账号。')));
       }
-    } on Object {
+    } on Object catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       if (mounted) {
         ScaffoldMessenger.of(
           context,
@@ -392,7 +379,7 @@ class _ChannelAccountPageState extends State<ChannelAccountPage> {
         valueListenable: _capability.stateListenable,
         builder: (context, state, _) {
           if (state.status == ChannelAccountStatus.restoring) {
-            return const Center(child: CircularProgressIndicator());
+            return const AdaptiveLoadingState();
           }
           if (state.isAuthenticated && state.user != null) {
             return _accountBody(state.user!);
@@ -451,9 +438,11 @@ class _ChannelAccountChangePasswordPageState
         ).showSnackBar(const SnackBar(content: Text('密码已修改，请使用新密码重新登录。')));
         Navigator.pop(context);
       }
-    } on ChannelAccountException catch (error) {
+    } on ChannelAccountException catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (mounted) setState(() => _error = error.userMessage);
-    } on Object {
+    } on Object catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       if (mounted) setState(() => _error = '密码修改失败，请稍后重试。');
     } finally {
       if (mounted) setState(() => _busy = false);

@@ -1,6 +1,5 @@
 package moe.rinn.mychu
 
-import android.content.Context
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import kotlinx.coroutines.CancellationException
@@ -11,8 +10,20 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class AppUpdateChannel(context: Context, flutterEngine: FlutterEngine) {
-    private val engine = AppUpdateEngine(context.applicationContext)
+/**
+ * Host channel for the APK update pipeline.
+ *
+ * [engine] and [cleanupScope] are process-scoped (RIN-25 / M1.1): the native
+ * patch engine is no longer rebuilt on every `configureFlutterEngine`, and a
+ * destroyed host still releases its workspace on the process scope instead of
+ * leaking an orphan scope. The per-channel [scope] below stays engine-scoped so
+ * in-flight replies die with the engine, exactly as before.
+ */
+class AppUpdateChannel(
+    flutterEngine: FlutterEngine,
+    private val engine: AppUpdateEngine,
+    private val cleanupScope: CoroutineScope,
+) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mychu/app_update")
     @Volatile private var disposed = false
@@ -39,8 +50,10 @@ class AppUpdateChannel(context: Context, flutterEngine: FlutterEngine) {
                         if (!disposed) result.success(value)
                     }
                 } catch (error: CancellationException) {
+                    NativeErrorLog.record(error, "AppUpdateChannel")
                     throw error
                 } catch (error: Throwable) {
+                    NativeErrorLog.record(error, "AppUpdateChannel")
                     withContext(Dispatchers.Main.immediate) {
                         if (!disposed) result.error(
                             (error as? AppUpdateEngine.Failure)?.code ?: "UPDATE_FAILED",
@@ -63,9 +76,10 @@ class AppUpdateChannel(context: Context, flutterEngine: FlutterEngine) {
         channel.setMethodCallHandler(null)
         scope.cancel()
         // A queued operation that never started still has a workspace to release.
+        // The engine outlives this host, so the cleanup runs on the process scope.
         val id = taskId
         if (id != null) {
-            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            cleanupScope.launch {
                 engine.finish(mapOf("taskId" to id, "retainApk" to false))
             }
         }

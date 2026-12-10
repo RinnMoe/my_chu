@@ -1,6 +1,7 @@
+import 'widgets/adaptive_feedback.dart';
+import 'services/logging/runtime_error_reporter.dart';
 import 'services/host_auth_state.dart';
 import 'services/auth_service.dart';
-import 'services/cold_start_trace.dart';
 import 'services/host_auth_coordinator.dart';
 import 'services/tronclass_rollcall_store.dart';
 import 'widgets/campus_auth_boundary.dart';
@@ -14,9 +15,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import 'capabilities/accounts/account_registry.dart';
 import 'capabilities/time_reminder_registry.dart';
 import 'capabilities/authenticated_web_view_capability.dart';
 import 'pages/apps_page.dart';
+import 'pages/desktop_widget_settings_page.dart';
 import 'pages/home_page.dart';
 import 'pages/profile_page.dart';
 import 'pages/campus_settings_page.dart';
@@ -26,12 +29,15 @@ import 'capabilities/academic_schedule/academic_schedule_store.dart';
 import 'capabilities/academic_schedule/recent_schedule_repository.dart';
 import 'capabilities/academic_schedule/academic_schedule_alerts.dart';
 import 'capabilities/desktop_widgets/desktop_widget_bridge.dart';
+import 'capabilities/public_holidays/public_holiday_capability.dart';
 import 'capabilities/desktop_widgets/desktop_widget_models.dart';
+import 'capabilities/desktop_widgets/desktop_widget_preferences.dart';
 import 'apps/app_registry.dart';
+import 'apps/app_route_tracker.dart';
 import 'apps/map_layer_catalog.dart';
 import 'apps/app_service.dart';
 import 'services/login_required_notifier.dart';
-import 'services/logger_service.dart';
+import 'services/logging/logger.dart';
 import 'services/navigation_layout_service.dart';
 import 'services/navigation_tab_presentation.dart';
 import 'services/privacy_agreement_service.dart';
@@ -53,6 +59,7 @@ import 'services/remote_feature_policy/remote_feature_policy_service.dart';
 import 'services/guide_preferences.dart';
 import 'services/onboarding_flow_service.dart';
 import 'theme/app_palette.dart';
+import 'theme/system_ui_style.dart';
 import 'pages/app_update_prompts.dart';
 import 'services/updates/app_update_service.dart';
 import 'pages/privacy_agreement_dialog.dart';
@@ -61,6 +68,7 @@ import 'pages/host_permission_purpose_overlay.dart';
 import 'widgets/adaptive_navigation_item.dart';
 import 'widgets/adaptive_root_navigation.dart';
 import 'widgets/feature_access_notice.dart';
+import 'widgets/beta_feature_notice.dart';
 import 'widgets/adaptive_startup_splash.dart';
 import 'widgets/root_destination_active_scope.dart';
 
@@ -68,10 +76,52 @@ void main() {
   runZonedGuarded(_bootstrap, RuntimeErrorReporter.handleZoneError);
 }
 
-void _bootstrap() {
-  ColdStartTrace.markLaunch();
-  RuntimeErrorReporter.install();
+@pragma('vm:entry-point')
+void desktopWidgetSettingsMain(List<String> args) {
+  final initialKind =
+      desktopWidgetKindFromId(args.isNotEmpty ? args.first : null) ??
+      DesktopWidgetKind.today;
+  runZonedGuarded(
+    () => _bootstrapDesktopWidgetSettings(initialKind: initialKind),
+    RuntimeErrorReporter.handleZoneError,
+  );
+}
+
+Future<void> _bootstrapDesktopWidgetSettings({
+  DesktopWidgetKind initialKind = DesktopWidgetKind.today,
+}) async {
+  WidgetsFlutterBinding.ensureInitialized();
+  if (PlatformCompatibilityService.isAndroid) {
+    configureSystemUiAndroidSdkInt(
+      await PlatformCompatibilityService.androidSdkInt(),
+    );
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+  }
+  await themePreferencesNotifier.initialize();
+  runApp(
+    LiquidGlassWidgets.wrap(
+      child: MyApp(
+        initialHome: DesktopWidgetSettingsPage(
+          transparentWallpaperBackdrop: true,
+          initialKind: initialKind,
+        ),
+      ),
+      brightnessResolver: Theme.maybeBrightnessOf,
+    ),
+  );
+}
+
+Future<void> _bootstrap() async {
   final widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
+  RuntimeErrorReporter.install();
+  await AppLogger.startHostErrors();
+  await AppLogger.restoreCrashRecording();
+  if (PlatformCompatibilityService.isAndroid) {
+    configureSystemUiAndroidSdkInt(
+      await PlatformCompatibilityService.androidSdkInt(),
+    );
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+  }
   // Plugin debug callbacks serialize complete navigation requests, including
   // CAS tickets and short-lived access-token URLs. MyCHU emits its own
   // credential-free WebView lifecycle logs instead.
@@ -82,18 +132,33 @@ void _bootstrap() {
   registerBuiltInMapLayers();
   registerTimeReminders();
   unawaited(
-    TimeReminderService.initialize().catchError((Object error) {
-      AppLogger.warn('旧提醒清理失败 (${error.runtimeType})');
+    TimeReminderService.initialize().catchError((
+      Object error,
+      StackTrace diagnosticStack,
+    ) {
+      AppLogger.error(
+        error,
+        stackTrace: diagnosticStack,
+        context: '旧提醒清理失败 (${error.runtimeType})',
+      );
     }),
   );
   unawaited(themePreferencesNotifier.initialize());
   unawaited(
-    CourseLiveActivityService.initialize().catchError((Object error) {
-      AppLogger.warn('课程实时动态初始化失败 (${error.runtimeType})');
+    CourseLiveActivityService.initialize().catchError((
+      Object error,
+      StackTrace diagnosticStack,
+    ) {
+      AppLogger.error(
+        error,
+        stackTrace: diagnosticStack,
+        context: '课程实时动态初始化失败 (${error.runtimeType})',
+      );
     }),
   );
   unawaited(AppLaunchService.initialize());
   TemporalChangeService.initialize();
+  DesktopWidgetBridge.initialize();
   runApp(
     // 玻璃控件按应用主题而不是系统明暗解析亮度：主题与系统设置不一致时，玻璃的
     // 阴影和描边不会消失。材质参数仍由 AppGlassMaterial 统一提供。
@@ -140,10 +205,14 @@ class MyApp extends StatelessWidget {
     return MaterialApp(
       title: 'MyCHU',
       debugShowCheckedModeBanner: false,
-      builder:
-          (context, child) => ScaffoldMessenger(
-            child: child ?? const SizedBox.shrink(),
-          ),
+      navigatorObservers: [AppRouteTracker.instance],
+      builder: (context, child) {
+        final theme = Theme.of(context);
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: appSystemUiOverlayStyleForTheme(theme),
+          child: ScaffoldMessenger(child: child ?? const SizedBox.shrink()),
+        );
+      },
       themeMode: preferences.mode.materialThemeMode,
       theme: _buildTheme(
         Brightness.light,
@@ -202,11 +271,23 @@ class MyApp extends StatelessWidget {
         elevation: 0,
         margin: EdgeInsets.zero,
         surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(color: scheme.outlineVariant),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        showDragHandle: true,
+        backgroundColor: scheme.surfaceContainerLow,
+        modalBarrierColor: Colors.black54,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
         ),
       ),
+      listTileTheme: ListTileThemeData(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        iconColor: scheme.onSurfaceVariant,
+        selectedTileColor: scheme.primaryContainer,
+        selectedColor: scheme.onPrimaryContainer,
+      ),
+      chipTheme: const ChipThemeData(showCheckmark: false),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: scheme.surfaceContainerHigh,
@@ -354,9 +435,8 @@ class _AppShellState extends State<AppShell> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || generation != _restoreGeneration) return;
       unawaited(UsageAnalyticsService.initializeIfEnabled());
-      // 协议索引检查与身份探测都放到首帧之后，启动不再等待任何网络。
-      unawaited(_refreshPrivacyPolicy(generation));
       unawaited(HostAuthCoordinator.check());
+      unawaited(AccountRegistry.restoreAll());
     });
   }
 
@@ -383,27 +463,13 @@ class _AppShellState extends State<AppShell> {
       }
       await PrivacyAgreementService.accept(document);
       return true;
-    } catch (error) {
-      AppLogger.warn('隐私协议本地判定失败 (${error.runtimeType})');
+    } catch (error, diagnosticStack) {
+      AppLogger.error(
+        error,
+        stackTrace: diagnosticStack,
+        context: '隐私协议本地判定失败 (${error.runtimeType})',
+      );
       return true;
-    }
-  }
-
-  /// 首帧后后台检查协议索引；只有发现更高版本才弹出确认。
-  Future<void> _refreshPrivacyPolicy(int generation) async {
-    final document = await PrivacyAgreementService.refreshInBackground();
-    if (document == null || !mounted || generation != _restoreGeneration) {
-      return;
-    }
-    final decision = await presentPrivacyAgreement(
-      context,
-      document,
-      isUpdate: true,
-    );
-    if (decision == PrivacyAgreementDecision.accepted) {
-      await PrivacyAgreementService.accept(document);
-    } else {
-      await SystemNavigator.pop();
     }
   }
 
@@ -465,8 +531,16 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     RootNavigationService.revision.addListener(_handleRootNavigationRequest);
     TemporalChangeService.revision.addListener(_handleTemporalChange);
     AcademicScheduleStore.revision.addListener(_syncDesktopWidgetSnapshot);
+    AcademicScheduleDisplayPreferences.revision.addListener(
+      _syncDesktopWidgetSnapshot,
+    );
+    CampusSettingsService.revision.addListener(_syncDesktopWidgetSnapshot);
+    DesktopWidgetPreferences.revision.addListener(_syncDesktopWidgetSnapshot);
     RecentScheduleRepository.instance.revision.addListener(
       _onRecentScheduleChanged,
+    );
+    PublicHolidayRepository.globalRevision.addListener(
+      _syncDesktopWidgetSnapshot,
     );
     unawaited(AppLaunchService.initialize());
     _reloadTabs();
@@ -512,9 +586,9 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() => _startupReady = true);
     _handleAppLaunch();
-    // 首页内容优先：更新检查与提醒重算都延后到首屏稳定之后。
+    // 首页稳定后再检查协议和应用更新，并重算提醒。
     _updateCheckTimer = Timer(const Duration(seconds: 2), () {
-      if (mounted) unawaited(presentAppUpdateCheck(context, forceRefresh: false));
+      unawaited(_checkStartupUpdates());
     });
     _reminderRefreshTimer = Timer(const Duration(seconds: 2), () async {
       if (!mounted) return;
@@ -522,6 +596,27 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
       if (!mounted) return;
       await CourseLiveActivityService.refreshForCurrentAccount();
     });
+  }
+
+  Future<void> _checkStartupUpdates() async {
+    if (!mounted) return;
+    final document = await PrivacyAgreementService.refreshInBackground();
+    if (!mounted) return;
+    if (document != null) {
+      final decision = await presentPrivacyAgreement(
+        context,
+        document,
+        isUpdate: true,
+      );
+      if (!mounted) return;
+      if (decision != PrivacyAgreementDecision.accepted) {
+        await SystemNavigator.pop();
+        return;
+      }
+      await PrivacyAgreementService.accept(document);
+    }
+    if (!mounted) return;
+    await presentAppUpdateCheck(context, forceRefresh: false);
   }
 
   bool _requestingReminderPermissions = false;
@@ -548,8 +643,12 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
           }
         }
       }
-    } catch (error) {
-      AppLogger.warn('时间提醒权限初始化失败 (${error.runtimeType})');
+    } catch (error, diagnosticStack) {
+      AppLogger.error(
+        error,
+        stackTrace: diagnosticStack,
+        context: '时间提醒权限初始化失败 (${error.runtimeType})',
+      );
     } finally {
       _requestingReminderPermissions = false;
     }
@@ -627,8 +726,18 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     RootNavigationService.revision.removeListener(_handleRootNavigationRequest);
     TemporalChangeService.revision.removeListener(_handleTemporalChange);
     AcademicScheduleStore.revision.removeListener(_syncDesktopWidgetSnapshot);
+    AcademicScheduleDisplayPreferences.revision.removeListener(
+      _syncDesktopWidgetSnapshot,
+    );
+    CampusSettingsService.revision.removeListener(_syncDesktopWidgetSnapshot);
+    DesktopWidgetPreferences.revision.removeListener(
+      _syncDesktopWidgetSnapshot,
+    );
     RecentScheduleRepository.instance.revision.removeListener(
       _onRecentScheduleChanged,
+    );
+    PublicHolidayRepository.globalRevision.removeListener(
+      _syncDesktopWidgetSnapshot,
     );
     super.dispose();
   }
@@ -677,6 +786,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
       if (target == null) return;
       setState(() {
         _pages[target.key] ??= target.builder(context);
+        _recordTabEntry(target.key);
         _currentKey = target.key;
       });
     });
@@ -727,17 +837,32 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
                 ? (_) => const PortalPersonalPage(initialTabIndex: 1)
                 : null,
       );
-    } catch (_) {
+    } catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       /* Invalid/stale notification must never navigate. */
     }
   }
 
   Future<void> _openDesktopWidgetTarget(String request) async {
     final launch = DesktopWidgetLaunchRequestV1.tryDecode(request);
-    if (!mounted || launch?.targetId != AcademicScheduleCapability.targetId) {
+    if (!mounted || launch == null) return;
+    if (launch.targetId == AcademicScheduleCapability.targetId) {
+      await openTargetId(context, launch.targetId);
       return;
     }
-    await openTargetId(context, launch!.targetId);
+    // Older launcher RemoteViews can still hold a settings intent for MainActivity.
+    final settingsKind = desktopWidgetSettingsKindForTargetId(launch.targetId);
+    if (settingsKind == null) return;
+    final opened = await DesktopWidgetBridge.openWallpaperSettings(
+      initialKind: settingsKind,
+    );
+    if (!opened && mounted) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => DesktopWidgetSettingsPage(initialKind: settingsKind),
+        ),
+      );
+    }
   }
 
   /// A course activity tap waits for the protocol and authentication checks,
@@ -748,7 +873,8 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
       if (!await CourseLiveActivityService.acceptsLaunch(payload)) return;
       if (!mounted) return;
       await openTargetId(context, CourseLiveActivityService.targetAppId);
-    } catch (_) {
+    } catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       /* Invalid/stale notification must never navigate. */
     }
   }
@@ -774,6 +900,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
       _accountKey = owner;
     });
     if ((ownerChanged || contentChanged) && owner != null) {
+      _syncDesktopWidgetSnapshot();
       unawaited(RecentScheduleRepository.instance.refresh());
       unawaited(_requestTimeReminderPermissions());
       unawaited(TimeReminderService.refreshAll());
@@ -806,9 +933,11 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
       if (!_currentTabInitialized) {
         // Cold start lands on the configured launch page; later layout,
         // catalog or policy changes must not move the user away.
+        _recordTabEntry(launchKey);
         _currentKey = launchKey;
         _currentTabInitialized = true;
       } else if (!tabs.any((tab) => tab.key == _currentKey)) {
+        _recordTabEntry(launchKey);
         _currentKey = launchKey;
       }
       // 启动时立即构建当前 Tab，避免底栏已出现但页面空白。
@@ -875,17 +1004,23 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         // Remote hiding only removes the runtime tab; the persisted navigation
         // layout keeps the user's choice so it returns when the policy does.
         FeatureEntryVisibility.isVisible(plugin)) {
-      return (context) => FeatureAccessHost(
-        featureId: plugin.metadata.id,
-        child:
+      return (context) {
+        final child =
             plugin.requiresCampusAccount
                 ? CampusAuthBoundary(
                   title: plugin.metadata.name,
                   retainGuestShell: plugin.retainsGuestShell,
                   builder: plugin.pageBuilder!,
                 )
-                : plugin.pageBuilder!(context),
-      );
+                : plugin.pageBuilder!(context);
+        return FeatureAccessHost(
+          featureId: plugin.metadata.id,
+          child:
+              plugin.metadata.isBeta
+                  ? BetaFeatureTab(metadata: plugin.metadata, child: child)
+                  : child,
+        );
+      };
     }
     return null;
   }
@@ -903,10 +1038,15 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     ];
   }
 
+  void _recordTabEntry(String key) {
+    if (key != _currentKey) UsageAnalyticsService.recordFeatureOpened(key);
+  }
+
   void _selectTab(int index) {
     final tab = _tabs[index];
     setState(() {
       _pages[tab.key] ??= tab.builder(context);
+      _recordTabEntry(tab.key);
       _currentKey = tab.key;
     });
   }
@@ -950,7 +1090,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     if (_tabs.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return const AdaptiveLoadingState();
     }
     if (_startupReady && _currentKey == _launchKey) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1047,7 +1187,8 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         if (storedCampus == null) {
           await _showCampusSelection(accountKey);
         }
-      } catch (_) {
+      } catch (diagnosticError, diagnosticStack) {
+        AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
         // An unavailable campus store should not block the home screen.
       }
       await _guidePreferences.markCampusPromptSeen();

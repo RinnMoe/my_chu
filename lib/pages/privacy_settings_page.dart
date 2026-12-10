@@ -1,3 +1,4 @@
+import '../widgets/adaptive_confirmation_dialog.dart';
 import '../services/time_reminder_service.dart';
 import '../services/course_live_activity_service.dart';
 import 'dart:async';
@@ -6,7 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../services/app_remote_services_service.dart';
-import '../services/logger_service.dart';
+import '../services/logging/logger.dart';
 import '../services/privacy_agreement_service.dart';
 import '../capabilities/academic_schedule/recent_schedule_repository.dart';
 import '../capabilities/desktop_widgets/desktop_widget_bridge.dart';
@@ -42,8 +43,12 @@ class _PrivacySettingsPageState extends State<PrivacySettingsPage> {
         _remoteServicesEnabled = enabled;
         _loading = false;
       });
-    } catch (error) {
-      AppLogger.warn('应用远程服务设置读取失败 (${error.runtimeType})');
+    } catch (error, diagnosticStack) {
+      AppLogger.error(
+        error,
+        stackTrace: diagnosticStack,
+        context: '应用远程服务设置读取失败 (${error.runtimeType})',
+      );
       if (!mounted) return;
       setState(() => _loading = false);
     }
@@ -62,11 +67,16 @@ class _PrivacySettingsPageState extends State<PrivacySettingsPage> {
       } else {
         await UsageAnalyticsService.disableAndClear();
       }
-    } catch (error) {
-      AppLogger.warn('应用远程服务设置保存失败 (${error.runtimeType})');
+    } catch (error, diagnosticStack) {
+      AppLogger.error(
+        error,
+        stackTrace: diagnosticStack,
+        context: '应用远程服务设置保存失败 (${error.runtimeType})',
+      );
       try {
         _remoteServicesEnabled = await AppRemoteServicesService.isEnabled();
-      } catch (_) {
+      } catch (diagnosticError, diagnosticStack) {
+        AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
         _remoteServicesEnabled = null;
       }
       if (mounted) {
@@ -86,23 +96,12 @@ class _PrivacySettingsPageState extends State<PrivacySettingsPage> {
   }
 
   Future<bool> _confirmWithdrawal() async {
-    return await showDialog<bool>(
-          context: context,
-          builder:
-              (dialogContext) => AlertDialog(
-                title: const Text('撤回用户协议同意？'),
-                content: const Text('撤回后应用会退出，下次打开时需要重新确认。'),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.of(dialogContext).pop(false),
-                    child: const Text('取消'),
-                  ),
-                  TextButton(
-                    onPressed: () => Navigator.of(dialogContext).pop(true),
-                    child: const Text('撤回并退出'),
-                  ),
-                ],
-              ),
+    return await showAdaptiveConfirmationDialog(
+          context,
+          title: '撤回用户协议同意？',
+          message: '撤回后应用会退出，下次打开时需要重新确认。',
+          confirmLabel: '撤回并退出',
+          destructive: true,
         ) ??
         false;
   }
@@ -113,13 +112,21 @@ class _PrivacySettingsPageState extends State<PrivacySettingsPage> {
     try {
       try {
         await AppRemoteServicesService.setEnabled(false);
-      } catch (error) {
-        AppLogger.warn('应用远程服务关闭失败 (${error.runtimeType})');
+      } catch (error, diagnosticStack) {
+        AppLogger.error(
+          error,
+          stackTrace: diagnosticStack,
+          context: '应用远程服务关闭失败 (${error.runtimeType})',
+        );
       }
       try {
         await UsageAnalyticsService.disableAndClear();
-      } catch (error) {
-        AppLogger.warn('匿名统计队列清理失败 (${error.runtimeType})');
+      } catch (error, diagnosticStack) {
+        AppLogger.error(
+          error,
+          stackTrace: diagnosticStack,
+          context: '匿名统计队列清理失败 (${error.runtimeType})',
+        );
       }
       for (final clear in <Future<void> Function()>[
         PrivacyAgreementService.clear,
@@ -130,8 +137,12 @@ class _PrivacySettingsPageState extends State<PrivacySettingsPage> {
       ]) {
         try {
           await clear();
-        } catch (error) {
-          AppLogger.warn('Privacy cleanup failed (${error.runtimeType})');
+        } catch (error, diagnosticStack) {
+          AppLogger.error(
+            error,
+            stackTrace: diagnosticStack,
+            context: 'Privacy cleanup failed (${error.runtimeType})',
+          );
         }
       }
     } finally {
@@ -153,7 +164,7 @@ class _PrivacySettingsPageState extends State<PrivacySettingsPage> {
     final theme = Theme.of(context);
     final enabled = _remoteServicesEnabled ?? true;
     return Scaffold(
-      appBar: AppBar(title: const Text('用户协议与在线功能')),
+      appBar: AppBar(title: const Text('用户协议')),
       body: ListView(
         children: [
           const SizedBox(height: 8),

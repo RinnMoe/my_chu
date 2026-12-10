@@ -1,3 +1,4 @@
+import '../../widgets/adaptive_feedback.dart';
 import 'package:flutter/material.dart';
 
 import '../../pages/channel_account_page.dart';
@@ -5,6 +6,8 @@ import 'channel_resources_profile_page.dart';
 import 'channel_resources_resources_page.dart';
 import 'channel_resources_service.dart';
 import 'channel_resources_widgets.dart';
+
+import '../../services/logging/logger.dart';
 
 /// Native Android presentation for the normal-user channel-resources site.
 /// The two tabs are local to this app and do not change the host bottom bar.
@@ -45,7 +48,8 @@ class _ChannelResourcesPageState extends State<ChannelResourcesPage> {
     _attachService(service);
     try {
       await service.restore();
-    } on Object {
+    } on Object catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       // The session publishes the corresponding auth state.
     }
   }
@@ -156,7 +160,7 @@ class _ChannelResourcesPageState extends State<ChannelResourcesPage> {
     if (service == null) {
       return Scaffold(
         appBar: _buildAppBar(context),
-        body: const Center(child: CircularProgressIndicator()),
+        body: const AdaptiveLoadingState(),
       );
     }
     return ValueListenableBuilder<ChannelAccountState>(
@@ -166,7 +170,7 @@ class _ChannelResourcesPageState extends State<ChannelResourcesPage> {
           case ChannelAccountStatus.restoring:
             return Scaffold(
               appBar: _buildAppBar(context),
-              body: const Center(child: CircularProgressIndicator()),
+              body: const AdaptiveLoadingState(),
             );
           case ChannelAccountStatus.unavailable:
             return Scaffold(

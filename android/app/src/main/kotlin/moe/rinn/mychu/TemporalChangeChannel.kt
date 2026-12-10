@@ -37,9 +37,11 @@ class TemporalChangeChannel(
     }
 
     fun dispose() {
+        channel.setMethodCallHandler(null)
         try {
             context.unregisterReceiver(receiver)
-        } catch (_: Throwable) {
+        } catch (diagnosticError: Throwable) {
+            NativeErrorLog.record(diagnosticError, "TemporalChangeChannel")
         }
     }
 }

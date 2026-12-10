@@ -23,7 +23,7 @@ import "charging_pile_page.dart";
 import "charging_pile_service.dart";
 import "charging_pile_widgets.dart";
 
-
+import '../../services/logging/logger.dart';
 
 /// 把 Repository 状态映射为地图要素。
 ///
@@ -51,7 +51,6 @@ String chargingPileStatusSummary({
   final status = state.status;
   if (status == null) {
     final failure = state.failure;
-    if (failure == ChargingPileFailure.consentRequired) return "请先同意用户协议";
     // Device-level errors stay generic here too: the source reserves detailed
     // wording for the credential banner and keeps cards at "state unknown".
     return failure == null ? "尚未查询" : "状态未知";
@@ -81,7 +80,9 @@ class ChargingPileLayerProvider implements MapLayerProvider {
   final StreamController<MapLayerFeatureUpdate> _updates =
       StreamController<MapLayerFeatureUpdate>.broadcast();
 
-  ChargingPileCatalogDocument? _catalog;
+  ChargingPileCatalogDocument? _overrideCatalog;
+  ChargingPileCatalogDocument? get _currentCatalog =>
+      _locations == null ? _repository.catalogDocument : _overrideCatalog;
   VoidCallback? _release;
   bool _active = false;
   bool _disposed = false;
@@ -93,12 +94,13 @@ class ChargingPileLayerProvider implements MapLayerProvider {
     MapLayerLoadRequest request,
   ) async {
     final catalog =
-        _catalog ?? await (_locations?.call() ?? _repository.ensureCatalog());
+        _currentCatalog ??
+        await (_locations?.call() ?? _repository.ensureCatalog());
     request.cancellation.throwIfCancelled();
-    _catalog = catalog;
+    if (_locations != null) _overrideCatalog = catalog;
     await _repository.ensureCacheRestored();
     request.cancellation.throwIfCancelled();
-    return _buildFeatures(catalog, request.campusId);
+    return _buildFeatures(_currentCatalog ?? catalog, request.campusId);
   }
 
   @override
@@ -132,20 +134,17 @@ class ChargingPileLayerProvider implements MapLayerProvider {
         maxAge: Duration.zero,
         campusId: _campusId,
       );
-    } on ChargingPileException catch (error) {
+    } on ChargingPileException catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (_disposed) return;
-      logUserFacingError(
-        UserErrorContext.map,
-        error,
-        operation: "charging_layer_refresh",
-      );
+      logUserFacingError(UserErrorContext.map, error);
     }
   }
 
   @override
   void onFeatureSelected(String? featureId) {
     if (featureId == null || !_active || _disposed) return;
-    final catalog = _catalog;
+    final catalog = _currentCatalog;
     if (catalog == null || catalog.deviceFor(featureId)?.point == null) return;
     if (!_repository.isStale(featureId)) return;
     unawaited(_refreshOne(featureId));
@@ -169,26 +168,20 @@ class ChargingPileLayerProvider implements MapLayerProvider {
       if (!_active || _disposed || generation != _activationGeneration) return;
       _emitSnapshot();
       await _repository.refreshIfStale(campusId: _campusId);
-    } catch (error) {
+    } catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (_disposed) return;
-      logUserFacingError(
-        UserErrorContext.map,
-        error,
-        operation: "charging_layer_warmup",
-      );
+      logUserFacingError(UserErrorContext.map, error);
     }
   }
 
   Future<void> _refreshOne(String deviceId) async {
     try {
       await _repository.refreshDevice(deviceId);
-    } catch (error) {
+    } catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (_disposed) return;
-      logUserFacingError(
-        UserErrorContext.map,
-        error,
-        operation: "charging_layer_refresh_device",
-      );
+      logUserFacingError(UserErrorContext.map, error);
     }
   }
 
@@ -198,7 +191,7 @@ class ChargingPileLayerProvider implements MapLayerProvider {
   }
 
   void _emitSnapshot() {
-    final catalog = _catalog;
+    final catalog = _currentCatalog;
     final campusId = _campusId;
     if (catalog == null || campusId == null || _updates.isClosed) return;
     _updates.add(
@@ -206,7 +199,7 @@ class ChargingPileLayerProvider implements MapLayerProvider {
     );
   }
 
-  /// 只产出该校区自己的点位：目录里同时有渭水与校本部的桩，坐标相隔十几公里，
+  /// 只产出该校区自己的点位：目录里同时有渭水、北院、雁塔的桩，坐标相隔十几公里，
   /// 混在一起会让另一校区的点全部落在视野外。
   List<MapLayerFeature> _buildFeatures(
     ChargingPileCatalogDocument catalog,
@@ -276,12 +269,9 @@ Widget _buildChargingPileDetail(
   final openOwnerApp = selection.definition.interaction.openOwnerApp;
   return Material(
     elevation: 8,
-    color: theme.colorScheme.surfaceContainerLowest,
+    color: theme.colorScheme.surfaceContainer,
     clipBehavior: Clip.antiAlias,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(12),
-      side: BorderSide(color: theme.colorScheme.outlineVariant),
-    ),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
     child: Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
       child: Column(

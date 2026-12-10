@@ -11,6 +11,8 @@ import 'charging_pile_snapshot_client.dart';
 import 'charging_pile_models.dart';
 import 'charging_pile_status_cache.dart';
 
+import '../../services/logging/logger.dart';
+
 /// One process-wide source of truth shared by the native page, the campus map
 /// layer and future clients.
 ///
@@ -21,7 +23,7 @@ import 'charging_pile_status_cache.dart';
 /// share one request budget and one in-flight table:
 /// - a device is queried at most once at a time, later callers await the same
 ///   future;
-/// - at most six requests run at once across every consumer;
+/// - at most twelve device queries run at once across every consumer;
 /// - a device is not re-queried inside [deviceCooldown], even for an explicit
 ///   manual refresh; `force` only skips the batch dedupe window, so
 ///   pull-to-refresh hammering cannot turn into a request burst.
@@ -78,6 +80,8 @@ class ChargingPileRepository extends ChangeNotifier {
   /// 目录是否已有可用快照。未就绪时页面显示加载态而不是空列表。
   bool get hasCatalog => _catalog.isNotEmpty;
 
+  ChargingPileCatalogDocument? get catalogDocument => _document;
+
   /// Delay before the single retry of a transient network failure.
   final Duration retryDelay;
 
@@ -113,10 +117,16 @@ class ChargingPileRepository extends ChangeNotifier {
   Future<void>? _cacheWrites;
   bool _cacheDirty = false;
 
-  static const _maxConcurrent = 6;
+  /// 与 API 客户端的 12 台批量一致；同一刷新逐源完成，避免慢源占住槽位后
+  /// 快源只能按零散小批次发送。实际 HTTP 次数另受客户端的分钟预算约束。
+  static const _maxConcurrent = 12;
   static const _pageDedupWindow = Duration(seconds: 60);
   static const _networkFailureLimit = 5;
   static const _pauseDuration = Duration(minutes: 10);
+
+  /// 快照没覆盖到的设备，一次最多按台补多少。站点单个分区最大 57 台，
+  /// 72 = 6 批，既能把一个整区补回来，又不会退化成全目录扫描。
+  static const _snapshotFallbackLimit = 72;
 
   /// A 429 stops the current scan, but the source only asks for "try again in
   /// a moment"; holding the whole feature for ten minutes would outlast the
@@ -192,6 +202,7 @@ class ChargingPileRepository extends ChangeNotifier {
     if (elapsed >= _pageDedupWindow) return null;
     return _pageDedupWindow - elapsed;
   }
+
   int get completed => _batches.fold(0, (sum, batch) => sum + batch.completed);
   int get total => _batches.fold(0, (sum, batch) => sum + batch.total);
   ChargingPileFailure? get failure => _failure;
@@ -304,10 +315,7 @@ class ChargingPileRepository extends ChangeNotifier {
   /// 单个分区没取到就保留该区上一次的结果；分区内某台没采到则记为未知 ——
   /// 站点自己的口径是「没采到 = 未知」，不是「占用」。
   ///
-  /// ⚠️ 源站的全校快照目前**只覆盖渭水校区**（校本部的 57 台不在
-  /// `/api/snap` 里，`area=beiyuan` 会直接回 `snapshot_unavailable`）。
-  /// 所以快照之后要把没覆盖到的设备交给 `/api/pile`，否则它们会永远停在
-  /// 「未知」——这也让本方法在源站把校本部并入快照后自动退化成一个请求。
+  /// 源站新增分区或某个分区临时缺数据时，未覆盖的设备由 `/api/pile` 补齐。
   Future<void> refreshSnapshot({bool force = false}) async {
     if (_disposed) return;
     final runtime = _runtime;
@@ -323,6 +331,17 @@ class ChargingPileRepository extends ChangeNotifier {
     try {
       final snapshot = await _snapshotClient.fetch(force: force);
       if (_disposed || runtime.isCancelled) return;
+      final catalogs = _catalogs;
+      if (catalogs != null &&
+          catalogs.isRefreshing &&
+          snapshot.areas.any(
+            (area) => area.devices.keys.any(
+              (id) => _devicesById[id]?.area.key != area.key,
+            ),
+          )) {
+        await catalogs.refresh();
+        if (_disposed || runtime.isCancelled) return;
+      }
       final covered = _applySnapshot(snapshot);
       batch.completed = batch.total;
       _networkFailures = 0;
@@ -335,16 +354,27 @@ class ChargingPileRepository extends ChangeNotifier {
           if (!covered.contains(device.id)) device,
       ];
       if (uncovered.isNotEmpty && !_disposed && !runtime.isCancelled) {
-        await _refreshScope(uncovered, force: force, fullCatalog: false);
+        // 补集只在「个别设备没采到」时有意义。整份目录都缺的时候按台补就是
+        // 一次全量扫描（320 台 ≈ 27 批），会撞上站点每分钟 160 台的全局闸门，
+        // 结果是一半设备反而被降级成未知。给个上限：超出部分保留未知，
+        // 等用户选中那个分区再拉实时。
+        final limit =
+            uncovered.length > _snapshotFallbackLimit
+                ? uncovered.sublist(0, _snapshotFallbackLimit)
+                : uncovered;
+        await _refreshScope(limit, force: force, fullCatalog: false);
       }
-    } on ChargingPileException catch (error) {
+    } on ChargingPileException catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (error.failure == ChargingPileFailure.cancelled) return;
-      _networkFailures = error.failure == ChargingPileFailure.network
-          ? _networkFailures + 1
-          : 0;
+      _networkFailures =
+          error.failure == ChargingPileFailure.network
+              ? _networkFailures + 1
+              : 0;
       _failure = error.failure;
       _emit();
-    } catch (_) {
+    } catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       _failure = ChargingPileFailure.malformed;
       _emit();
     } finally {
@@ -367,16 +397,24 @@ class ChargingPileRepository extends ChangeNotifier {
       final sampledAt = areaSnapshot.sampledAt ?? _now();
       for (final device in devicesInArea(area.areaId)) {
         final slots = areaSnapshot.devices[device.id];
-        _states[device.id] = slots == null
-            ? const ChargingPileDeviceState()
-            : ChargingPileDeviceState(
-                status: ChargingPileDeviceStatus(
-                  device: device,
-                  slots: slots,
-                  fetchedAt: sampledAt,
-                ),
-              );
-        if (slots != null) covered.add(device.id);
+        // 这个分区这次没采到它：保留上一次的结果。写成空状态等于把「没采到」
+        // 当成「未知」，会把已经拿到的实时值一起抹掉。
+        if (slots == null) continue;
+        final existing = _states[device.id]?.status;
+        // 逐台查询拿到的结果可能比这份采样更新（下拉刷了实时之后又切回页面）。
+        // 快照只负责补齐，不允许把更新的实时结果盖回旧值。
+        if (existing != null && existing.fetchedAt.isAfter(sampledAt)) {
+          covered.add(device.id);
+          continue;
+        }
+        _states[device.id] = ChargingPileDeviceState(
+          status: ChargingPileDeviceStatus(
+            device: device,
+            slots: slots,
+            fetchedAt: sampledAt,
+          ),
+        );
+        covered.add(device.id);
       }
     }
     return covered;
@@ -424,7 +462,7 @@ class ChargingPileRepository extends ChangeNotifier {
   /// unknown, failed or older than [maxAge] (defaults to [liveWindow]). Used on
   /// foreground resume so a quick app switch does not stampede the platform.
   /// 刷新过期设备。[campusId] 非空时只刷该校区，供按校区渲染的地图图层使用 ——
-  /// 在渭水校区看图不该顺带把校本部的 57 台也查一遍。
+  /// 在渭水校区看图不该顺带把北院、雁塔的设备也查一遍。
   Future<void> refreshIfStale({Duration? maxAge, String? campusId}) async {
     if (_disposed) return;
     final limit = maxAge ?? liveWindow;
@@ -482,7 +520,8 @@ class ChargingPileRepository extends ChangeNotifier {
         return false;
       }
       return true;
-    } catch (_) {
+    } catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       _failure = ChargingPileFailure.storage;
       _emit();
       return false;
@@ -531,7 +570,6 @@ class ChargingPileRepository extends ChangeNotifier {
     final before = <String, ChargingPileDeviceState?>{};
     final written = <String, ChargingPileDeviceState>{};
     ChargingPileFailure? stopReason;
-    var index = 0;
     // A pause is repository-wide: every running scope stops, not only the one
     // that hit the rate limit. An explicit `force` already passed the gate
     // above and must not be stopped by the pause it is retrying.
@@ -547,11 +585,12 @@ class ChargingPileRepository extends ChangeNotifier {
       _states[device.id] = state;
     }
 
-    Future<void> worker() async {
+    var index = 0;
+    Future<void> worker(List<ChargingPileDevice> sourceDevices) async {
       while (!stopped()) {
         final position = index++;
-        if (position >= eligible.length) return;
-        final device = eligible[position];
+        if (position >= sourceDevices.length) return;
+        final device = sourceDevices[position];
         final outcome = await _queryDevice(
           device,
           runtime,
@@ -587,10 +626,7 @@ class ChargingPileRepository extends ChangeNotifier {
             // 与站点口径一致：查询失败就清空插座数据、显示「未知」。
             // 站点在失败记录里写 `ports: []` 并把卡片画成未知状态，这里同样不
             // 保留上一次的绿点——否则「整片超时」会被误读成「刚才还有空位」。
-            publish(
-              device,
-              ChargingPileDeviceState(failure: failure),
-            );
+            publish(device, ChargingPileDeviceState(failure: failure));
             if (failure == ChargingPileFailure.rateLimited) {
               stopReason ??= failure;
               _pauseReason = failure;
@@ -613,12 +649,22 @@ class ChargingPileRepository extends ChangeNotifier {
     }
 
     try {
-      await Future.wait(
-        List.generate(
-          math.min(_maxConcurrent, eligible.length),
-          (_) => worker(),
-        ),
-      );
+      final bySource = <ChargingPileSource, List<ChargingPileDevice>>{};
+      for (final device in eligible) {
+        bySource.putIfAbsent(device.source, () => []).add(device);
+      }
+      for (final sourceDevices in bySource.values) {
+        if (stopped()) break;
+        index = 0;
+        // Drain even the last partial batch before admitting another source.
+        // Otherwise a slow source can turn the next source into one-device POSTs.
+        await Future.wait(
+          List.generate(
+            math.min(_maxConcurrent, sourceDevices.length),
+            (_) => worker(sourceDevices),
+          ),
+        );
+      }
       if (_disposed) return;
       if (runtime.isCancelled) {
         // The transaction never committed; keep the previous usable snapshot.
@@ -698,7 +744,8 @@ class ChargingPileRepository extends ChangeNotifier {
   Future<_QueryOutcome> _settle(Future<List<ChargingPileSlot>> flight) async {
     try {
       return _QuerySuccess(await flight);
-    } on ChargingPileException catch (error) {
+    } on ChargingPileException catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       // `throttled` is the source's documented degradation: this batch was not
       // refreshed, so keep the previous snapshot and carry on. Only a real 429
       // pauses the whole scan.
@@ -706,7 +753,8 @@ class ChargingPileRepository extends ChangeNotifier {
         return const _QuerySkipped(degraded: true);
       }
       return _QueryFailure(error.failure);
-    } catch (_) {
+    } catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       return const _QueryFailure(ChargingPileFailure.platform);
     }
   }
@@ -740,7 +788,8 @@ class ChargingPileRepository extends ChangeNotifier {
         }
         try {
           return await _api.queryDevice(device, runtime, fresh: fresh);
-        } on ChargingPileException catch (e) {
+        } on ChargingPileException catch (e, diagnosticStack) {
+          AppLogger.error(e, stackTrace: diagnosticStack);
           if (e.failure != ChargingPileFailure.network || attempt == 1) rethrow;
           await Future.any([
             Future<void>.delayed(retryDelay),
@@ -781,7 +830,8 @@ class ChargingPileRepository extends ChangeNotifier {
         _cacheDirty = false;
         await _cache.save(Map<String, ChargingPileDeviceState>.of(_states));
       }
-    } catch (_) {
+    } catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       // Persistence is best effort and must never break a refresh.
     } finally {
       _cacheWrites = null;

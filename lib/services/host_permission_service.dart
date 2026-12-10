@@ -1,9 +1,10 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import 'platform_compatibility_service.dart';
 import 'host_platform.dart';
+
+import 'logging/logger.dart';
 
 typedef HostPermissionRequester =
     Future<PermissionStatus> Function(Permission permission);
@@ -73,13 +74,15 @@ class HostPermissionService {
         message: '用于发送课前、考试和待办截止的时间提醒。',
       );
 
+  static const HostPermissionPurpose microphonePurpose = HostPermissionPurpose(
+    permission: Permission.microphone,
+    title: '麦克风权限申请',
+    message: '用于校园网页中的音频或视频功能，不会在后台录音。',
+  );
+
   static const List<HostPermissionPurpose> initialHomePurposes = [
     locationPurpose,
-    HostPermissionPurpose(
-      permission: Permission.microphone,
-      title: '麦克风权限申请',
-      message: '用于校园网页中的音频或视频功能，不会在后台录音。',
-    ),
+    microphonePurpose,
   ];
 
   static const HostPermissionPurpose locationPurpose = HostPermissionPurpose(
@@ -107,13 +110,6 @@ class HostPermissionService {
   static const HostPermissionPurpose _nearbyConnectPurpose =
       HostPermissionPurpose(
         permission: Permission.bluetoothConnect,
-        title: '附近设备权限申请',
-        message: '用于连接你主动扫码的插座设备，仅在使用该功能时访问。',
-      );
-
-  static const HostPermissionPurpose harmonyBleCentralPurpose =
-      HostPermissionPurpose(
-        permission: Permission.bluetoothScan,
         title: '附近设备权限申请',
         message: '用于连接你主动扫码的插座设备，仅在使用该功能时访问。',
       );
@@ -153,19 +149,6 @@ class HostPermissionService {
   Future<void> _permissionTail = Future<void>.value();
   bool _requestedThisProcess = false;
 
-  static const MethodChannel _harmonyLocationChannel = MethodChannel(
-    'moe.rinn.mychu/harmony_location',
-  );
-  static const MethodChannel _harmonyBlePermissionChannel = MethodChannel(
-    'moe.rinn.mychu/harmony_ble_permission',
-  );
-
-  @visibleForTesting
-  static Future<Object?> Function(String method)?
-  debugHarmonyLocationPermissionInvoke;
-  @visibleForTesting
-  static Future<Object?> Function(String method)?
-  debugHarmonyBlePermissionInvoke;
   HostPermissionService({
     HostPermissionRequester? requestPermission,
     HostPermissionStatusChecker? checkPermission,
@@ -195,6 +178,20 @@ class HostPermissionService {
   /// dialogs. A denied permission or a platform error is isolated to that
   /// permission and does not prevent the remaining permissions from being
   /// attempted.
+  /// Requests microphone access for the embedded AI page's voice input.
+  Future<HostPermissionFeatureResult> requestMicrophonePermission({
+    HostPermissionPurposePresenter? presentPurpose,
+  }) {
+    if (_hostPlatform != HostPlatform.android) {
+      return Future.value(HostPermissionFeatureResult.unsupported);
+    }
+    return _serialize(
+      () => _requestFeatureLocked([
+        microphonePurpose,
+      ], presentPurpose: presentPurpose),
+    );
+  }
+
   Future<void> requestInitialHomePermissions({
     HostPermissionPurposePresenter? presentPurpose,
   }) {
@@ -219,6 +216,21 @@ class HostPermissionService {
     );
   }
 
+  Future<HostPermissionFeatureResult> requestCrashReportStoragePermission() {
+    if (_hostPlatform != HostPlatform.android) {
+      return Future.value(HostPermissionFeatureResult.unsupported);
+    }
+    return _serialize(
+      () => _requestFeatureLocked([
+        const HostPermissionPurpose(
+          permission: Permission.storage,
+          title: '存储权限申请',
+          message: '用于将崩溃报告自动保存至公共 Download 目录。',
+        ),
+      ]),
+    );
+  }
+
   Future<bool> isNotificationPermissionGranted() async {
     if (kIsWeb ||
         (_hostPlatform != HostPlatform.android &&
@@ -227,7 +239,8 @@ class HostPermissionService {
     }
     try {
       return (await _checkPermission(Permission.notification)).isGranted;
-    } catch (_) {
+    } catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       return false;
     }
   }
@@ -235,8 +248,7 @@ class HostPermissionService {
   Future<HostPermissionFeatureResult> requestQrScannerPermissions({
     HostPermissionPurposePresenter? presentPurpose,
   }) {
-    // Camera scanning runs on Android and iOS via mobile_scanner; HarmonyOS
-    // uses its own native scanner branch before reaching this method.
+    // Camera scanning runs on Android and iOS via mobile_scanner.
     if (_hostPlatform != HostPlatform.android &&
         _hostPlatform != HostPlatform.ios) {
       return Future.value(HostPermissionFeatureResult.unsupported);
@@ -248,70 +260,9 @@ class HostPermissionService {
     );
   }
 
-  /// Requests foreground location only after the user opens the map's
-  /// location action. Harmony uses the native permission manager because
-  /// permission_handler has no registered OpenHarmony plugin in this app.
-  Future<HostPermissionFeatureResult> requestHarmonyLocationPermission({
-    HostPermissionPurposePresenter? presentPurpose,
-  }) {
-    if (_hostPlatform != HostPlatform.harmony) {
-      return Future.value(HostPermissionFeatureResult.unsupported);
-    }
-    return _serialize(() async {
-      try {
-        final alreadyGranted =
-            await _invokeHarmonyLocationPermission('checkPermission') == true;
-        if (alreadyGranted) {
-          return const HostPermissionFeatureResult(
-            supported: true,
-            granted: true,
-            permanentlyDenied: false,
-          );
-        }
-      } catch (_) {
-        return const HostPermissionFeatureResult(
-          supported: true,
-          granted: false,
-          permanentlyDenied: false,
-        );
-      }
-
-      HostPermissionPromptHandle? prompt;
-      try {
-        prompt = await presentPurpose?.call(locationPurpose);
-      } catch (_) {
-        // Keep the native request available if the explanatory UI fails.
-      }
-      var granted = false;
-      try {
-        granted =
-            await _invokeHarmonyLocationPermission('requestPermission') == true;
-      } catch (_) {
-        granted = false;
-      } finally {
-        prompt?.dismiss();
-      }
-      return HostPermissionFeatureResult(
-        supported: true,
-        granted: granted,
-        permanentlyDenied: false,
-      );
-    });
-  }
-
-  Future<Object?> _invokeHarmonyLocationPermission(String method) =>
-      debugHarmonyLocationPermissionInvoke?.call(method) ??
-      _harmonyLocationChannel.invokeMethod<Object?>(method);
-
   Future<HostPermissionFeatureResult> requestBleCentralPermissions({
     HostPermissionPurposePresenter? presentPurpose,
   }) {
-    if (_hostPlatform == HostPlatform.harmony) {
-      return _serialize(
-        () =>
-            _requestHarmonyBleCentralPermission(presentPurpose: presentPurpose),
-      );
-    }
     if (_hostPlatform == HostPlatform.ios) {
       return _serialize(
         () => _requestFeatureLocked(
@@ -323,67 +274,43 @@ class HostPermissionService {
     if (_hostPlatform != HostPlatform.android) {
       return Future.value(HostPermissionFeatureResult.unsupported);
     }
+    return _requestAndroidBluetoothPermissions(
+      bleCentralPurposesForSdk,
+      presentPurpose,
+    );
+  }
+
+  Future<HostPermissionFeatureResult> requestClassicBluetoothPermissions({
+    HostPermissionPurposePresenter? presentPurpose,
+  }) {
+    if (_hostPlatform != HostPlatform.android) {
+      return Future.value(HostPermissionFeatureResult.unsupported);
+    }
+    return _requestAndroidBluetoothPermissions(
+      (sdkInt) => sdkInt != null && sdkInt <= 30 ? [] : [_nearbyConnectPurpose],
+      presentPurpose,
+    );
+  }
+
+  Future<HostPermissionFeatureResult> _requestAndroidBluetoothPermissions(
+    List<HostPermissionPurpose> Function(int?) purposesForSdk,
+    HostPermissionPurposePresenter? presentPurpose,
+  ) {
     return _serialize(() async {
       int? sdkInt;
       try {
         sdkInt = await _androidSdkIntProvider();
-      } catch (_) {
+      } catch (diagnosticError, diagnosticStack) {
+        AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
         // If the host cannot report its API level, avoid blocking modern
         // Android on a legacy location permission.
       }
       return _requestFeatureLocked(
-        bleCentralPurposesForSdk(sdkInt),
+        purposesForSdk(sdkInt),
         presentPurpose: presentPurpose,
       );
     });
   }
-
-  Future<HostPermissionFeatureResult> _requestHarmonyBleCentralPermission({
-    HostPermissionPurposePresenter? presentPurpose,
-  }) async {
-    bool alreadyGranted;
-    try {
-      alreadyGranted =
-          await _invokeHarmonyBlePermission('checkPermission') == true;
-    } catch (_) {
-      return HostPermissionFeatureResult.unsupported;
-    }
-    if (alreadyGranted) {
-      return const HostPermissionFeatureResult(
-        supported: true,
-        granted: true,
-        permanentlyDenied: false,
-      );
-    }
-
-    HostPermissionPromptHandle? prompt;
-    try {
-      prompt = await presentPurpose?.call(harmonyBleCentralPurpose);
-    } catch (_) {
-      // Permission requests still proceed when the explanatory UI fails.
-    }
-    try {
-      final granted =
-          await _invokeHarmonyBlePermission('requestPermission') == true;
-      return HostPermissionFeatureResult(
-        supported: true,
-        granted: granted,
-        permanentlyDenied: false,
-      );
-    } catch (_) {
-      return const HostPermissionFeatureResult(
-        supported: true,
-        granted: false,
-        permanentlyDenied: false,
-      );
-    } finally {
-      prompt?.dismiss();
-    }
-  }
-
-  Future<Object?> _invokeHarmonyBlePermission(String method) =>
-      debugHarmonyBlePermissionInvoke?.call(method) ??
-      _harmonyBlePermissionChannel.invokeMethod<Object?>(method);
 
   Future<bool> openApplicationSettings() => openAppSettings();
 
@@ -401,7 +328,8 @@ class HostPermissionService {
         PermissionStatus status;
         try {
           status = await _checkPermission(purpose.permission);
-        } catch (_) {
+        } catch (diagnosticError, diagnosticStack) {
+          AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
           status = PermissionStatus.denied;
         }
         if (status.isGranted ||
@@ -413,12 +341,14 @@ class HostPermissionService {
         HostPermissionPromptHandle? prompt;
         try {
           prompt = await presentPurpose?.call(purpose);
-        } catch (_) {
+        } catch (diagnosticError, diagnosticStack) {
+          AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
           // A presentation failure must not block the native permission flow.
         }
         try {
           await _requestPermission(purpose.permission);
-        } catch (_) {
+        } catch (diagnosticError, diagnosticStack) {
+          AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
           // One unavailable or failed permission must not block the rest.
         } finally {
           prompt?.dismiss();
@@ -439,7 +369,8 @@ class HostPermissionService {
       PermissionStatus status;
       try {
         status = await _checkPermission(purpose.permission);
-      } catch (_) {
+      } catch (diagnosticError, diagnosticStack) {
+        AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
         status = PermissionStatus.denied;
       }
       if (status.isGranted) continue;
@@ -452,7 +383,8 @@ class HostPermissionService {
       HostPermissionPromptHandle? prompt;
       try {
         prompt = await presentPurpose?.call(purpose);
-      } catch (_) {
+      } catch (diagnosticError, diagnosticStack) {
+        AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
         // Permission requests still proceed when the explanatory UI fails.
       }
       try {
@@ -464,7 +396,8 @@ class HostPermissionService {
               status.isPermanentlyDenied ||
               status.isRestricted;
         }
-      } catch (_) {
+      } catch (diagnosticError, diagnosticStack) {
+        AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
         granted = false;
       } finally {
         prompt?.dismiss();
@@ -481,7 +414,9 @@ class HostPermissionService {
     final result = _permissionTail.then((_) => operation());
     _permissionTail = result.then<void>(
       (_) {},
-      onError: (Object _, StackTrace _) {},
+      onError: (Object diagnosticError, StackTrace diagnosticStack) {
+        AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
+      },
     );
     return result;
   }

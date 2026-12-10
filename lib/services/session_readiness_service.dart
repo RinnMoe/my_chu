@@ -51,7 +51,7 @@ class SessionReadinessService {
           finalUri.toString().contains('caslogin') &&
           finalUri.toString().contains('userToken');
     }
-    if (definition.sessionMaterializer.tokenFromRedirect != null) {
+    if (definition.sessionMaterializer.tokenMaterializer != null) {
       final artifact = await store.artifacts.read(definition.id);
       if (artifact == null) return false;
     }
@@ -59,7 +59,10 @@ class SessionReadinessService {
       definition.id,
       scope: definition.scopeFor(definition.seedUri),
     );
-    return (await jar.headerFor(definition.seedUri)).isNotEmpty ||
-        definition.sessionMaterializer.tokenFromRedirect != null;
+    final hasCookies = (await jar.headerFor(definition.seedUri)).isNotEmpty;
+    if (definition.sessionMaterializer.containsCookieMaterializer) {
+      return hasCookies;
+    }
+    return hasCookies || definition.sessionMaterializer.tokenMaterializer != null;
   }
 }

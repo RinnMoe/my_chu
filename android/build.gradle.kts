@@ -39,7 +39,12 @@ subprojects {
     }
 }
 subprojects {
-    project.evaluationDependsOn(":app")
+    // :app depends on :shared, so neither may evaluate :app first: that would
+    // close an evaluation cycle. Flutter plugin subprojects keep the ordering
+    // they had before :shared existed.
+    if (project.path != ":app" && project.path != ":shared") {
+        project.evaluationDependsOn(":app")
+    }
     // mapbox_maps_flutter 3.34.2 的构建脚本在 AGP >= 9 时不再应用
     // kotlin-android（假定 AGP 9 内置 Kotlin 开启），但宿主按 Flutter
     // migrator 要求以 android.builtInKotlin=false 走经典 KGP，其脚本中的

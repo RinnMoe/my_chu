@@ -1,3 +1,6 @@
+import '../../../widgets/adaptive_feedback.dart';
+import '../../../widgets/app_selection.dart';
+import '../../../widgets/app_bottom_sheet.dart';
 import "dart:async";
 
 import "package:flutter/foundation.dart";
@@ -8,9 +11,8 @@ import "package:liquid_glass_widgets/liquid_glass_widgets.dart";
 import "../../campus_places/campus_places.dart";
 import "../../external_navigation/external_navigation.dart";
 import "../../../services/campus_settings_service.dart";
-import "../../../services/host_platform.dart";
-import "../../../pages/host_permission_purpose_overlay.dart";
 import "../../../services/platform_environment.dart";
+import "../../../theme/system_ui_style.dart";
 import "../../../widgets/glass_surface.dart";
 import "../campus_map_controller.dart";
 import "../campus_map_models.dart";
@@ -23,6 +25,8 @@ import "mapbox_lazy_loader.dart";
 import "mapbox_map_chrome.dart";
 import "mapbox_map_engine.dart";
 import "mapbox_offline_cache.dart";
+
+import '../../../services/logging/logger.dart';
 
 /// Mapbox-powered campus map page.
 ///
@@ -42,8 +46,6 @@ class MapboxCampusMapPage extends StatefulWidget {
   final MapLayerRegistry? layerRegistry;
   final MapLayerManager? layerManager;
 
-  @visibleForTesting
-  final HostPlatform? hostPlatformOverride;
 
   const MapboxCampusMapPage({
     super.key,
@@ -58,7 +60,6 @@ class MapboxCampusMapPage extends StatefulWidget {
     this.layerRegistry,
     this.layerManager,
 
-    @visibleForTesting this.hostPlatformOverride,
   });
 
   @override
@@ -67,10 +68,6 @@ class MapboxCampusMapPage extends StatefulWidget {
 
 class _MapboxCampusMapPageState extends State<MapboxCampusMapPage> {
   static const double _locateZoom = 17;
-
-  bool get _isHarmony =>
-      (widget.hostPlatformOverride ?? HostPlatform.current) ==
-      HostPlatform.harmony;
 
   late final CampusPlacesService _placesService;
   late final MapboxMapEngine _engine;
@@ -96,7 +93,6 @@ class _MapboxCampusMapPageState extends State<MapboxCampusMapPage> {
   @override
   void initState() {
     super.initState();
-    if (_isHarmony) return;
     _placesService =
         widget.placesService ??
         CampusPlacesService(releaseCoordinator: MapReleaseCoordinator.shared);
@@ -116,7 +112,9 @@ class _MapboxCampusMapPageState extends State<MapboxCampusMapPage> {
     _ownsLayerManager = injectedManager == null;
     _layerManager =
         injectedManager ??
-        MapLayerManager(registry: widget.layerRegistry ?? MapLayerRegistry.shared);
+        MapLayerManager(
+          registry: widget.layerRegistry ?? MapLayerRegistry.shared,
+        );
     _layerManager.onCameraRequest = _onLayerCameraRequest;
     _layerManager.onSelectionChanged = _onLayerSelectionChanged;
     _layerManager.addListener(_onLayersChanged);
@@ -143,9 +141,12 @@ class _MapboxCampusMapPageState extends State<MapboxCampusMapPage> {
   Future<void> _ensureMapbox() async {
     try {
       await MapboxLazyLoader.ensureLoaded();
-    } catch (error) {
+    } catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       // 注册失败交给 MapWidget 的错误视图处理，不阻塞页面其余部分。
-      debugPrint("Mapbox plugin registration failed: ${error.runtimeType}");
+      AppLogger.debug(
+        "Mapbox plugin registration failed: ${error.runtimeType}",
+      );
     }
     if (!mounted) return;
     setState(() => _mapboxReady = true);
@@ -158,7 +159,7 @@ class _MapboxCampusMapPageState extends State<MapboxCampusMapPage> {
     if (!_mapboxReady) {
       return ColoredBox(
         color: Theme.of(context).colorScheme.surfaceContainerHighest,
-        child: const Center(child: CircularProgressIndicator()),
+        child: const AdaptiveLoadingState(),
       );
     }
     return MapboxCampusMapView(engine: _engine);
@@ -228,7 +229,8 @@ class _MapboxCampusMapPageState extends State<MapboxCampusMapPage> {
   void _onLayerSelectionChanged() {
     if (!mounted) return;
     // 业务图层要素详情卡与校园地点卡互斥，避免底部堆叠两张卡片。
-    if (_layerManager.selectedEntry != null && _controller.state.selected != null) {
+    if (_layerManager.selectedEntry != null &&
+        _controller.state.selected != null) {
       unawaited(_controller.clearSelection());
     }
     setState(() {});
@@ -282,14 +284,16 @@ class _MapboxCampusMapPageState extends State<MapboxCampusMapPage> {
       _showMessage("当前校区暂无可用图层");
       return;
     }
-    await showModalBottomSheet<void>(
+    await showAppBottomSheet<void>(
       context: context,
-      showDragHandle: true,
       builder:
           (sheetContext) => MapLayerSheet(
             manager: _layerManager,
             onToggle: (layerId, visible) async {
-              final persisted = await _layerManager.setVisible(layerId, visible);
+              final persisted = await _layerManager.setVisible(
+                layerId,
+                visible,
+              );
               if (!persisted && sheetContext.mounted) {
                 _showMessage("图层设置未能保存，本次仍按当前选择显示");
               }
@@ -324,7 +328,8 @@ class _MapboxCampusMapPageState extends State<MapboxCampusMapPage> {
           campusId: _controller.state.campusId ?? "",
         ),
       );
-    } catch (_) {
+    } catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       opened = false;
     }
     if (!mounted) return;
@@ -335,7 +340,8 @@ class _MapboxCampusMapPageState extends State<MapboxCampusMapPage> {
   Future<void> _prepareOfflineCache(CampusEntry campus) async {
     try {
       await _offlineCache.prepareCampus(campus);
-    } catch (_) {
+    } catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       // Offline preparation is best-effort. The visible map and semantic
       // release remain usable when the network or native cache is unavailable.
     }
@@ -383,7 +389,7 @@ class _MapboxCampusMapPageState extends State<MapboxCampusMapPage> {
   }
 
   Future<void> _showCandidates(List<PlaceCandidate> candidates) async {
-    final selected = await showModalBottomSheet<PlaceCandidate>(
+    final selected = await showAppBottomSheet<PlaceCandidate>(
       context: context,
       builder: (context) => MapPlaceCandidateSheet(candidates: candidates),
     );
@@ -395,35 +401,17 @@ class _MapboxCampusMapPageState extends State<MapboxCampusMapPage> {
     if (campuses.isEmpty) return;
     final current = _controller.state.campusId;
 
-    final selected = await showModalBottomSheet<String>(
-      context: context,
-      builder:
-          (context) => SafeArea(
-            child: ListView(
-              shrinkWrap: true,
-              children: [
-                const Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Text(
-                    "选择校区",
-                    style: TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                ),
-                for (final campus in campuses)
-                  ListTile(
-                    title: Text(campus.displayName),
-                    trailing:
-                        campus.campusId == current
-                            ? const Icon(Icons.check)
-                            : null,
-                    onTap: () => Navigator.of(context).pop(campus.campusId),
-                  ),
-              ],
-            ),
-          ),
+    final selected = await showAppSelectionSheet<String>(
+      context,
+      title: '校区',
+      value: current ?? campuses.first.campusId,
+      options: [
+        for (final campus in campuses)
+          AppSelectionOption(value: campus.campusId, label: campus.displayName),
+      ],
     );
-    if (selected != null && selected != current) {
-      await _controller.switchCampus(selected);
+    if (selected != null && selected.value != current) {
+      await _controller.switchCampus(selected.value);
     }
   }
 
@@ -435,10 +423,7 @@ class _MapboxCampusMapPageState extends State<MapboxCampusMapPage> {
     final campus = _placesService.campusById(campusId);
     if (campus == null) return;
     setState(() => _locating = true);
-    final result = await _userLocationService.acquire(
-      presentPurpose:
-          (purpose) => presentHostPermissionPurpose(context, purpose),
-    );
+    final result = await _userLocationService.acquire();
     if (!mounted) return;
     setState(() => _locating = false);
     if (!_isCurrentCampus(campusId)) return;
@@ -522,9 +507,6 @@ class _MapboxCampusMapPageState extends State<MapboxCampusMapPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (_isHarmony) {
-      return _HarmonyMapUnavailablePage(asRootTab: widget.asRootTab);
-    }
 
     final state = _controller.state;
     final campus =
@@ -552,20 +534,12 @@ class _MapboxCampusMapPageState extends State<MapboxCampusMapPage> {
                   _placesService.campusById(selection.campusId)?.displayName,
             );
 
-    final brightness = Theme.of(context).brightness;
     return Scaffold(
       resizeToAvoidBottomInset: false,
       body: AnnotatedRegion<SystemUiOverlayStyle>(
         // 地图页没有 AppBar，状态栏图标不会自动跟随主题切换；画布是沉浸式的，
         // 按当前主题决定明暗，避免浅色地图上出现浅色图标。
-        value: SystemUiOverlayStyle(
-          statusBarColor: Colors.transparent,
-          statusBarIconBrightness:
-              brightness == Brightness.dark
-                  ? Brightness.light
-                  : Brightness.dark,
-          statusBarBrightness: brightness,
-        ),
+        value: appSystemUiOverlayStyleForTheme(Theme.of(context)),
         child: _buildMapBody(
           context,
           mapReady,
@@ -603,8 +577,7 @@ class _MapboxCampusMapPageState extends State<MapboxCampusMapPage> {
     final cardVisible = placeCardVisible || _layerCardVisible;
     // 玻璃底栏浮在地图上，底部浮层让出底栏高度。
     final bottomInset = MediaQuery.paddingOf(context).bottom;
-    final floorSelectorBottom =
-        (cardVisible ? 116.0 : 12.0) + bottomInset;
+    final floorSelectorBottom = (cardVisible ? 116.0 : 12.0) + bottomInset;
     // 顶部右上角是一个默认收起的玻璃圆形放大镜，展开后压在地图上；右侧控件从
     // chrome 下方开始，避免被展开后的搜索栏盖住。
     final chromeTop = MediaQuery.paddingOf(context).top + 8;
@@ -613,16 +586,9 @@ class _MapboxCampusMapPageState extends State<MapboxCampusMapPage> {
       children: [
         Positioned.fill(
           child:
-              mapReady
-                  ? _buildMapView(context)
-                  : _StatusView(status: status),
+              mapReady ? _buildMapView(context) : _StatusView(status: status),
         ),
-        Positioned(
-          left: 12,
-          right: 12,
-          top: chromeTop,
-          child: _buildChrome(),
-        ),
+        Positioned(left: 12, right: 12, top: chromeTop, child: _buildChrome()),
         if (indoorView != null)
           AnimatedPositioned(
             duration: const Duration(milliseconds: 180),
@@ -639,9 +605,10 @@ class _MapboxCampusMapPageState extends State<MapboxCampusMapPage> {
         Positioned(
           right: 12,
           top: controlsTop,
-          bottom: _layerCardVisible
-              ? 160 + bottomInset
-              : (cardVisible ? 100 + bottomInset : 12 + bottomInset),
+          bottom:
+              _layerCardVisible
+                  ? 160 + bottomInset
+                  : (cardVisible ? 100 + bottomInset : 12 + bottomInset),
           width: 48,
           child: Align(
             alignment: Alignment.bottomCenter,
@@ -790,56 +757,18 @@ class _MapboxCampusMapPageState extends State<MapboxCampusMapPage> {
 
   @override
   void dispose() {
-    if (!_isHarmony) {
-      _layerManager
-        ..removeListener(_onLayersChanged)
-        ..onCameraRequest = null
-        ..onSelectionChanged = null;
-      if (_ownsLayerManager) _layerManager.dispose();
-      _controller
-        ..removeListener(_onState)
-        ..dispose();
-    }
+    _layerManager
+      ..removeListener(_onLayersChanged)
+      ..onCameraRequest = null
+      ..onSelectionChanged = null;
+    if (_ownsLayerManager) _layerManager.dispose();
+    _controller
+      ..removeListener(_onState)
+      ..dispose();
     _search.dispose();
     _searchFocus.dispose();
     super.dispose();
   }
-}
-
-class _HarmonyMapUnavailablePage extends StatelessWidget {
-  const _HarmonyMapUnavailablePage({required this.asRootTab});
-
-  final bool asRootTab;
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: asRootTab ? null : AppBar(title: const Text("校园地图")),
-    body: SafeArea(
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.map_outlined,
-                size: 48,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-              const SizedBox(height: 16),
-              Text(
-                "校园地图暂不可用",
-                style: Theme.of(context).textTheme.titleLarge,
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 8),
-              const Text("HarmonyOS 版地图能力尚在适配中。", textAlign: TextAlign.center),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
 }
 
 class _StatusView extends StatelessWidget {
@@ -890,10 +819,7 @@ class IndoorFloorSelector extends StatelessWidget {
       elevation: 4,
       color: surface,
       key: const ValueKey("indoor-floor-selector"),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: theme.colorScheme.outlineVariant),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       clipBehavior: Clip.antiAlias,
       child: SizedBox(
         width: 76,
@@ -1010,12 +936,9 @@ class MapPlaceInfoCard extends StatelessWidget {
     final navTarget = presentation.navigationTarget;
     return Material(
       elevation: 8,
-      color: theme.colorScheme.surfaceContainerLowest,
+      color: theme.colorScheme.surfaceContainer,
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: theme.colorScheme.outlineVariant),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
         child: Row(
@@ -1085,13 +1008,7 @@ class MapPlaceCandidateSheet extends StatelessWidget {
     child: ListView(
       shrinkWrap: true,
       children: [
-        const Padding(
-          padding: EdgeInsets.all(16),
-          child: Text(
-            '匹配到多个地点',
-            style: TextStyle(fontWeight: FontWeight.w600),
-          ),
-        ),
+        const AppSheetHeader(title: '选择地点'),
         for (final candidate in candidates)
           ListTile(
             title: Text(candidate.label),

@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../services/logging/logger.dart';
 
 class OpenSourcePage extends StatelessWidget {
   const OpenSourcePage({super.key});
+  static bool _assetLicensesRegistered = false;
 
   static const _dependencies = <_DependencyEntry>[
     _DependencyEntry('Mapbox Maps Flutter', '校园地图展示'),
@@ -16,10 +20,9 @@ class OpenSourcePage extends StatelessWidget {
     _DependencyEntry('flutter_blue_plus', '蓝牙设备连接'),
     _DependencyEntry('geolocator', '定位'),
     _DependencyEntry('flutter_local_notifications', '本地通知'),
-    _DependencyEntry('aptabase_flutter', '匿名使用统计'),
-    _DependencyEntry('zxing2', '条码编解码'),
     _DependencyEntry('archive', '压缩包处理'),
     _DependencyEntry('file_selector', '文件选择'),
+    _DependencyEntry('enough_mail', '校园邮箱收发协议'),
     _DependencyEntry('dynamic_color', '动态配色'),
     _DependencyEntry('material_symbols_icons', '底栏图标字形'),
   ];
@@ -27,12 +30,24 @@ class OpenSourcePage extends StatelessWidget {
   Future<void> _openExternal(String url) async {
     try {
       await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-    } on Object {
+    } on Object catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       // An unavailable browser should not prevent reading the local license list.
     }
   }
 
   void _showDependencyLicenses(BuildContext context) {
+    if (!_assetLicensesRegistered) {
+      _assetLicensesRegistered = true;
+      LicenseRegistry.addLicense(() async* {
+        yield LicenseEntryWithLineBreaks([
+          'bdfairy-Fetch',
+        ], await rootBundle.loadString('assets/dorm_electricity/LICENSE'));
+        yield LicenseEntryWithLineBreaks([
+          'Primer Octicons',
+        ], await rootBundle.loadString('assets/images/github_mark.LICENSE'));
+      });
+    }
     showLicensePage(context: context, applicationName: 'MyCHU');
   }
 
@@ -61,7 +76,7 @@ class OpenSourcePage extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('开源许可与致谢')),
+      appBar: AppBar(title: const Text('开源信息')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
         children: [
@@ -73,8 +88,7 @@ class OpenSourcePage extends StatelessWidget {
           ListTile(
             title: const Text('查看开源仓库'),
             trailing: const Icon(Icons.open_in_new),
-            onTap:
-                () => _openExternal('https://github.com/RinnMoe/my_chu'),
+            onTap: () => _openExternal('https://github.com/RinnMoe/my_chu'),
           ),
           const Divider(),
           _MaterialSectionHeading('特别鸣谢', style: theme.textTheme.titleSmall),
@@ -84,6 +98,13 @@ class OpenSourcePage extends StatelessWidget {
           ),
           const Divider(),
           _MaterialSectionHeading('主要依赖', style: theme.textTheme.titleSmall),
+          ListTile(
+            title: const Text('bdfairy-Fetch（MIT）'),
+            subtitle: const Text('宿舍电费协议与长安大学房间目录'),
+            trailing: const Icon(Icons.open_in_new),
+            onTap:
+                () => _openExternal('https://github.com/RinnMoe/bdfairy-Fetch'),
+          ),
           for (final dependency in _dependencies)
             ListTile(
               title: Text(dependency.name),

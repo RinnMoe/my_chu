@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'campus_service_id.dart';
 
 /// Authentication policy declared by a campus service definition.
@@ -118,15 +120,56 @@ class CompositeMaterializer extends SessionMaterializer {
   const CompositeMaterializer(this.materializers);
 }
 
-class TokenFromRedirect extends SessionMaterializer {
-  final String queryParameter;
+sealed class TokenMaterializer extends SessionMaterializer {
   final String headerName;
   final String prefix;
 
-  const TokenFromRedirect({
-    required this.queryParameter,
+  const TokenMaterializer({
     required this.headerName,
     this.prefix = '',
+  });
+}
+
+/// Declarative SPA sessionStorage token seeding for [TokenFromJson] services
+/// whose WebView SPA reads the host-acquired token from `sessionStorage`.
+class WebViewSessionStorageTokenSeed {
+  final String pathPrefix;
+  final String storageKey;
+  final String tokenField;
+  final Map<String, Object?> extraFields;
+
+  const WebViewSessionStorageTokenSeed({
+    required this.pathPrefix,
+    required this.storageKey,
+    required this.tokenField,
+    this.extraFields = const {},
+  });
+}
+
+/// A service session cookie is exchanged for a token in a JSON response.
+class TokenFromJson extends TokenMaterializer {
+  final Uri tokenUri;
+  final List<String> tokenPath;
+  final List<String> expiresInPath;
+  final WebViewSessionStorageTokenSeed? webViewStorage;
+
+  const TokenFromJson({
+    required this.tokenUri,
+    required this.tokenPath,
+    required this.expiresInPath,
+    required super.headerName,
+    super.prefix,
+    this.webViewStorage,
+  });
+}
+
+class TokenFromRedirect extends TokenMaterializer {
+  final String queryParameter;
+
+  const TokenFromRedirect({
+    required this.queryParameter,
+    required super.headerName,
+    super.prefix,
   });
 
   String? valueFrom(Uri? uri) {
@@ -182,7 +225,7 @@ extension SessionMaterializerInspection on SessionMaterializer {
       (materializer) => materializer.containsCookieMaterializer,
     ),
     HeaderFromCookie() ||
-    TokenFromRedirect() ||
+    TokenMaterializer() ||
     WebViewSessionMaterializer() ||
     CustomPostSsoBootstrap() => false,
   };
@@ -194,7 +237,7 @@ extension SessionMaterializerInspection on SessionMaterializer {
     ),
     CookieMaterializer() ||
     HeaderFromCookie() ||
-    TokenFromRedirect() ||
+    TokenMaterializer() ||
     CustomPostSsoBootstrap() => false,
   };
 
@@ -205,8 +248,18 @@ extension SessionMaterializerInspection on SessionMaterializer {
         .firstWhere((materializer) => materializer != null, orElse: () => null),
     CookieMaterializer() ||
     HeaderFromCookie() ||
+    TokenFromJson() ||
     WebViewSessionMaterializer() ||
     CustomPostSsoBootstrap() => null,
+  };
+
+  TokenMaterializer? get tokenMaterializer => switch (this) {
+    TokenMaterializer() => this as TokenMaterializer,
+    CompositeMaterializer(:final materializers) => materializers
+        .map((materializer) => materializer.tokenMaterializer)
+        .whereType<TokenMaterializer>()
+        .firstOrNull,
+    _ => null,
   };
 }
 
@@ -240,6 +293,13 @@ class StatusAuthFailure extends AuthFailurePolicy {
   const StatusAuthFailure(this.statuses);
 }
 
+class JsonStatusAuthFailure extends AuthFailurePolicy {
+  final String field;
+  final Set<int> statuses;
+
+  const JsonStatusAuthFailure({this.field = 'status', required this.statuses});
+}
+
 class CompositeAuthFailurePolicy extends AuthFailurePolicy {
   final List<AuthFailurePolicy> policies;
 
@@ -271,6 +331,8 @@ class AuthFailureClassifier {
   ) => switch (policy) {
     NoStatusAuthFailure() => false,
     StatusAuthFailure(:final statuses) => statuses.contains(statusCode),
+    JsonStatusAuthFailure(:final field, :final statuses) =>
+      _matchesJsonStatus(body, field, statuses),
     RedirectAuthFailure(:final hosts) =>
       location != null && hosts.contains(location.host.toLowerCase()),
     LoginHtmlAuthFailure(:final signatures) => _containsAny(
@@ -301,6 +363,18 @@ class AuthFailureClassifier {
 
   static bool _containsAny(String text, List<String> signatures) =>
       signatures.any((signature) => text.contains(signature.toLowerCase()));
+
+  static bool _matchesJsonStatus(String body, String field, Set<int> statuses) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is! Map) return false;
+      final value = decoded[field];
+      final status = value is int ? value : int.tryParse('$value');
+      return statuses.contains(status);
+    } on FormatException {
+      return false;
+    }
+  }
 }
 
 /// Declares how a service response is checked after authentication.

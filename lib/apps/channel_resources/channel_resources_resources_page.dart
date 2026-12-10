@@ -1,3 +1,5 @@
+import '../../widgets/adaptive_feedback.dart';
+import '../../widgets/app_search_field.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -6,6 +8,8 @@ import '../../services/channel_resources_session_service.dart';
 import 'channel_resources_models.dart';
 import 'channel_resources_service.dart';
 import 'channel_resources_widgets.dart';
+
+import '../../services/logging/logger.dart';
 
 class ChannelResourcesResourcesPage extends StatefulWidget {
   final ChannelResourcesService service;
@@ -105,19 +109,22 @@ class _ChannelResourcesResourcesPageState
         _links = values[3] as List<ChannelLink>;
         _loading = false;
       });
-    } on ChannelResourcesSessionException catch (error) {
+    } on ChannelResourcesSessionException catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (!mounted) return;
       setState(() {
         _loading = false;
         _error = error.userMessage;
       });
-    } on ChannelResourcesServiceException catch (error) {
+    } on ChannelResourcesServiceException catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (!mounted) return;
       setState(() {
         _loading = false;
         _error = error.message;
       });
-    } on Object {
+    } on Object catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       if (!mounted) return;
       setState(() {
         _loading = false;
@@ -144,21 +151,24 @@ class _ChannelResourcesResourcesPageState
           _loading = false;
         });
       }
-    } on ChannelResourcesSessionException catch (error) {
+    } on ChannelResourcesSessionException catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (mounted) {
         setState(() {
           _loading = false;
           _error = error.userMessage;
         });
       }
-    } on ChannelResourcesServiceException catch (error) {
+    } on ChannelResourcesServiceException catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (mounted) {
         setState(() {
           _loading = false;
           _error = error.message;
         });
       }
-    } on Object {
+    } on Object catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       if (mounted) {
         setState(() {
           _loading = false;
@@ -180,11 +190,14 @@ class _ChannelResourcesResourcesPageState
         purchased ? '已兑换资料。' : '这份资料已经在你的资料库中。',
       );
       await _loadResources();
-    } on ChannelResourcesSessionException catch (error) {
+    } on ChannelResourcesSessionException catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (mounted) showChannelResourcesSnack(context, error.userMessage);
-    } on ChannelResourcesServiceException catch (error) {
+    } on ChannelResourcesServiceException catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (mounted) showChannelResourcesSnack(context, error.message);
-    } on Object {
+    } on Object catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       if (mounted) showChannelResourcesSnack(context, '兑换失败，请稍后重试。');
     } finally {
       if (mounted) setState(() => _purchasing.remove(resource.id));
@@ -200,11 +213,14 @@ class _ChannelResourcesResourcesPageState
       if (!opened && mounted) {
         showChannelResourcesSnack(context, '无法打开资料链接。');
       }
-    } on ChannelResourcesSessionException catch (error) {
+    } on ChannelResourcesSessionException catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (mounted) showChannelResourcesSnack(context, error.userMessage);
-    } on ChannelResourcesServiceException catch (error) {
+    } on ChannelResourcesServiceException catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (mounted) showChannelResourcesSnack(context, error.message);
-    } on Object {
+    } on Object catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       if (mounted) showChannelResourcesSnack(context, '资料暂时无法打开，请稍后重试。');
     } finally {
       if (mounted) {
@@ -241,7 +257,7 @@ class _ChannelResourcesResourcesPageState
   @override
   Widget build(BuildContext context) {
     if (_loading && _page == null) {
-      return const Center(child: CircularProgressIndicator());
+      return const AdaptiveLoadingState();
     }
     if (_error != null && _page == null) {
       return ChannelResourcesErrorView(message: _error!, onRetry: _load);
@@ -344,26 +360,16 @@ class _ChannelResourcesResourcesPageState
     return Column(
       children: [
         if (_searchVisible) ...[
-          SearchBar(
+          AppSearchField(
             controller: _searchController,
             hintText: '搜索资料名称或编号',
-            leading: const Icon(Icons.search),
-            trailing: [
-              if (_searchController.text.isNotEmpty)
-                IconButton(
-                  tooltip: '清除搜索',
-                  onPressed: () {
-                    _searchController.clear();
-                    setState(() {});
-                    _pageNumber = 1;
-                    _loadResources();
-                  },
-                  icon: const Icon(Icons.clear),
-                ),
-            ],
             onChanged: (_) => setState(() {}),
             onSubmitted: (_) {
               _pageNumber = 1;
+              _loadResources();
+            },
+            onClear: () {
+              setState(() => _pageNumber = 1);
               _loadResources();
             },
           ),

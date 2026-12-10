@@ -1,3 +1,7 @@
+import '../../widgets/app_pagination_footer.dart';
+import '../../widgets/adaptive_feedback.dart';
+import '../../widgets/app_search_field.dart';
+import '../../services/reliability_event.dart';
 import 'package:mychu/widgets/campus_auth_refresh.dart';
 import 'dart:async';
 
@@ -6,7 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:mychu/widgets/dual_pane_placeholder.dart';
 
 import '../../services/platform_environment.dart';
-import '../../services/logger_service.dart';
+import '../../services/logging/logger.dart';
 import '../../services/user_error_message.dart';
 import 'mobile_campus_notice_models.dart';
 import 'mobile_campus_notice_service.dart';
@@ -16,6 +20,9 @@ import 'portal_notice_presentation.dart';
 
 export 'portal_notice_detail_page.dart'
     show PortalNoticeDetailLoader, PortalNoticeDetailPage;
+
+/// 公告缺少 ID、无法打开详情时的提示；页面与测试共用同一常量。
+const String portalNoticeUnavailableMessage = '这条公告暂时无法查看，请稍后重试。';
 
 /// 通知公告内容面板：通知中心“公告”Tab 的唯一列表载体。
 class PortalNoticesPanel extends StatefulWidget {
@@ -58,6 +65,7 @@ class PortalNoticesPanelState extends State<PortalNoticesPanel>
   bool _hasMore = true;
   bool _loading = true;
   bool _loadingMore = false;
+  String? _loadMoreError;
   bool _searchLoading = false;
   PortalNotice? _selectedNotice;
 
@@ -99,6 +107,7 @@ class PortalNoticesPanelState extends State<PortalNoticesPanel>
     setState(() {
       _loading = true;
       _loadingMore = false;
+      _loadMoreError = null;
       _searchLoading = false;
       _error = null;
     });
@@ -110,9 +119,15 @@ class PortalNoticesPanelState extends State<PortalNoticesPanel>
         _pageNumber = 1;
         _hasMore = _hasMoreFor(page);
       });
-    } catch (error) {
+    } catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (!mounted || generation != _requestGeneration) return;
-      logUserFacingError(UserErrorContext.network, error, operation: 'notices');
+      logUserFacingError(
+        UserErrorContext.network,
+        error,
+        stackTrace: diagnosticStack,
+        operationId: UserOperationId.portalNotices,
+      );
       setState(() => _error = userFacingError(UserErrorContext.network, error));
     } finally {
       if (mounted && generation == _requestGeneration) {
@@ -124,7 +139,10 @@ class PortalNoticesPanelState extends State<PortalNoticesPanel>
   Future<void> _loadMore() async {
     if (_loadingMore || !_hasMore || _loading) return;
     final generation = _requestGeneration;
-    setState(() => _loadingMore = true);
+    setState(() {
+      _loadingMore = true;
+      _loadMoreError = null;
+    });
     try {
       final page = await _loadPage(_pageNumber + 1);
       if (!mounted || generation != _requestGeneration) return;
@@ -133,10 +151,16 @@ class PortalNoticesPanelState extends State<PortalNoticesPanel>
         _pageNumber += 1;
         _hasMore = _hasMoreFor(page);
       });
-    } catch (error) {
+    } catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (!mounted || generation != _requestGeneration) return;
-      logUserFacingError(UserErrorContext.network, error, operation: 'notices');
-      _showMessage('加载更多失败，请稍后重试');
+      logUserFacingError(
+        UserErrorContext.network,
+        error,
+        stackTrace: diagnosticStack,
+        operationId: UserOperationId.portalNotices,
+      );
+      setState(() => _loadMoreError = '加载失败，请重试');
     } finally {
       if (mounted && generation == _requestGeneration) {
         setState(() => _loadingMore = false);
@@ -177,17 +201,11 @@ class PortalNoticesPanelState extends State<PortalNoticesPanel>
       final columns = await _service.fetchColumns();
       if (!mounted) return;
       setState(() => _columns = columns);
-    } catch (error) {
+    } catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       // 栏目摘要加载失败不阻塞公告列表。
       if (!mounted) return;
-      AppLogger.recordSafeFailure(
-        level: 'WARN',
-        code: 'portal.notices.columns.failed',
-        message: '公告栏目加载失败',
-        error: error,
-        domain: 'portal',
-        fields: const {'stage': 'columns'},
-      );
+      AppLogger.error(error, stackTrace: StackTrace.current);
     }
   }
 
@@ -204,6 +222,7 @@ class PortalNoticesPanelState extends State<PortalNoticesPanel>
       _searchGroups = const [];
       _loading = false;
       _loadingMore = false;
+      _loadMoreError = null;
       _searchLoading = query.isNotEmpty;
     });
     if (query.isEmpty) {
@@ -228,6 +247,7 @@ class PortalNoticesPanelState extends State<PortalNoticesPanel>
     setState(() {
       _loading = false;
       _loadingMore = false;
+      _loadMoreError = null;
       _searchLoading = true;
       _error = null;
       _searchGroups = const [];
@@ -241,9 +261,15 @@ class PortalNoticesPanelState extends State<PortalNoticesPanel>
         _searchGroups = groups;
         _searchLoading = false;
       });
-    } catch (error) {
+    } catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (!mounted || generation != _requestGeneration) return;
-      logUserFacingError(UserErrorContext.network, error, operation: 'notices');
+      logUserFacingError(
+        UserErrorContext.network,
+        error,
+        stackTrace: diagnosticStack,
+        operationId: UserOperationId.portalNotices,
+      );
       setState(() {
         _searchGroups = const [];
         _searchLoading = false;
@@ -279,6 +305,7 @@ class PortalNoticesPanelState extends State<PortalNoticesPanel>
       _resetListResultState();
       _loading = false;
       _loadingMore = false;
+      _loadMoreError = null;
       _searchLoading = false;
     });
     if (_isSearchGroupMode) {
@@ -305,7 +332,7 @@ class PortalNoticesPanelState extends State<PortalNoticesPanel>
 
   Future<void> _openNotice(PortalNotice notice) async {
     if (notice.id.isEmpty) {
-      _showMessage('这条公告暂时无法查看，请稍后重试。');
+      _showMessage(portalNoticeUnavailableMessage);
       return;
     }
 
@@ -378,7 +405,7 @@ class PortalNoticesPanelState extends State<PortalNoticesPanel>
   @override
   Widget build(BuildContext context) {
     if (_loading && _notices.isEmpty && !_searchLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return const AdaptiveLoadingState();
     }
     if (_error != null && _notices.isEmpty) {
       return PortalNoticeFullPageError(
@@ -511,21 +538,12 @@ class PortalNoticesPanelState extends State<PortalNoticesPanel>
             else if (_notices.isNotEmpty)
               _NoticeList(notices: _notices, onNoticeTap: _openNotice),
             const SizedBox(height: 16),
-            if (_hasMore && _notices.isNotEmpty)
-              Center(
-                child: OutlinedButton(
-                  onPressed: _loadingMore ? null : _loadMore,
-                  child: Text(_loadingMore ? '加载中…' : '加载更多'),
-                ),
-              )
-            else if (!_hasMore && _notices.isNotEmpty)
-              Center(
-                child: Text(
-                  '已显示全部 ${_notices.length} 条通知',
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
+            if (_notices.isNotEmpty)
+              AppPaginationFooter(
+                loading: _loadingMore,
+                hasMore: _hasMore,
+                error: _loadMoreError,
+                onLoadMore: _loadMore,
               ),
           ],
         ],
@@ -549,25 +567,12 @@ class _NoticeSearchField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return TextField(
+    return AppSearchField(
       controller: controller,
-      textInputAction: TextInputAction.search,
+      hintText: '搜索公告标题或部门',
       onChanged: onChanged,
       onSubmitted: onSubmitted,
-      decoration: InputDecoration(
-        hintText: '搜索公告标题或部门',
-        prefixIcon: const Icon(Icons.search),
-        suffixIcon:
-            controller.text.isEmpty
-                ? null
-                : IconButton(
-                  tooltip: '清空搜索',
-                  onPressed: onClear,
-                  icon: const Icon(Icons.close),
-                ),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-        isDense: true,
-      ),
+      onClear: onClear,
     );
   }
 }

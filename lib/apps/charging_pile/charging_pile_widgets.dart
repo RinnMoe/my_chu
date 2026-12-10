@@ -235,8 +235,7 @@ class ChargingPileDeviceCard extends StatelessWidget {
     final confirmedFree = availability == ChargingPileAvailability.free;
     return Card.filled(
       margin: EdgeInsets.zero,
-      color:
-          confirmedFree ? colors.primaryContainer : colors.surfaceContainerLow,
+      color: confirmedFree ? colors.primaryContainer : colors.surfaceContainer,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -337,8 +336,6 @@ class ChargingPileDeviceCard extends StatelessWidget {
                 Text(
                   loading
                       ? '查询中…'
-                      : entry.failure == ChargingPileFailure.consentRequired
-                      ? '请先同意用户协议'
                       : entry.failure != null
                       ? '状态未知'
                       : '尚未查询',

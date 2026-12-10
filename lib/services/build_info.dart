@@ -98,7 +98,7 @@ class BuildInfo {
   bool get isPreviewRelease =>
       mode == BuildMode.release && channel == BuildChannel.preview;
 
-  /// Debug builds are sent to Aptabase's separate Debug data stream.
+  /// Debug analytics are filtered separately from production statistics.
   /// Release analytics remain limited to the official distribution channel.
   bool get allowAnalytics => mode == BuildMode.debug || isOfficialRelease;
 

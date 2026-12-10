@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../capabilities/accounts/account_provider.dart';
 import '../services/development_mode_service.dart';
 
 export '../services/development_mode_service.dart' show DevelopmentFlag;
@@ -40,6 +41,8 @@ class AppMetadata {
   final bool showInNavigation;
   final String? navigationLabel;
   final DevelopmentFlag developmentFlag;
+  // ignore: non_constant_identifier_names
+  final String? BETA_DES;
 
   const AppMetadata({
     required this.id,
@@ -52,6 +55,8 @@ class AppMetadata {
     this.showInNavigation = false,
     this.navigationLabel,
     this.developmentFlag = DevelopmentFlag.dev,
+    // ignore: non_constant_identifier_names
+    this.BETA_DES,
   });
 
   IconData get icon {
@@ -142,8 +147,14 @@ class AppMetadata {
     if (iconCodePoint == Icons.power_outlined.codePoint) {
       return Icons.power_outlined;
     }
+    if (iconCodePoint == Icons.bolt_outlined.codePoint) {
+      return Icons.bolt_outlined;
+    }
     if (iconCodePoint == Icons.ev_station_outlined.codePoint) {
       return Icons.ev_station_outlined;
+    }
+    if (iconCodePoint == Icons.assignment_late_outlined.codePoint) {
+      return Icons.assignment_late_outlined;
     }
     if (iconCodePoint == Icons.camera_alt_outlined.codePoint) {
       return Icons.camera_alt_outlined;
@@ -151,12 +162,29 @@ class AppMetadata {
     if (iconCodePoint == Icons.monitor_weight_outlined.codePoint) {
       return Icons.monitor_weight_outlined;
     }
+    if (iconCodePoint == Icons.computer_outlined.codePoint) {
+      return Icons.computer_outlined;
+    }
+    if (iconCodePoint == Icons.auto_awesome_outlined.codePoint) {
+      return Icons.auto_awesome_outlined;
+    }
+    if (iconCodePoint == Icons.mail_outline.codePoint) {
+      return Icons.mail_outline;
+    }
+    if (iconCodePoint == Icons.auto_stories_outlined.codePoint) {
+      return Icons.auto_stories_outlined;
+    }
+    if (iconCodePoint == Icons.music_note_outlined.codePoint) {
+      return Icons.music_note_outlined;
+    }
     return Icons.extension_outlined;
   }
 
   bool get core => isCoreAppId(id);
 
   bool get requiresDev => developmentFlag == DevelopmentFlag.dev;
+
+  bool get isBeta => developmentFlag == DevelopmentFlag.beta;
 
   /// Effective catalog category derived by the host.
   ///
@@ -176,6 +204,7 @@ class AppDefinition {
   final bool retainsGuestShell;
   final WidgetBuilder? pageBuilder;
   final AppOpenAction? openAction;
+  final AccountProvider? account;
 
   WidgetBuilder? get builder => pageBuilder;
 
@@ -184,6 +213,7 @@ class AppDefinition {
     this.requiresCampusAccount = true,
     this.retainsGuestShell = false,
     required WidgetBuilder builder,
+    this.account,
   }) : pageBuilder = builder,
        openAction = null;
 
@@ -192,6 +222,7 @@ class AppDefinition {
     this.requiresCampusAccount = true,
     this.retainsGuestShell = false,
     required AppOpenAction action,
+    this.account,
   }) : pageBuilder = null,
        openAction = action {
     if (metadata.showInNavigation) {

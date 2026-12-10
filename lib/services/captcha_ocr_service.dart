@@ -6,29 +6,20 @@ import 'package:flutter/services.dart';
 import 'package:flutter_onnxruntime/flutter_onnxruntime.dart';
 import 'package:image/image.dart' as image;
 
-import 'captcha_ocr_ohos.dart';
-import 'host_platform.dart';
-
 /// Device-local ddddocr 1.6.1 inference service.
 class CaptchaOcrService {
   CaptchaOcrService({
     this.modelAsset = 'assets/models/ddddocr/common_old.onnx',
     this.charsetAsset = 'assets/models/ddddocr/charsets_old.json',
-    HostPlatform? hostPlatform,
-    HarmonyCaptchaOcrBridge? harmonyBridge,
-  }) : _hostPlatform = hostPlatform ?? HostPlatform.current,
-       _harmonyBridge = harmonyBridge ?? HarmonyCaptchaOcrBridge();
+  });
 
   static final CaptchaOcrService instance = CaptchaOcrService();
 
   final String modelAsset;
   final String charsetAsset;
-  final HostPlatform _hostPlatform;
-  final HarmonyCaptchaOcrBridge _harmonyBridge;
   final OnnxRuntime _runtime = OnnxRuntime();
 
   OrtSession? _session;
-  bool _harmonyInitialized = false;
   Future<void>? _initializing;
   List<String> _charset = const [];
 
@@ -38,18 +29,6 @@ class CaptchaOcrService {
     }
     await _ensureInitialized();
     final tensor = preprocessForTest(bytes);
-    if (_hostPlatform == HostPlatform.harmony) {
-      if (!_harmonyInitialized) {
-        throw StateError('Captcha OCR session is unavailable.');
-      }
-      final output = await _harmonyBridge.run(
-        tensor.data,
-        height: tensor.height,
-        width: tensor.width,
-      );
-      return decodeCtcForTest(output.data, output.shape, _charset);
-    }
-
     final session = _session;
     if (session == null) {
       throw StateError('Captcha OCR session is unavailable.');
@@ -85,11 +64,7 @@ class CaptchaOcrService {
   }
 
   Future<void> _ensureInitialized() async {
-    if (_hostPlatform == HostPlatform.harmony
-        ? _harmonyInitialized
-        : _session != null) {
-      return;
-    }
+    if (_session != null) return;
     final pending = _initializing;
     if (pending != null) return pending;
     final initialization = _initialize();
@@ -112,32 +87,18 @@ class CaptchaOcrService {
     if (charset.isEmpty || charset.first.isNotEmpty) {
       throw StateError('ddddocr charset must start with the CTC blank.');
     }
-    if (_hostPlatform == HostPlatform.harmony) {
-      final modelData = await rootBundle.load(modelAsset);
-      final modelBytes = modelData.buffer.asUint8List(
-        modelData.offsetInBytes,
-        modelData.lengthInBytes,
-      );
-      await _harmonyBridge.initialize(modelBytes);
-      _harmonyInitialized = true;
-    } else {
-      final session = await _runtime.createSessionFromAsset(modelAsset);
-      if (session.inputNames.length != 1 || session.outputNames.isEmpty) {
-        await session.close();
-        throw StateError('Unexpected ddddocr model input/output contract.');
-      }
-      _session = session;
+    final session = await _runtime.createSessionFromAsset(modelAsset);
+    if (session.inputNames.length != 1 || session.outputNames.isEmpty) {
+      await session.close();
+      throw StateError('Unexpected ddddocr model input/output contract.');
     }
+    _session = session;
     _charset = charset;
   }
 
   Future<void> dispose() async {
     final session = _session;
     _session = null;
-    if (_harmonyInitialized) {
-      _harmonyInitialized = false;
-      await _harmonyBridge.close();
-    }
     _charset = const [];
     if (session != null) await session.close();
   }

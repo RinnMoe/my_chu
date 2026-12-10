@@ -1,7 +1,7 @@
 /// 公开项目连接默认值。
 ///
 /// 默认指向自有域名 `mychu.rinn.moe`：该域名由 Cloudflare Worker 反代到 Supabase
-/// 项目（见 `doc/integrations/supabase_mirror.md`），因为 `*.supabase.co` 在部分
+/// 项目（见 `doc/operations/supabase-and-workers.md`），因为 `*.supabase.co` 在部分
 /// 网络下不可解析或被阻断。根路径留给落地宣传页，Supabase API 占用
 /// `/rest/v1`、`/functions/v1`、`/storage/v1`、`/auth/v1` 命名空间。
 ///

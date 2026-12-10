@@ -1,9 +1,14 @@
+import '../../widgets/adaptive_confirmation_dialog.dart';
+import '../../widgets/adaptive_feedback.dart';
+import '../../widgets/app_bottom_sheet.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'channel_resources_models.dart';
 import 'channel_resources_service.dart';
 import 'channel_resources_widgets.dart';
+
+import '../../services/logging/logger.dart';
 
 class ChannelResourcesProfilePage extends StatefulWidget {
   final ChannelResourcesService service;
@@ -69,7 +74,8 @@ class _ChannelResourcesProfilePageState
     int? points;
     try {
       points = await widget.service.loadCurrentPoints();
-    } on Object {
+    } on Object catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       points = null;
     }
     if (mounted && requestGeneration == _pointsRequestGeneration) {
@@ -93,13 +99,16 @@ class _ChannelResourcesProfilePageState
             ? '今天已经签到过了。'
             : '签到成功，获得 ${result.rewardPoints} 积分。',
       );
-    } on ChannelAccountException catch (error) {
+    } on ChannelAccountException catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (mounted) {
         showChannelResourcesSnack(context, error.userMessage);
       }
-    } on ChannelResourcesServiceException catch (error) {
+    } on ChannelResourcesServiceException catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (mounted) showChannelResourcesSnack(context, error.message);
-    } on Object {
+    } on Object catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       if (mounted) showChannelResourcesSnack(context, '签到失败，请稍后重试。');
     } finally {
       if (mounted) setState(() => _checkingIn = false);
@@ -212,7 +221,8 @@ class _ChannelResourcesSubmitResourcePageState
     try {
       final tags = await widget.service.loadTags();
       if (mounted) setState(() => _availableTags = tags);
-    } on Object {
+    } on Object catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       // Tag selection is optional; the form remains usable if this read fails.
     }
   }
@@ -223,25 +233,24 @@ class _ChannelResourcesSubmitResourcePageState
       return;
     }
     final selected = Set<String>.of(_selectedTags);
-    final result = await showModalBottomSheet<Set<String>>(
+    final result = await showAppBottomSheet<Set<String>>(
       context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
       builder:
           (sheetContext) => StatefulBuilder(
             builder:
                 (context, setSheetState) => SafeArea(
                   child: ConstrainedBox(
                     constraints: BoxConstraints(
-                      maxHeight: MediaQuery.sizeOf(context).height * 0.8,
+                      maxHeight: appBottomSheetContentHeight(context),
                     ),
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
                       child: Column(
                         children: [
                           Text(
                             '选择资料标签',
-                            style: Theme.of(context).textTheme.titleLarge,
+                            style: Theme.of(context).textTheme.titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w600),
                           ),
                           const SizedBox(height: 8),
                           Flexible(
@@ -305,11 +314,14 @@ class _ChannelResourcesSubmitResourcePageState
         showChannelResourcesSnack(context, '资料已提交，等待管理员审核。');
         Navigator.pop(context);
       }
-    } on ChannelAccountException catch (error) {
+    } on ChannelAccountException catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (mounted) setState(() => _error = error.userMessage);
-    } on ChannelResourcesServiceException catch (error) {
+    } on ChannelResourcesServiceException catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (mounted) setState(() => _error = error.message);
-    } on Object {
+    } on Object catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       if (mounted) setState(() => _error = '资料提交失败，请稍后重试。');
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -461,19 +473,22 @@ class _ChannelResourcesContactAdminPageState
         _selectedAdminId = admins.isEmpty ? null : admins.first.id;
         _loading = false;
       });
-    } on ChannelAccountException catch (error) {
+    } on ChannelAccountException catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (!mounted) return;
       setState(() {
         _loading = false;
         _error = error.userMessage;
       });
-    } on ChannelResourcesServiceException catch (error) {
+    } on ChannelResourcesServiceException catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (!mounted) return;
       setState(() {
         _loading = false;
         _error = error.message;
       });
-    } on Object {
+    } on Object catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       if (!mounted) return;
       setState(() {
         _loading = false;
@@ -498,11 +513,14 @@ class _ChannelResourcesContactAdminPageState
       if (!mounted) return;
       _content.clear();
       showChannelResourcesSnack(context, '发送成功');
-    } on ChannelAccountException catch (error) {
+    } on ChannelAccountException catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (mounted) showChannelResourcesSnack(context, error.userMessage);
-    } on ChannelResourcesServiceException catch (error) {
+    } on ChannelResourcesServiceException catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (mounted) showChannelResourcesSnack(context, error.message);
-    } on Object {
+    } on Object catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       if (mounted) showChannelResourcesSnack(context, '发送失败，请稍后重试。');
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -523,7 +541,7 @@ class _ChannelResourcesContactAdminPageState
     if (_loading) {
       return Scaffold(
         appBar: AppBar(title: Text(channelResourcesSubPageTitle('联系管理员'))),
-        body: const Center(child: CircularProgressIndicator()),
+        body: const AdaptiveLoadingState(),
       );
     }
     if (_error != null && _admins.isEmpty) {
@@ -637,21 +655,24 @@ class _ChannelResourcesMessagesPageState
           _loading = false;
         });
       }
-    } on ChannelAccountException catch (error) {
+    } on ChannelAccountException catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (mounted) {
         setState(() {
           _loading = false;
           _error = error.userMessage;
         });
       }
-    } on ChannelResourcesServiceException catch (error) {
+    } on ChannelResourcesServiceException catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (mounted) {
         setState(() {
           _loading = false;
           _error = error.message;
         });
       }
-    } on Object {
+    } on Object catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       if (mounted) {
         setState(() {
           _loading = false;
@@ -667,9 +688,11 @@ class _ChannelResourcesMessagesPageState
     try {
       await widget.service.deleteMessage(id);
       await _load();
-    } on ChannelAccountException catch (error) {
+    } on ChannelAccountException catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (mounted) showChannelResourcesSnack(context, error.userMessage);
-    } on ChannelResourcesServiceException catch (error) {
+    } on ChannelResourcesServiceException catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (mounted) showChannelResourcesSnack(context, error.message);
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -678,32 +701,23 @@ class _ChannelResourcesMessagesPageState
 
   Future<void> _deleteAll() async {
     if (_busy || _messages.isEmpty) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder:
-          (dialogContext) => AlertDialog(
-            title: const Text('清空消息？'),
-            content: const Text('这会删除当前账号的全部消息。'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext, false),
-                child: const Text('取消'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(dialogContext, true),
-                child: const Text('清空'),
-              ),
-            ],
-          ),
+    final confirmed = await showAdaptiveConfirmationDialog(
+      context,
+      title: '清空消息？',
+      message: '这会删除当前账号的全部消息。',
+      confirmLabel: '清空',
+      destructive: true,
     );
     if (confirmed != true) return;
     setState(() => _busy = true);
     try {
       await widget.service.deleteAllMessages();
       await _load();
-    } on ChannelAccountException catch (error) {
+    } on ChannelAccountException catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (mounted) showChannelResourcesSnack(context, error.userMessage);
-    } on ChannelResourcesServiceException catch (error) {
+    } on ChannelResourcesServiceException catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (mounted) showChannelResourcesSnack(context, error.message);
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -715,7 +729,7 @@ class _ChannelResourcesMessagesPageState
     if (_loading) {
       return Scaffold(
         appBar: AppBar(title: Text(channelResourcesSubPageTitle('系统消息'))),
-        body: const Center(child: CircularProgressIndicator()),
+        body: const AdaptiveLoadingState(),
       );
     }
     if (_error != null && _messages.isEmpty) {
@@ -803,11 +817,14 @@ class _ChannelResourcesReviewPageState
     try {
       final stats = await widget.service.loadReviewStats();
       if (mounted) setState(() => _stats = stats);
-    } on ChannelAccountException catch (error) {
+    } on ChannelAccountException catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (mounted) setState(() => _error = error.userMessage);
-    } on ChannelResourcesServiceException catch (error) {
+    } on ChannelResourcesServiceException catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (mounted) setState(() => _error = error.message);
-    } on Object {
+    } on Object catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       if (mounted) setState(() => _error = '审核记录加载失败，请稍后重试。');
     }
   }
@@ -817,7 +834,7 @@ class _ChannelResourcesReviewPageState
     if (_stats == null && _error == null) {
       return Scaffold(
         appBar: AppBar(title: Text(channelResourcesSubPageTitle('审核记录'))),
-        body: const Center(child: CircularProgressIndicator()),
+        body: const AdaptiveLoadingState(),
       );
     }
     if (_stats == null) {

@@ -3,11 +3,12 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import '../capabilities/academic_schedule/classroom_playback_store.dart';
 import '../capabilities/account_scoped_cache.dart';
 import '../capabilities/persistent_summary_cache.dart';
 import '../models/account.dart';
 import '../services/account_network_session_service.dart';
-import '../services/logger_service.dart';
+import '../services/logging/logger.dart';
 import '../services/saved_login_credential_service.dart';
 import '../services/network_self_service_auth_service.dart';
 import '../services/campus_session_store.dart';
@@ -20,7 +21,8 @@ class AuthService {
   static Future<void> _writeTail = Future<void>.value();
   static int _sessionRevision = 0;
   static final sessionRevisionNotifier = ValueNotifier<int>(0);
-  static int _identityRevision = 0;
+  static final _identityRevision = ValueNotifier<int>(0);
+  static ValueListenable<int> get identityRevisionNotifier => _identityRevision;
 
   /// Monotonic in-memory generation for the active account/root session.
   /// Background credential work captures it and must discard results from an
@@ -39,7 +41,7 @@ class AuthService {
   /// Unlike [CampusSessionStore.identityEpoch], this counter is process-local
   /// and does not decide whether persisted credentials belong to the identity;
   /// it only keeps in-process cache decisions coherent.
-  static int get identityRevision => _identityRevision;
+  static int get identityRevision => _identityRevision.value;
 
   static void _advanceSessionRevision() {
     _sessionRevision++;
@@ -47,7 +49,7 @@ class AuthService {
   }
 
   static void _advanceIdentityRevision() {
-    _identityRevision++;
+    _identityRevision.value++;
   }
 
   static Future<Account?> getCurrentAccount() =>
@@ -64,6 +66,11 @@ class AuthService {
       _advanceIdentityRevision();
       NetworkSelfServiceAuthService.clearAll();
       await TimeReminderService.clearAll();
+      try {
+        await ClassroomPlaybackStore.clearAll();
+      } catch (error, stackTrace) {
+        AppLogger.error(error, stackTrace: stackTrace, context: '清理课堂回放进度失败');
+      }
       AccountNetworkSessionService.discardAll();
       AccountCacheRegistry.invalidateAll();
       await PersistentCacheRegistry.clearAll();
@@ -167,6 +174,11 @@ class AuthService {
     _advanceIdentityRevision();
     await _serializeWrite(() async {
       await TimeReminderService.clearAll();
+      try {
+        await ClassroomPlaybackStore.clearAll();
+      } catch (error, stackTrace) {
+        AppLogger.error(error, stackTrace: stackTrace, context: '清理课堂回放进度失败');
+      }
       NetworkSelfServiceAuthService.clearAll();
       final account = await getCurrentAccount();
       if (account != null) {

@@ -1,3 +1,8 @@
+import '../../widgets/adaptive_feedback.dart';
+import '../../widgets/app_selection.dart';
+import '../../widgets/app_bottom_sheet.dart';
+import '../../services/usage_analytics_service.dart';
+import '../../services/reliability_event.dart';
 import '../../services/host_auth_state.dart';
 import 'package:mychu/widgets/campus_auth_boundary.dart';
 import 'package:mychu/widgets/campus_auth_refresh.dart';
@@ -11,7 +16,6 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:flutter/services.dart';
-import 'package:tutorial_coach_mark/tutorial_coach_mark.dart';
 
 import 'package:mychu/widgets/dual_pane_placeholder.dart';
 
@@ -22,21 +26,20 @@ import '../../apps/academic_affairs/academic_affairs_widgets.dart';
 import '../../services/auth_service.dart';
 import '../../services/academic_affairs_backend.dart';
 import '../../services/user_error_message.dart';
-import '../../services/error_feedback_service.dart';
+import '../../services/logging/logger.dart';
 import '../../services/campus_settings_service.dart';
 import '../../services/guide_preferences.dart';
 import '../../services/onboarding_flow_service.dart';
 import '../../services/file_save_service.dart';
-import '../../services/logger_service.dart';
 import '../../services/teaching_schedule_service.dart';
 import '../../services/temporal_change_service.dart';
 import '../east8_time.dart';
 import '../../services/platform_environment.dart';
 import '../../widgets/glass_surface.dart';
 import '../../theme/app_glass.dart';
+import '../../theme/system_ui_style.dart';
 import '../../widgets/adaptive_action_sheet.dart';
 import '../../widgets/adaptive_confirmation_dialog.dart';
-import '../../widgets/adaptive_feedback.dart';
 import '../../widgets/coach_mark_presenter.dart';
 import '../../widgets/root_destination_active_scope.dart';
 import '../../apps/academic_calendar/academic_calendar_models.dart';
@@ -47,11 +50,20 @@ import 'academic_schedule_alerts.dart';
 import 'academic_schedule_editor.dart';
 import 'academic_schedule_export.dart';
 import 'academic_schedule_store.dart';
+import 'academic_schedule_source_sheet.dart';
 import 'academic_schedule_utils.dart';
 import 'academic_schedule_cell_colors.dart';
 import 'academic_schedule_appearance.dart';
 import 'academic_schedule_background.dart';
 import 'academic_schedule_style.dart';
+import 'course_record_page.dart';
+import 'friend_schedule_format.dart';
+import 'friend_schedule_manager_sheet.dart';
+import 'friend_schedule_share_identity.dart';
+import 'friend_schedule_share_sheet.dart';
+import 'friend_schedule_store.dart';
+import 'friend_schedule_view.dart';
+import 'friend_schedule_transfer_sheet.dart';
 
 typedef AcademicScheduleAccountKeyLoader = Future<String?> Function();
 typedef AcademicScheduleCalendarLoader =
@@ -71,6 +83,13 @@ bool _isLoginRequired(Object error) =>
     error is AcademicAffairsAuthenticationException ||
     error is CampusAuthenticationRequired;
 
+/// Which source the timetable page is currently rendering.
+///
+/// This is deliberately separate from [AcademicScheduleScope]: the scope keeps
+/// describing the campus network/cache namespace, while the source also covers
+/// the device-local friend view that has no campus account at all.
+enum AcademicScheduleSourceType { personal, administrativeClass, friend }
+
 class AcademicScheduleCalendarSelection {
   final AcademicCalendarData calendar;
   final bool isCurrentTerm;
@@ -85,6 +104,7 @@ const _scheduleLeftWidth = 28.0;
 
 class AcademicSchedulePage extends StatefulWidget {
   final AcademicScheduleStore? store;
+  final FriendScheduleStore? friendStore;
   final AcademicScheduleAccountKeyLoader? accountKeyLoader;
   final AcademicScheduleCalendarLoader? calendarLoader;
   final AcademicScheduleCurrentCalendarLoader? currentCalendarLoader;
@@ -96,6 +116,7 @@ class AcademicSchedulePage extends StatefulWidget {
   const AcademicSchedulePage({
     super.key,
     this.store,
+    this.friendStore,
     this.accountKeyLoader,
     this.calendarLoader,
     this.currentCalendarLoader,
@@ -111,8 +132,37 @@ class AcademicSchedulePage extends StatefulWidget {
 class _AcademicSchedulePageState extends State<AcademicSchedulePage>
     with CampusAuthRefresh<AcademicSchedulePage> {
   @override
-  Future<void> onCampusAuthChanged() =>
-      _schedule == null ? _loadInitial() : _refreshSchedule();
+  Future<void> onCampusAuthChanged() async {
+    if (campusAuthGuest) {
+      // Logging out removes account-owned content immediately, while
+      // device-local friend data stays visible only if already viewing it.
+      _personalSchedule = null;
+      _personalWeekStartDates = const {};
+      _accountKey = null;
+      if (_isFriendSource) {
+        await _switchToFriend(
+          friendId: _friendSelection?.friendId,
+          semesterKey: _friendSelection?.semesterKey,
+        );
+      } else if (mounted) {
+        setState(() {
+          _sourceType = AcademicScheduleSourceType.personal;
+          _scope = AcademicScheduleScope.personal;
+          _schedule = null;
+          _semesters = const [];
+          _loading = false;
+          _error = null;
+        });
+      }
+      return;
+    }
+    if (_isFriendSource) return;
+    if (_schedule == null) {
+      await _loadInitial();
+    } else {
+      await _refreshSchedule();
+    }
+  }
 
   late final AcademicScheduleStore _store;
   late final AcademicScheduleAccountKeyLoader _accountKeyLoader;
@@ -126,6 +176,16 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
   AcademicPersonalSchedule? _schedule;
   List<AcademicSemesterOption> _semesters = const [];
   AcademicScheduleScope _scope = AcademicScheduleScope.personal;
+  AcademicScheduleSourceType _sourceType = AcademicScheduleSourceType.personal;
+  FriendScheduleFriendSelection? _friendSelection;
+  FriendScheduleSnapshot? _friendSnapshot;
+  List<FriendScheduleFriend> _friends = const [];
+  AcademicPersonalSchedule? _personalSchedule;
+  Map<int, DateTime> _personalWeekStartDates = const {};
+  Object? _friendError;
+  bool _friendLoading = false;
+  bool _friendExchangeBusy = false;
+  late final FriendScheduleStore _friendStore;
   String? _accountKey;
   AcademicAffairsBackend? _academicBackend;
   AcademicCalendarData? _calendar;
@@ -138,16 +198,27 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
   bool _showNonCurrent = true;
   AcademicScheduleAppearance _appearance = const AcademicScheduleAppearance();
   bool _hideWeekend = false;
-  bool get _effectiveNonCurrent =>
-      _appearance.style.showNonCurrent ?? _showNonCurrent;
+  Map<String, AcademicScheduleVisibility> _visibilityBySchedule = {};
+  String get _displayScheduleKey =>
+      _isFriendSource
+          ? 'friend:${_friendSelection?.friendId ?? ''}'
+          : '${_sourceType.name}:${_accountKey ?? ''}';
+  AcademicScheduleVisibility get _visibility =>
+      _visibilityBySchedule[_displayScheduleKey] ??
+      AcademicScheduleVisibility(
+        showNonCurrent: _appearance.style.showNonCurrent ?? _showNonCurrent,
+        showSaturday: _appearance.style.showSaturday ?? !_hideWeekend,
+        showSunday: _appearance.style.showSunday ?? !_hideWeekend,
+      );
+  bool get _effectiveNonCurrent => _visibility.showNonCurrent;
   List<int> get _visibleWeekdays => [
     1,
     2,
     3,
     4,
     5,
-    if (_appearance.style.showSaturday ?? !_hideWeekend) 6,
-    if (_appearance.style.showSunday ?? !_hideWeekend) 7,
+    if (_visibility.showSaturday) 6,
+    if (_visibility.showSunday) 7,
   ];
   TeachingScheduleMode _scheduleMode = TeachingScheduleMode.weishui;
   Object? _error;
@@ -159,7 +230,6 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
   final GlobalKey _scheduleSemesterKey = GlobalKey();
   final GlobalKey _scheduleWeekKey = GlobalKey();
   final GlobalKey _scheduleScopeKey = GlobalKey();
-  final GlobalKey _scheduleOptionsKey = GlobalKey();
   final GuidePreferences _guidePreferences = GuidePreferences();
   bool _featureTourScheduled = false;
   bool _featureTourRunning = false;
@@ -173,7 +243,9 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
     AcademicScheduleDisplayPreferences.revision.addListener(
       _onDisplayPreferencesChanged,
     );
+    FriendScheduleStore.revision.addListener(_onFriendStoreChanged);
     _store = widget.store ?? AcademicScheduleStore();
+    _friendStore = widget.friendStore ?? FriendScheduleStore();
     _accountKeyLoader =
         widget.accountKeyLoader ??
         (() async => (await AuthService.getCurrentAccount())?.accountKey);
@@ -250,7 +322,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
       if (!mounted ||
           OnboardingFlowService.step != OnboardingFlowStep.schedule ||
           !_destinationActive ||
-          _scheduleOptionsKey.currentContext == null) {
+          _scheduleScopeKey.currentContext == null) {
         return;
       }
 
@@ -261,7 +333,6 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
             targetKey: _scheduleSemesterKey,
             title: '切换学期',
             message: '点击左上角的年份和春／秋标识，选择要查看的学期。',
-            contentAlign: ContentAlign.bottom,
           ),
         );
       }
@@ -270,42 +341,22 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
           CoachMarkStep(
             targetKey: _scheduleWeekKey,
             title: '切换周次',
-            message: '点击周次选择要查看的周，也可以左右滑动课表切周。',
-            contentAlign: ContentAlign.bottom,
+            message: '点按周次选择要查看的周，长按返回当前周，也可以左右滑动课表切周。',
           ),
         );
       }
       if (_firstCourseKey.currentContext != null) {
-        steps.add(
-          CoachMarkStep(
-            targetKey: _firstCourseKey,
-            title: '查看课程详情',
-            contentAlign: ContentAlign.bottom,
-          ),
-        );
+        steps.add(CoachMarkStep(targetKey: _firstCourseKey, title: '查看课程详情'));
       }
       if (_scheduleScopeKey.currentContext != null) {
         steps.add(
           CoachMarkStep(
             targetKey: _scheduleScopeKey,
-            title: '切换个人/班级课表',
-            message: '点击右上角的“个人”或“班级”，切换课表范围。',
-            contentAlign: ContentAlign.bottom,
+            title: '课表与操作',
+            message: '在这里切换课表，调整当前课表的显示设置，或添加、分享课程。',
           ),
         );
       }
-      final isPersonal = _scope == AcademicScheduleScope.personal;
-      steps.add(
-        CoachMarkStep(
-          targetKey: _scheduleOptionsKey,
-          title: '课表选项',
-          message:
-              isPersonal
-                  ? '这里可导出、添加课程或恢复原始课表；点击课程后还可进入详情编辑。'
-                  : '导出、刷新和课程显示选项都在这里；切换到个人课表后还可添加或编辑课程。',
-          contentAlign: ContentAlign.bottom,
-        ),
-      );
       presented = CoachMarkPresenter.show(
         context,
 
@@ -322,7 +373,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
         if (mounted &&
             OnboardingFlowService.step == OnboardingFlowStep.schedule &&
             _destinationActive &&
-            _scheduleOptionsKey.currentContext != null) {
+            _scheduleScopeKey.currentContext != null) {
           unawaited(OnboardingFlowService.finish());
         }
       }
@@ -338,6 +389,11 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
   void _onTemporalChange() {
     final schedule = _schedule;
     if (!mounted || schedule == null || _loading || _refreshing) return;
+    if (_isFriendSource) {
+      // The friend view only needs its own date-based highlight and notice.
+      setState(() {});
+      return;
+    }
     final generation = _loadGeneration;
     unawaited(_loadCalendar(generation, schedule, force: true));
     if (_scope == AcademicScheduleScope.personal) {
@@ -359,6 +415,8 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
         AcademicScheduleDisplayPreferences.readHideWeekend(),
       ]);
       final appearance = await AcademicScheduleAppearanceStore.read();
+      final visibility =
+          await AcademicScheduleDisplayPreferences.readVisibility();
       if (!mounted) return;
       final showNonCurrent = values[0];
       final hideWeekend = values[1];
@@ -366,6 +424,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
         _showNonCurrent = showNonCurrent;
         _hideWeekend = hideWeekend;
         _appearance = appearance;
+        _visibilityBySchedule = visibility;
       });
     }());
   }
@@ -377,18 +436,31 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
     AcademicScheduleDisplayPreferences.revision.removeListener(
       _onDisplayPreferencesChanged,
     );
+    FriendScheduleStore.revision.removeListener(_onFriendStoreChanged);
     _weekController.dispose();
     super.dispose();
   }
 
-  Future<void> _loadInitial() async {
-    if (campusAuthGuest) return;
-    final feedback = ErrorFeedbackCoordinator.shared.begin(
+  Future<void> _loadInitial({
+    AcademicScheduleScope scope = AcademicScheduleScope.personal,
+    bool restoreSource = true,
+  }) async {
+    if (campusAuthGuest) {
+      await _loadGuestInitial();
+      return;
+    }
+    final feedback = UsageAnalyticsService.beginOperation(
       UserOperationId.academicSchedule,
     );
     final generation = ++_loadGeneration;
     if (mounted) {
       setState(() {
+        _sourceType = scope == AcademicScheduleScope.personal
+            ? AcademicScheduleSourceType.personal
+            : AcademicScheduleSourceType.administrativeClass;
+        _scope = scope;
+        _friendSnapshot = null;
+        _friendSelection = null;
         _loading = true;
         _error = null;
       });
@@ -432,11 +504,13 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
           schedule = await _store.readCachedSchedule(
             accountKey,
             currentSemesterId,
+            scope: scope,
           );
         }
         if (schedule == null) {
           final cachedCurrent = await _store.readCachedCurrentSchedule(
             accountKey,
+            scope: scope,
           );
           if (cachedCurrent != null &&
               _scheduleMatchesCalendar(cachedCurrent, currentCalendar)) {
@@ -448,11 +522,12 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
             final imported = await _acquireSchedule(
               accountKey,
               currentSemesterId,
-              AcademicScheduleScope.personal,
+              scope,
             );
             schedule = imported.schedule;
             semesters = imported.semesters;
-          } catch (_) {
+          } catch (diagnosticError, diagnosticStack) {
+            AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
             schedule = null;
           }
         }
@@ -470,17 +545,20 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
         for (final semester in semesters) {
           final id = semester.id.trim();
           if (id.isEmpty) continue;
-          schedule = await _store.readCachedSchedule(accountKey, id);
+          schedule = await _store.readCachedSchedule(
+            accountKey,
+            id,
+            scope: scope,
+          );
           if (schedule != null) break;
         }
       }
-      schedule ??= await _store.readCachedCurrentSchedule(accountKey);
+      schedule ??= await _store.readCachedCurrentSchedule(
+        accountKey,
+        scope: scope,
+      );
       if (schedule == null) {
-        final imported = await _acquireSchedule(
-          accountKey,
-          null,
-          AcademicScheduleScope.personal,
-        );
+        final imported = await _acquireSchedule(accountKey, null, scope);
         schedule = imported.schedule;
         semesters = imported.semesters;
       }
@@ -495,8 +573,14 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
       if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _accountKey = accountKey;
-        _scope = AcademicScheduleScope.personal;
+        _scope = scope;
+        _sourceType = scope == AcademicScheduleScope.personal
+            ? AcademicScheduleSourceType.personal
+            : AcademicScheduleSourceType.administrativeClass;
         _schedule = schedule;
+        if (scope == AcademicScheduleScope.personal) {
+          _personalSchedule = schedule;
+        }
         _semesters = semesters;
         _resetCalendarAndPager();
         _showNonCurrent = showNonCurrent;
@@ -521,12 +605,17 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
           selection: initialCalendarSelection,
         ),
       );
-    } catch (error) {
+      if (restoreSource) {
+        unawaited(_restoreSavedSource());
+      }
+    } catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (!mounted || generation != _loadGeneration) return;
       if (!_isLoginRequired(error)) {
         logUserFacingError(
           UserErrorContext.academic,
           error,
+          stackTrace: diagnosticStack,
           operationId: UserOperationId.academicSchedule,
           feedbackAttempt: feedback,
         );
@@ -537,7 +626,377 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
         _loading = false;
         _error = error;
       });
+    } finally {
+      feedback.cancel();
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Timetable sources
+  // ---------------------------------------------------------------------------
+
+  bool get _isFriendSource =>
+      _sourceType == AcademicScheduleSourceType.friend;
+
+  /// Friend data is read-only and never participates in personal edit, alert or
+  /// widget flows.
+  bool get _isReadOnlySource =>
+      _sourceType != AcademicScheduleSourceType.personal;
+
+  /// Single source of truth: the reason string drives both the disabled state
+  /// and the message shown when the action is tapped.
+  bool get _canShareOwnTimetable => _shareUnavailableReason == null;
+
+  FriendScheduleViewContext? get _friendView {
+    final calendar = _friendSnapshot?.document.calendar;
+    if (!_isFriendSource || calendar == null) return null;
+    return FriendScheduleViewContext(calendar, _clock());
+  }
+
+  TeachingSchedule get _effectiveTeachingSchedule =>
+      _friendView?.teachingSchedule ?? teachingScheduleFor(_scheduleMode);
+
+  DateTime? _effectiveWeekStartDate(int week) =>
+      _isFriendSource ? _friendView?.weekStart(week) : _weekStartDate(week);
+
+  int? get _effectiveCurrentWeek =>
+      _isFriendSource ? _friendView?.currentWeek : _currentScheduleWeek;
+
+  bool get _effectiveIsHoliday => !_isFriendSource && _isHoliday;
+
+  String? _friendWeekNoticeFor(int? selectedWeek) =>
+      _friendView?.weekNoticeForSelectedWeek(selectedWeek);
+
+  String get _loadingStatusLabel => switch (_sourceType) {
+    AcademicScheduleSourceType.personal => '正在加载课表…',
+    AcademicScheduleSourceType.administrativeClass => '正在加载班级课表…',
+    AcademicScheduleSourceType.friend => '正在加载好友课表…',
+  };
+
+  String get _allWeeksEmptyText => switch (_sourceType) {
+    AcademicScheduleSourceType.personal => '本学期没有课程',
+    AcademicScheduleSourceType.administrativeClass => '本学期没有班级课程',
+    AcademicScheduleSourceType.friend => '该学期没有课程',
+  };
+
+  String get _weekEmptyText => switch (_sourceType) {
+    AcademicScheduleSourceType.personal => '本周没有课程',
+    AcademicScheduleSourceType.administrativeClass => '本周没有班级课程',
+    AcademicScheduleSourceType.friend => '本周没有课程',
+  };
+
+  Future<void> _loadGuestInitial() async {
+    // Guests start on the account-owned source, which the campus auth boundary
+    // renders as a login prompt without touching the file system. The friend
+    // source stays reachable from the source selector, and only that explicit
+    // selection reads device-local data.
+    if (!mounted) return;
+    setState(() {
+      _sourceType = AcademicScheduleSourceType.personal;
+      _loading = false;
+      _error = null;
+    });
+  }
+
+  Future<void> _restoreSavedSource() async {
+    if (!mounted || campusAuthGuest) return;
+    final saved = await FriendScheduleDevicePreferences.readLastSource();
+    if (!mounted) return;
+    if (saved == 'friend') {
+      await _switchToFriend(restoreSelection: true);
+    } else if (saved == 'administrativeClass' &&
+        _academicBackend == AcademicAffairsBackend.undergraduate) {
+      await _loadInitial(
+        scope: AcademicScheduleScope.administrativeClass,
+        restoreSource: false,
+      );
+    }
+  }
+
+  Future<bool> _switchToCampusSource(AcademicScheduleScope scope) async {
+    if (campusAuthGuest) {
+      await _showSourceMessage('登录后可查看个人或班级课表');
+      return false;
+    }
+    final switched = await _changeScope(scope);
+    if (switched && mounted && !_isFriendSource && _scope == scope) {
+      await FriendScheduleDevicePreferences.writeLastSource(_sourceType.name);
+      return true;
+    }
+    return false;
+  }
+
+  Future<bool> _switchToFriend({
+    bool restoreSelection = true,
+    String? friendId,
+    String? semesterKey,
+  }) async {
+    final generation = ++_loadGeneration;
+    if (mounted) {
+      setState(() {
+        _sourceType = AcademicScheduleSourceType.friend;
+        _friendLoading = true;
+        _friendError = null;
+        _error = null;
+        if (_schedule == null) _loading = true;
+      });
+    }
+    try {
+      final friends = await _friendStore.listFriends();
+      if (!mounted || generation != _loadGeneration) return false;
+
+      FriendScheduleFriend? friend;
+      String? resolvedSemester;
+      if (friendId != null) {
+        friend = _findFriend(friends, friendId);
+        resolvedSemester = semesterKey;
+      }
+      if (friend == null && restoreSelection) {
+        final last = await FriendScheduleDevicePreferences.readLastFriend();
+        if (!mounted || generation != _loadGeneration) return false;
+        if (last != null) {
+          friend = _findFriend(friends, last.friendId);
+          resolvedSemester = last.semesterKey;
+        }
+      }
+      friend ??= friends.isNotEmpty ? friends.first : null;
+      resolvedSemester ??= friend == null
+          ? null
+          : _newestSemesterKey(friend);
+
+      FriendScheduleSnapshot? snapshot;
+      if (friend != null && resolvedSemester != null) {
+        snapshot = await _friendStore.readSnapshot(
+          friend.friendId,
+          resolvedSemester,
+        );
+      }
+      if (!mounted || generation != _loadGeneration) return false;
+
+      final selection = friend != null && snapshot != null
+          ? FriendScheduleFriendSelection(
+              friendId: friend.friendId,
+              semesterKey: resolvedSemester!,
+            )
+          : null;
+      setState(() {
+        _friends = friends;
+        _friendSelection = selection;
+        _friendSnapshot = snapshot;
+        _schedule = snapshot == null ? null : _friendScheduleView(snapshot);
+        _selectedInspectorEntry = null;
+        _selectedInspectorSources = null;
+        _personalConflictSelections.clear();
+        _resetCalendarAndPager();
+        _loading = false;
+        _friendLoading = false;
+        _error = null;
+        _friendError = null;
+      });
+      _syncFriendPager();
+      if (selection != null) {
+        unawaited(FriendScheduleDevicePreferences.writeLastFriend(selection));
+        unawaited(FriendScheduleDevicePreferences.writeLastSource('friend'));
+      }
+      return true;
+    } catch (error) {
+      if (!mounted || generation != _loadGeneration) return false;
+      setState(() {
+        _friends = const [];
+        _friendSelection = null;
+        _friendSnapshot = null;
+        _schedule = null;
+        _loading = false;
+        _friendLoading = false;
+        _friendError = error;
+      });
+      return true;
+    }
+  }
+
+  Future<void> _reloadFriendSource() async {
+    if (!_isFriendSource) {
+      await _reloadFriendsList();
+      return;
+    }
+    await _switchToFriend(
+      friendId: _friendSelection?.friendId,
+      semesterKey: _friendSelection?.semesterKey,
+    );
+  }
+
+  Future<void> _reloadFriendsList() async {
+    try {
+      final friends = await _friendStore.listFriends();
+      if (!mounted) return;
+      setState(() => _friends = friends);
+    } catch (_) {
+      // The manager sheet owns recovery messaging for an unreadable index.
+    }
+  }
+
+  void _onFriendStoreChanged() {
+    if (!mounted) return;
+    unawaited(_reloadFriendSource());
+  }
+
+  void _syncFriendPager() {
+    final week = _effectiveCurrentWeek;
+    _setVisiblePage(week ?? 0, jump: true);
+  }
+
+  FriendScheduleFriend? _findFriend(
+    List<FriendScheduleFriend> friends,
+    String friendId,
+  ) {
+    for (final friend in friends) {
+      if (friend.friendId == friendId) return friend;
+    }
+    return null;
+  }
+
+  String? _newestSemesterKey(FriendScheduleFriend friend) {
+    if (friend.semesters.isEmpty) return null;
+    final sorted = [...friend.semesters]
+      ..sort((left, right) => right.importedAt.compareTo(left.importedAt));
+    return sorted.first.semesterKey;
+  }
+
+  AcademicPersonalSchedule _friendScheduleView(
+    FriendScheduleSnapshot snapshot,
+  ) => friendScheduleToPersonalSchedule(snapshot);
+
+  Future<void> _openShareFriend() async {
+    if (_friendExchangeBusy) return;
+    final reason = _shareUnavailableReason;
+    if (reason != null) {
+      await _showSourceMessage(reason);
+      return;
+    }
+    final schedule =
+        _sourceType == AcademicScheduleSourceType.personal
+            ? (_schedule ?? _personalSchedule)
+            : _personalSchedule;
+    final accountKey = _accountKey;
+    final firstWeekMonday = _personalWeekStartDates[1];
+    if (schedule == null || accountKey == null || firstWeekMonday == null) {
+      return;
+    }
+    setState(() => _friendExchangeBusy = true);
+    try {
+      await showFriendScheduleShareSheet(
+        context,
+        schedule: schedule,
+        // The snapshot always carries the sender's own bell schedule, even
+        // when sharing was started from the friend view.
+        teachingSchedule: teachingScheduleFor(_scheduleMode),
+        firstWeekMonday: firstWeekMonday,
+        accountKey: accountKey,
+      );
+    } catch (_) {
+      if (mounted) await _showSourceMessage('暂时无法分享课表，请重试');
+    } finally {
+      if (mounted) setState(() => _friendExchangeBusy = false);
+    }
+  }
+
+  Future<void> _openImportFriend({String? targetFriendId}) async {
+    if (_friendExchangeBusy) return;
+    setState(() => _friendExchangeBusy = true);
+    try {
+      final outcome = await receiveFriendSchedule(
+        context,
+        store: _friendStore,
+        targetFriendId: targetFriendId,
+      );
+      if (outcome == null || !mounted) return;
+      await _switchToFriend(
+        friendId: outcome.friendId,
+        semesterKey: outcome.semesterKey,
+        restoreSelection: false,
+      );
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(switch (outcome.kind) {
+            FriendScheduleImportPlanKind.duplicate => '已打开“${outcome.name}”',
+            FriendScheduleImportPlanKind.replaceSemester =>
+              '已更新“${outcome.name}”',
+            _ => '已保存“${outcome.name}”',
+          }),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _friendExchangeBusy = false);
+    }
+  }
+
+  /// Semester switcher for the currently viewed friend.
+  ///
+  /// The header's semester control stays a pure picker: management actions are
+  /// reachable from the timetable panel, so tapping "semester" never drops the
+  /// user into a management screen.
+  Future<void> _showFriendSemesterPicker() async {
+    final selection = _friendSelection;
+    final friend = selection == null
+        ? null
+        : _findFriend(_friends, selection.friendId);
+    if (friend == null) {
+      await _openFriendManager();
+      return;
+    }
+    final semesters = [...friend.semesters]
+      ..sort((left, right) => right.importedAt.compareTo(left.importedAt));
+    if (semesters.length <= 1) {
+      await _showSourceMessage('该好友目前只有一个学期');
+      return;
+    }
+    final selected = await showAppSelectionSheet<String>(
+      context,
+      title: '选择学期',
+      value: selection?.semesterKey ?? '',
+      options: [
+        for (final semester in semesters)
+          AppSelectionOption(
+            value: semester.semesterKey,
+            label:
+                semester.semesterLabel.isEmpty
+                    ? semester.semesterKey
+                    : semester.semesterLabel,
+            subtitle:
+                '${semester.courseCount} 项安排 · 分享于 '
+                '${formatFriendScheduleDisplayTime(semester.exportedAt)}',
+          ),
+      ],
+    );
+    if (selected == null || !mounted) return;
+    await _switchToFriend(
+      friendId: friend.friendId,
+      semesterKey: selected.value,
+      restoreSelection: false,
+    );
+  }
+
+  Future<void> _openFriendManager() async {
+    await showFriendScheduleManager(
+      context,
+      store: _friendStore,
+      onOpen: (friendId, semesterKey) => _switchToFriend(
+        friendId: friendId,
+        semesterKey: semesterKey,
+        restoreSelection: false,
+      ),
+      onImport: (targetFriendId) =>
+          _openImportFriend(targetFriendId: targetFriendId),
+    );
+  }
+
+  Future<void> _showSourceMessage(String message) async {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _loadCalendar(
@@ -548,16 +1007,10 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
   }) async {
     try {
       selection ??= await _calendarLoader(schedule, force: force);
-    } catch (error) {
+    } catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (!mounted || generation != _loadGeneration) return;
-      AppLogger.recordSafeFailure(
-        level: 'WARN',
-        code: 'academic.schedule.calendar.failed',
-        message: '课表校历加载失败',
-        error: error,
-        domain: 'academic',
-        fields: const {'stage': 'calendar'},
-      );
+      AppLogger.error(error, stackTrace: StackTrace.current);
       return;
     }
     if (!mounted || generation != _loadGeneration) return;
@@ -581,6 +1034,15 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
       _calendar = calendar;
       _currentCalendarWeek = currentWeek;
       _isHoliday = isHoliday;
+      // Keep the personal week dates even after switching to the friend source,
+      // so "share my timetable" can still be generated from the friend view.
+      if (calendar != null &&
+          _sourceType == AcademicScheduleSourceType.personal) {
+        _personalWeekStartDates = {
+          for (final item in calendar.weeks)
+            if (item.week >= 1) item.week: item.startDate,
+        };
+      }
     });
     if (isHoliday) {
       _setVisiblePage(_holidayPageIndex, jump: true);
@@ -595,16 +1057,10 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
     if (loader == null) return null;
     try {
       return await loader(force: false);
-    } catch (error) {
+    } catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (!mounted) return null;
-      AppLogger.recordSafeFailure(
-        level: 'WARN',
-        code: 'academic.schedule.calendar_cache.failed',
-        message: '课表当前校历读取失败',
-        error: error,
-        domain: 'academic',
-        fields: const {'stage': 'calendar_cache'},
-      );
+      AppLogger.error(error, stackTrace: StackTrace.current);
       return null;
     }
   }
@@ -641,7 +1097,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
 
   int get _pageCount {
     final maxWeek = math.max(1, _schedule?.maxWeek ?? 1);
-    return 1 + maxWeek + (_isHoliday ? 1 : 0);
+    return 1 + maxWeek + (_effectiveIsHoliday ? 1 : 0);
   }
 
   int get _holidayPageIndex {
@@ -650,13 +1106,14 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
   }
 
   int? get _currentPageIndex {
-    if (_isHoliday) return _holidayPageIndex;
-    return _currentScheduleWeek;
+    if (_effectiveIsHoliday) return _holidayPageIndex;
+    return _effectiveCurrentWeek;
   }
 
   int get _selectedPageIndex => _visiblePage;
 
-  bool get _selectedHoliday => _isHoliday && _visiblePage == _holidayPageIndex;
+  bool get _selectedHoliday =>
+      _effectiveIsHoliday && _visiblePage == _holidayPageIndex;
 
   int? get _selectedWeek {
     if (_visiblePage == 0 || _selectedHoliday) return null;
@@ -770,6 +1227,10 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
   }
 
   Future<void> _refreshSchedule() async {
+    if (_isFriendSource) {
+      await _reloadFriendSource();
+      return;
+    }
     if (campusAuthGuest) return;
     final scope = _scope;
     final accountKey = _accountKey ?? await _accountKeyLoader();
@@ -787,48 +1248,58 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
       _refreshing = true;
       _error = null;
     });
-    final feedback = ErrorFeedbackCoordinator.shared.begin(
+    final feedback = UsageAnalyticsService.beginOperation(
       UserOperationId.academicSchedule,
     );
+
     try {
-      final selectedSemester = _schedule?.semesterId.trim();
-      final result = await _acquireSchedule(
-        accountKey,
-        selectedSemester?.isNotEmpty == true ? selectedSemester : null,
-        scope,
-      );
-      final schedule = result.schedule;
-      final generation = ++_loadGeneration;
-      if (!mounted) return;
-      setState(() {
-        _accountKey = accountKey;
-        _schedule = schedule;
-        _semesters = academicSemestersNewestFirst(result.semesters);
-        _resetCalendarAndPager();
-        _refreshing = false;
-        _error = null;
-      });
-      unawaited(_loadCalendar(generation, schedule, force: true));
-      feedback.succeed();
-      if (scope == AcademicScheduleScope.personal) {
-        _refreshPersonalSurfaces();
-      }
-    } catch (error) {
-      if (!mounted) return;
-      if (!_isLoginRequired(error)) {
-        logUserFacingError(
-          UserErrorContext.academic,
-          error,
-          operationId: UserOperationId.academicSchedule,
-          feedbackAttempt: feedback,
+      try {
+        final selectedSemester = _schedule?.semesterId.trim();
+        final result = await _acquireSchedule(
+          accountKey,
+          selectedSemester?.isNotEmpty == true ? selectedSemester : null,
+          scope,
         );
-      } else if (error is AcademicAffairsAuthenticationException) {
-        feedback.fail(error);
+        final schedule = result.schedule;
+        final generation = ++_loadGeneration;
+        if (!mounted) return;
+        setState(() {
+          _accountKey = accountKey;
+          _schedule = schedule;
+          if (scope == AcademicScheduleScope.personal) {
+            _personalSchedule = schedule;
+          }
+          _semesters = academicSemestersNewestFirst(result.semesters);
+          _resetCalendarAndPager();
+          _refreshing = false;
+          _error = null;
+        });
+        unawaited(_loadCalendar(generation, schedule, force: true));
+        feedback.succeed();
+        if (scope == AcademicScheduleScope.personal) {
+          _refreshPersonalSurfaces();
+        }
+      } catch (error, diagnosticStack) {
+        AppLogger.error(error, stackTrace: diagnosticStack);
+        if (!mounted) return;
+        if (!_isLoginRequired(error)) {
+          logUserFacingError(
+            UserErrorContext.academic,
+            error,
+            stackTrace: diagnosticStack,
+            operationId: UserOperationId.academicSchedule,
+            feedbackAttempt: feedback,
+          );
+        } else if (error is AcademicAffairsAuthenticationException) {
+          feedback.fail(error);
+        }
+        setState(() {
+          _refreshing = false;
+          _error = error;
+        });
       }
-      setState(() {
-        _refreshing = false;
-        _error = error;
-      });
+    } finally {
+      feedback.cancel();
     }
   }
 
@@ -838,6 +1309,10 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
   }
 
   Future<void> _changeSemester(String? semesterId) async {
+    if (_isFriendSource) {
+      await _showFriendSemesterPicker();
+      return;
+    }
     final scope = _scope;
     final targetSemester = semesterId?.trim() ?? '';
     if (targetSemester.isEmpty ||
@@ -866,6 +1341,9 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
       if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _schedule = schedule;
+        if (scope == AcademicScheduleScope.personal) {
+          _personalSchedule = schedule;
+        }
         _semesters = academicSemestersNewestFirst(result.semesters);
         _personalConflictSelections.clear();
         _resetCalendarAndPager();
@@ -876,12 +1354,14 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
       if (scope == AcademicScheduleScope.personal) {
         _refreshPersonalSurfaces();
       }
-    } catch (error) {
+    } catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       if (!mounted || generation != _loadGeneration) return;
       if (!_isLoginRequired(error)) {
         logUserFacingError(
           UserErrorContext.academic,
           error,
+          stackTrace: diagnosticStack,
           operationId: UserOperationId.academicSchedule,
         );
       }
@@ -892,20 +1372,27 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
     }
   }
 
-  Future<void> _changeScope(AcademicScheduleScope scope) async {
-    if (scope == _scope || _loading || _refreshing) return;
+  Future<bool> _changeScope(AcademicScheduleScope scope) async {
+    if (scope == _scope && !_isFriendSource) return true;
+    if (_loading || _refreshing) return false;
     if (scope == AcademicScheduleScope.administrativeClass &&
         _academicBackend != AcademicAffairsBackend.undergraduate) {
-      return;
+      return false;
     }
     final accountKey = _accountKey ?? await _accountKeyLoader();
-    if (accountKey == null || accountKey.trim().isEmpty) return;
+    if (accountKey == null || accountKey.trim().isEmpty) return false;
 
-    final requestedSemester = _schedule?.semesterId.trim() ?? '';
+    final requestedSemester =
+        _isFriendSource ? '' : _schedule?.semesterId.trim() ?? '';
     final previousSemesters = _semesters;
     final generation = ++_loadGeneration;
     setState(() {
       _scope = scope;
+      _sourceType = scope == AcademicScheduleScope.personal
+          ? AcademicScheduleSourceType.personal
+          : AcademicScheduleSourceType.administrativeClass;
+      _friendSnapshot = null;
+      _friendSelection = null;
       _schedule = null;
       _personalConflictSelections.clear();
       _loading = true;
@@ -964,21 +1451,31 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
         }
       }
       final resolvedSchedule = schedule;
-      if (!mounted || generation != _loadGeneration || _scope != scope) return;
+      if (!mounted || generation != _loadGeneration || _scope != scope) {
+        return false;
+      }
       setState(() {
         _schedule = resolvedSchedule;
+        if (scope == AcademicScheduleScope.personal) {
+          _personalSchedule = resolvedSchedule;
+        }
         _semesters = academicSemestersNewestFirst(semesters);
         _resetCalendarAndPager();
         _loading = false;
         _error = null;
       });
       unawaited(_loadCalendar(generation, resolvedSchedule));
-    } catch (error) {
-      if (!mounted || generation != _loadGeneration || _scope != scope) return;
+      return true;
+    } catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
+      if (!mounted || generation != _loadGeneration || _scope != scope) {
+        return false;
+      }
       if (!_isLoginRequired(error)) {
         logUserFacingError(
           UserErrorContext.academic,
           error,
+          stackTrace: diagnosticStack,
           operationId: UserOperationId.academicSchedule,
         );
       }
@@ -986,6 +1483,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
         _loading = false;
         _error = error;
       });
+      return true;
     }
   }
 
@@ -993,11 +1491,15 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
   Widget build(BuildContext context) {
     _scheduleFeatureTour();
 
-    final body = CampusProtectedContent(
-      title: '课表',
-      icon: Icons.calendar_month_outlined,
-      builder: (_) => _buildBody(context),
-    );
+    // Friend data is device-local, so the campus auth boundary applies only to
+    // the account-owned personal/class sources.
+    final body = _isFriendSource
+        ? _buildBody(context)
+        : CampusProtectedContent(
+            title: '课表',
+            icon: Icons.calendar_month_outlined,
+            builder: (_) => _buildBody(context),
+          );
     return _appearancePage(context, body);
   }
 
@@ -1007,9 +1509,10 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
   Widget _appearancePage(BuildContext context, Widget body) {
     final theme = Theme.of(context);
     final canvas = _appearance.canvas(theme.colorScheme);
-    final custom = theme.brightness == Brightness.dark
-        ? _appearance.darkBackground
-        : _appearance.lightBackground;
+    final custom =
+        theme.brightness == Brightness.dark
+            ? _appearance.darkBackground
+            : _appearance.lightBackground;
     final axis = _appearance.style.ink(
       ScheduleInk.axis,
       theme.brightness == Brightness.dark,
@@ -1019,20 +1522,21 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
       theme.brightness == Brightness.dark,
     );
     final hasImage = image != null;
-    final pageTheme = custom == null && axis == null
-        ? theme
-        : theme.copyWith(
-            colorScheme: theme.colorScheme.copyWith(
-              surface: canvas,
-              onSurface: foreground,
-              onSurfaceVariant: foreground,
-            ),
-            textTheme: theme.textTheme.apply(
-              bodyColor: foreground,
-              displayColor: foreground,
-            ),
-            iconTheme: theme.iconTheme.copyWith(color: foreground),
-          );
+    final pageTheme =
+        custom == null && axis == null
+            ? theme
+            : theme.copyWith(
+              colorScheme: theme.colorScheme.copyWith(
+                surface: canvas,
+                onSurface: foreground,
+                onSurfaceVariant: foreground,
+              ),
+              textTheme: theme.textTheme.apply(
+                bodyColor: foreground,
+                displayColor: foreground,
+              ),
+              iconTheme: theme.iconTheme.copyWith(color: foreground),
+            );
     return AcademicScheduleAppearanceScope(
       appearance: _appearance,
       child: Theme(
@@ -1044,12 +1548,12 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
             builder: (context) {
               final topInset = MediaQuery.paddingOf(context).top + 60;
               return AnnotatedRegion<SystemUiOverlayStyle>(
-                value: SystemUiOverlayStyle(
-                  statusBarColor: Colors.transparent,
-                  statusBarIconBrightness: foreground.computeLuminance() > .5
-                      ? Brightness.light
-                      : Brightness.dark,
-                  statusBarBrightness: Theme.of(context).brightness,
+                value: appSystemUiOverlayStyleForTheme(
+                  Theme.of(context),
+                  statusBarIconBrightness:
+                      foreground.computeLuminance() > .5
+                          ? Brightness.light
+                          : Brightness.dark,
                 ),
                 child: Scaffold(
                   backgroundColor: hasImage ? Colors.transparent : canvas,
@@ -1062,14 +1566,10 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
                             child: body,
                           ),
                         ),
-                        if (_loading && _schedule != null)
+                        if ((_loading || _friendLoading) && _schedule != null)
                           Positioned.fill(
                             child: _ScheduleLoadingOverlay(
-                              label:
-                                  _scope ==
-                                      AcademicScheduleScope.administrativeClass
-                                  ? '正在加载班级课表…'
-                                  : '正在加载课表…',
+                              label: _loadingStatusLabel,
                             ),
                           ),
                         Positioned(
@@ -1090,34 +1590,28 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
     );
   }
 
-  /// 课表页没有 AppBar：学期、周次、范围与更多菜单各自是一块玻璃。
+  /// 学期、周次与课表面板各自使用宿主玻璃控件。
   Widget _buildHeadbar() => Row(
     children: [
-      _buildMaterialSemesterButton(),
-      const SizedBox(width: 8),
-      _buildWeekTitle(),
-      const Spacer(),
-      if (_academicBackend == AcademicAffairsBackend.undergraduate) ...[
-        _buildScopeSelector(),
+      if (_schedule != null || _semesters.isNotEmpty) ...[
+        _buildMaterialSemesterButton(),
         const SizedBox(width: 8),
       ],
+      _buildWeekTitle(),
+      const SizedBox(width: 8),
+      Expanded(
+        child: Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: _buildSourceSelector(),
+        ),
+      ),
       if (_refreshing)
-        const SizedBox.square(
-          dimension: 44,
-          child: Center(
-            child: SizedBox.square(
-              dimension: 20,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
+        const Padding(
+          padding: EdgeInsets.only(left: 8),
+          child: SizedBox.square(
+            dimension: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
           ),
-        )
-      else
-        AppGlassButton(
-          key: _scheduleOptionsKey,
-          width: 44,
-          tooltip: '课表选项',
-          onPressed: _showOptionsSheet,
-          child: const Icon(Icons.more_vert),
         ),
     ],
   );
@@ -1177,15 +1671,8 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
 
     return Column(
       children: [
-        if (_loading && _schedule == null)
-          Expanded(
-            child: _ScheduleLoadingState(
-              label:
-                  _scope == AcademicScheduleScope.administrativeClass
-                      ? '正在加载班级课表…'
-                      : '正在加载课表…',
-            ),
-          )
+        if ((_loading || _friendLoading) && _schedule == null)
+          Expanded(child: _ScheduleLoadingState(label: _loadingStatusLabel))
         else ...[
           Expanded(
             child:
@@ -1203,7 +1690,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
     if (entry == null) {
       return const DualPanePlaceholder(icon: Icons.touch_app_outlined);
     }
-    final isClassSchedule = _scope == AcademicScheduleScope.administrativeClass;
+    final isReadOnly = _isReadOnlySource;
     return ColoredBox(
       color: Theme.of(context).colorScheme.surface,
       child: ListView(
@@ -1235,7 +1722,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
             context,
             entry,
 
-            isClassSchedule: isClassSchedule,
+            isReadOnly: isReadOnly,
             sources: _selectedInspectorSources ?? [entry],
             closeOverlay: false,
           ),
@@ -1244,31 +1731,72 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
     );
   }
 
-  void _toggleScope() {
-    final nextScope =
-        _scope == AcademicScheduleScope.personal
-            ? AcademicScheduleScope.administrativeClass
-            : AcademicScheduleScope.personal;
-    unawaited(_changeScope(nextScope));
+  Future<void> _openCourseRecord(
+    AcademicPersonalScheduleEntry entry, {
+    BuildContext? overlayContext,
+  }) async {
+    final now = _clock();
+    final monday = DateTime(
+      now.year,
+      now.month,
+      now.day,
+    ).subtract(Duration(days: now.weekday - 1));
+    final weekStart = _selectedWeek == null
+        ? monday
+        : _weekStartDate(_selectedWeek!) ?? monday;
+    final date = weekStart.add(Duration(days: entry.weekday.clamp(1, 7) - 1));
+    if (overlayContext != null) Navigator.of(overlayContext).pop();
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CourseRecordPage(
+          entry: entry,
+          semesterId: _schedule?.semesterId ?? '',
+          date: date,
+          courses: _schedule?.entries ?? const [],
+          scheduleMode: _scheduleMode,
+        ),
+      ),
+    );
   }
 
-  Widget _buildScopeSelector() {
-    final current = _scope == AcademicScheduleScope.personal ? '个人' : '班级';
-    final next = _scope == AcademicScheduleScope.personal ? '班级' : '个人';
+  Widget _buildSourceSelector() {
+    final theme = Theme.of(context);
+    final label = switch (_sourceType) {
+      AcademicScheduleSourceType.personal => '个人',
+      AcademicScheduleSourceType.administrativeClass => '班级',
+      AcademicScheduleSourceType.friend => _friendSelectorLabel(),
+    };
+    final icon = switch (_sourceType) {
+      AcademicScheduleSourceType.personal => Icons.person_outline,
+      AcademicScheduleSourceType.administrativeClass => Icons.groups_outlined,
+      AcademicScheduleSourceType.friend => Icons.people_alt_outlined,
+    };
+    final highlightColor = _isFriendSource ? theme.colorScheme.primary : null;
     return KeyedSubtree(
       key: _scheduleScopeKey,
       child: AppGlassButton(
         key: const ValueKey('academic-schedule-scope-selector'),
-        tooltip: '当前为$current课表，点击切换到$next课表',
-        onPressed: _loading || _refreshing ? null : _toggleScope,
+        tooltip: _isFriendSource ? '正在查看好友课表：$label' : '课表与操作',
+        onPressed: _loading || _refreshing ? null : _showSourceSheet,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(current, style: Theme.of(context).textTheme.labelMedium),
-              const SizedBox(width: 2),
-              const Icon(Icons.swap_horiz, size: 15),
+              Icon(icon, size: 16, color: highlightColor),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: highlightColor,
+                    fontWeight: _isFriendSource ? FontWeight.w600 : null,
+                  ),
+                ),
+              ),
             ],
           ),
         ),
@@ -1276,13 +1804,40 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
     );
   }
 
+  String _friendSelectorLabel() {
+    final selection = _friendSelection;
+    if (selection == null) return '好友';
+    for (final friend in _friends) {
+      if (friend.friendId != selection.friendId) continue;
+      final name = friend.name.trim();
+      if (name.runes.length <= 6) return name;
+      return '${String.fromCharCodes(name.runes.take(6))}…';
+    }
+    return '好友';
+  }
+
+  String? get _shareUnavailableReason {
+    if (campusAuthGuest || _accountKey == null) return '登录后可分享';
+    if (_personalSchedule == null) return '个人课表尚未加载';
+    if (_personalWeekStartDates[1] == null) return '校历尚未加载';
+    return null;
+  }
+
   Widget _buildMaterialSemesterButton() {
     final label = _semesterDisplayLabel;
     return AppGlassButton(
       width: 44,
       key: const ValueKey('academic-schedule-semester-selector'),
-      tooltip: '选择学期：${label.inline}',
-      onPressed: _loading || _refreshing ? null : _showSemesterPicker,
+      tooltip:
+          _isFriendSource
+              ? '选择好友学期：${label.inline}'
+              : '选择学期：${label.inline}',
+      onPressed:
+          _loading || _refreshing
+              ? null
+              : (_isFriendSource
+                  ? _showFriendSemesterPicker
+                  : _showSemesterPicker),
       child: FittedBox(
         fit: BoxFit.scaleDown,
         child: Column(
@@ -1313,10 +1868,12 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
 
   Widget _buildWeekTitle() {
     final label = _weekDisplayLabel.semanticLabel;
+    final canReturn = _currentPageIndex != null;
     return AppGlassButton(
       key: const ValueKey('academic-schedule-week-selector'),
-      tooltip: '选择周次：$label',
+      tooltip: '选择周次：$label${canReturn ? '，长按返回当前周' : ''}',
       onPressed: _schedule == null ? null : _showWeekPicker,
+      onLongPress: canReturn ? _returnToCurrentWeek : null,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12),
         child: Text(label),
@@ -1350,148 +1907,293 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
     );
   }
 
-  Future<void> _showOptionsSheet() async {
-    final isClassSchedule = _scope == AcademicScheduleScope.administrativeClass;
-    final action = await showModalBottomSheet<_ScheduleMenuAction>(
-      context: context,
-      showDragHandle: true,
-      useSafeArea: true,
-      isScrollControlled: true,
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * .8,
+  String get _panelSourceId => switch (_sourceType) {
+    AcademicScheduleSourceType.personal => 'personal',
+    AcademicScheduleSourceType.administrativeClass => 'administrativeClass',
+    AcademicScheduleSourceType.friend =>
+      _friendSelection == null
+          ? 'personal'
+          : 'friend:${_friendSelection!.friendId}',
+  };
+
+  FriendScheduleFriend? get _currentFriend {
+    final selection = _friendSelection;
+    if (!_isFriendSource || selection == null) return null;
+    return _findFriend(_friends, selection.friendId);
+  }
+
+  Future<void> _showSourceSheet() async {
+    await _reloadFriendsList();
+    if (!mounted) return;
+    final sources = <AcademicSchedulePanelSource>[
+      AcademicSchedulePanelSource(
+        id: 'personal',
+        title: '个人课表',
+        subtitle: campusAuthGuest ? '登录后可查看' : null,
+        kind: AcademicScheduleSourceVisualKind.personal,
+        enabled: !campusAuthGuest,
+        onSelect: () => _switchToCampusSource(AcademicScheduleScope.personal),
       ),
+      if (_academicBackend != AcademicAffairsBackend.graduate)
+        AcademicSchedulePanelSource(
+          id: 'administrativeClass',
+          title: '班级课表',
+          subtitle: campusAuthGuest ? '登录后可查看' : null,
+          kind: AcademicScheduleSourceVisualKind.administrativeClass,
+          enabled: !campusAuthGuest,
+          onSelect:
+              () => _switchToCampusSource(
+                AcademicScheduleScope.administrativeClass,
+              ),
+        ),
+      for (final friend in _friends)
+        AcademicSchedulePanelSource(
+          id: 'friend:${friend.friendId}',
+          title: friend.name,
+          subtitle: '好友课表',
+          kind: AcademicScheduleSourceVisualKind.friend,
+          onSelect: () async {
+            if (_friendSelection?.friendId == friend.friendId &&
+                _isFriendSource) {
+              return true;
+            }
+            return _switchToFriend(
+              friendId: friend.friendId,
+              restoreSelection: false,
+            );
+          },
+        ),
+    ];
+    final sourceId = _panelSourceId;
+    final friendActions = <AcademicSchedulePanelItem>[
+      AcademicSchedulePanelItem(
+        action: AcademicSchedulePanelAction.importFriend,
+        icon: Icons.download_outlined,
+        title: '接收好友课表',
+        subtitle: campusAuthGuest ? '登录后可接收' : null,
+        enabled: !campusAuthGuest && !_friendExchangeBusy,
+      ),
+      AcademicSchedulePanelItem(
+        action: AcademicSchedulePanelAction.shareFriend,
+        icon: Icons.send_outlined,
+        title: '分享我的课表',
+        subtitle: _shareUnavailableReason,
+        enabled: _canShareOwnTimetable && !_friendExchangeBusy,
+      ),
+      AcademicSchedulePanelItem(
+        action: AcademicSchedulePanelAction.manageFriend,
+        icon: Icons.people_outline,
+        title: '管理好友课表',
+        subtitle: _friends.isEmpty ? null : '已保存 ${_friends.length} 位好友',
+      ),
+    ];
+    final action = await showAppBottomSheet<AcademicSchedulePanelAction>(
+      context: context,
       builder:
-          (sheetContext) => SafeArea(
-            top: false,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-              ListTile(
-                leading: const Icon(Icons.today_outlined),
-                title: const Text('返回当前周'),
-                enabled: _currentPageIndex != null,
-                onTap:
-                    _currentPageIndex == null
-                        ? null
-                        : () => Navigator.pop(
-                          sheetContext,
-                          _ScheduleMenuAction.currentWeek,
-                        ),
-              ),
-              const Divider(height: 1),
-              ListTile(
-                leading: const Icon(Icons.visibility_outlined),
-                title: const Text('显示非本周课程'),
-                trailing: _effectiveNonCurrent ? const Icon(Icons.check) : null,
-                onTap:
-                    () => Navigator.pop(
-                      sheetContext,
-                      _ScheduleMenuAction.showNonCurrent,
-                    ),
-              ),
-              ListTile(
-                leading: const Icon(Icons.weekend_outlined),
-                title: const Text('不显示周末'),
-                trailing:
-                    _visibleWeekdays.length == 5 ? const Icon(Icons.check) : null,
-                onTap:
-                    () => Navigator.pop(
-                      sheetContext,
-                      _ScheduleMenuAction.hideWeekend,
-                    ),
-              ),
-              const Divider(height: 1),
-              ListTile(
-                leading: const Icon(Icons.ios_share_outlined),
-                title: const Text('导出'),
-                onTap:
-                    () => Navigator.pop(
-                      sheetContext,
-                      _ScheduleMenuAction.export,
-                    ),
-              ),
-              if (_scope == AcademicScheduleScope.personal) ...[
-                ListTile(
-                  leading: const Icon(Icons.add_circle_outline),
-                  title: const Text('添加课程'),
-                  onTap:
-                      () => Navigator.pop(
-                        sheetContext,
-                        _ScheduleMenuAction.addCourse,
-                      ),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.restore),
-                  title: const Text('恢复原始课表'),
-                  onTap:
-                      () => Navigator.pop(
-                        sheetContext,
-                        _ScheduleMenuAction.restoreOriginal,
-                      ),
-                ),
-              ],
-              ListTile(
-                leading: const Icon(Icons.refresh),
-                title: Text(
-                  isClassSchedule ? '重新获取班级课表' : '重新获取课程',
-                ),
-                onTap:
-                    () => Navigator.pop(
-                      sheetContext,
-                      _ScheduleMenuAction.refresh,
-                    ),
-              ),
-                  const SizedBox(height: 8),
-                ],
-              ),
-            ),
+          (_) => AcademicScheduleSourceSheet(
+            sources: sources,
+            selectedId:
+                sources.any((source) => source.id == sourceId)
+                    ? sourceId
+                    : sources.first.id,
+            itemsFor: _panelItems,
+            friendActions: friendActions,
+            onToggle: _toggleScheduleVisibility,
           ),
     );
     if (!mounted || action == null) return;
     switch (action) {
-      case _ScheduleMenuAction.currentWeek:
-        _returnToCurrentWeek();
-      case _ScheduleMenuAction.showNonCurrent:
-        _toggleShowNonCurrent();
-      case _ScheduleMenuAction.hideWeekend:
-        _toggleHideWeekend();
-      case _ScheduleMenuAction.export:
-        unawaited(_showExportMenu());
-      case _ScheduleMenuAction.addCourse:
-        unawaited(_openCourseEditor());
-      case _ScheduleMenuAction.restoreOriginal:
-        unawaited(_restoreOriginalSchedule());
-      case _ScheduleMenuAction.refresh:
-        unawaited(_refreshSchedule());
+      case AcademicSchedulePanelAction.showNonCurrent:
+      case AcademicSchedulePanelAction.hideWeekend:
+        break;
+      case AcademicSchedulePanelAction.export:
+        await _showExportMenu();
+      case AcademicSchedulePanelAction.shareFriend:
+        await _openShareFriend();
+      case AcademicSchedulePanelAction.importFriend:
+        await _openImportFriend();
+      case AcademicSchedulePanelAction.manageFriend:
+        await _openFriendManager();
+      case AcademicSchedulePanelAction.addCourse:
+        await _openCourseEditor();
+      case AcademicSchedulePanelAction.restoreOriginal:
+        await _restoreOriginalSchedule();
+      case AcademicSchedulePanelAction.refresh:
+        await _refreshSchedule();
+      case AcademicSchedulePanelAction.friendSemester:
+        await _showFriendSemesterPicker();
+      case AcademicSchedulePanelAction.renameCurrentFriend:
+        await _renameCurrentFriend();
+      case AcademicSchedulePanelAction.updateCurrentFriend:
+        final friend = _currentFriend;
+        if (friend != null) {
+          await _openImportFriend(targetFriendId: friend.friendId);
+        }
+      case AcademicSchedulePanelAction.deleteCurrentFriend:
+        await _deleteCurrentFriend();
     }
   }
 
-  void _toggleShowNonCurrent() {
-    final value = !_effectiveNonCurrent;
-    _changeDisplayStyle(_appearance.style.copyWith(showNonCurrent: value));
-  }
-
-  void _toggleHideWeekend() {
-    final visible = _visibleWeekdays.length == 5;
-    _changeDisplayStyle(
-      _appearance.style.copyWith(showSaturday: visible, showSunday: visible),
+  Future<void> _renameCurrentFriend() async {
+    final friend = _currentFriend;
+    if (friend == null) return;
+    final nextName = await showRenameFriendScheduleDialog(
+      context,
+      currentName: friend.name,
     );
+    if (nextName == null || !mounted) return;
+    try {
+      await _friendStore.renameFriend(friend.friendId, nextName);
+      await _reloadFriendSource();
+    } on FriendScheduleStoreException {
+      if (mounted) await _showSourceMessage('课表名称保存失败，请重试');
+    }
   }
 
-  void _changeDisplayStyle(AcademicScheduleStyle style) {
-    unawaited(() async {
-      final next = _appearance.withStyle(style);
-      try {
-        await AcademicScheduleAppearanceStore.save(next);
-      } catch (_) {
-        if (mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(const SnackBar(content: Text('外观保存失败，请重试')));
-        }
+  Future<void> _deleteCurrentFriend() async {
+    final friend = _currentFriend;
+    if (friend == null) return;
+    final confirmed = await showAdaptiveConfirmationDialog(
+      context,
+      title: '删除好友课表？',
+      message: '「${friend.name}」的课表及其所有学期都会从这台设备删除。如需找回，请让好友重新发送。',
+      confirmLabel: '删除',
+      destructive: true,
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await _friendStore.deleteFriend(friend.friendId);
+      final remaining = await _friendStore.listFriends();
+      if (!mounted) return;
+      if (remaining.isNotEmpty) {
+        await _switchToFriend(
+          friendId: remaining.first.friendId,
+          restoreSelection: false,
+        );
+      } else if (!campusAuthGuest) {
+        await _switchToCampusSource(AcademicScheduleScope.personal);
+      } else {
+        await _switchToFriend(restoreSelection: false);
       }
-    }());
+    } on FriendScheduleStoreException {
+      if (mounted) await _showSourceMessage('删除失败，请重试');
+    }
+  }
+
+  List<AcademicSchedulePanelItem> _panelItems(String sourceId) {
+    final available =
+        _schedule != null &&
+        (_isFriendSource ? _friendError == null : _error == null);
+    final isPersonal = _sourceType == AcademicScheduleSourceType.personal;
+    final currentFriend = _currentFriend;
+    final hasMultipleSemesters =
+        currentFriend != null && currentFriend.semesters.length > 1;
+    return [
+      AcademicSchedulePanelItem(
+        action: AcademicSchedulePanelAction.showNonCurrent,
+        icon: Icons.visibility_outlined,
+        title: '显示非本周课程',
+        enabled: available,
+        value: _effectiveNonCurrent,
+      ),
+      AcademicSchedulePanelItem(
+        action: AcademicSchedulePanelAction.hideWeekend,
+        icon: Icons.weekend_outlined,
+        title: '不显示周末',
+        enabled: available,
+        value: _visibleWeekdays.length == 5,
+      ),
+      if (_isFriendSource) ...[
+        if (hasMultipleSemesters)
+          AcademicSchedulePanelItem(
+            action: AcademicSchedulePanelAction.friendSemester,
+            icon: Icons.date_range_outlined,
+            title: '切换学期',
+            subtitle: _friendSnapshot?.document.semesterLabel,
+            enabled: available,
+          ),
+        if (currentFriend != null) ...[
+          const AcademicSchedulePanelItem(
+            action: AcademicSchedulePanelAction.renameCurrentFriend,
+            icon: Icons.drive_file_rename_outline,
+            title: '重命名课表',
+          ),
+          AcademicSchedulePanelItem(
+            action: AcademicSchedulePanelAction.updateCurrentFriend,
+            icon: Icons.system_update_alt_outlined,
+            title: '更新课表',
+            enabled: !campusAuthGuest && !_friendExchangeBusy,
+            subtitle: campusAuthGuest ? '登录后可更新' : null,
+          ),
+          const AcademicSchedulePanelItem(
+            action: AcademicSchedulePanelAction.deleteCurrentFriend,
+            icon: Icons.delete_outline,
+            title: '删除好友课表',
+            destructive: true,
+          ),
+        ],
+      ] else ...[
+        AcademicSchedulePanelItem(
+          action: AcademicSchedulePanelAction.export,
+          icon: Icons.ios_share_outlined,
+          title: '导出课表',
+          enabled: available,
+        ),
+        if (isPersonal) ...[
+          AcademicSchedulePanelItem(
+            action: AcademicSchedulePanelAction.addCourse,
+            icon: Icons.add_circle_outline,
+            title: '添加课程',
+            enabled: available,
+          ),
+          AcademicSchedulePanelItem(
+            action: AcademicSchedulePanelAction.restoreOriginal,
+            icon: Icons.restore,
+            title: '恢复原始课表',
+            enabled: available,
+          ),
+        ],
+        AcademicSchedulePanelItem(
+          action: AcademicSchedulePanelAction.refresh,
+          icon: Icons.refresh,
+          title: isPersonal ? '重新获取课程' : '重新获取班级课表',
+          enabled: !campusAuthGuest,
+        ),
+      ],
+    ];
+  }
+
+  Future<void> _toggleScheduleVisibility(
+    AcademicSchedulePanelAction action,
+  ) async {
+    final key = _displayScheduleKey;
+    final current = _visibility;
+    final weekendVisible = _visibleWeekdays.length == 5;
+    final next = AcademicScheduleVisibility(
+      showNonCurrent:
+          action == AcademicSchedulePanelAction.showNonCurrent
+              ? !current.showNonCurrent
+              : current.showNonCurrent,
+      showSaturday:
+          action == AcademicSchedulePanelAction.hideWeekend
+              ? weekendVisible
+              : current.showSaturday,
+      showSunday:
+          action == AcademicSchedulePanelAction.hideWeekend
+              ? weekendVisible
+              : current.showSunday,
+    );
+    try {
+      await AcademicScheduleDisplayPreferences.saveVisibility(key, next);
+      if (mounted) setState(() => _visibilityBySchedule[key] = next);
+    } catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('显示设置未能保存，请重试')));
+      }
+    }
   }
 
   bool get _supportsWakeUpExport =>
@@ -1562,10 +2264,14 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
     try {
       content = AcademicScheduleExportService.buildIcs(
         schedule: schedule,
-        teachingSchedule: teachingScheduleFor(_scheduleMode),
+        teachingSchedule: _effectiveTeachingSchedule,
         weekStartDates: weekStartDates,
       );
-    } on AcademicScheduleExportDateMappingException catch (error) {
+    } on AcademicScheduleExportDateMappingException catch (
+      error,
+      diagnosticStack
+    ) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       await _showExportMessage(error.message);
       return;
     }
@@ -1590,7 +2296,8 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
         await _showExportMessage(
           opened ? '日历文件已保存，正在打开日历应用' : '日历文件已保存，但未找到可导入日历的应用',
         );
-      } catch (_) {
+      } catch (diagnosticError, diagnosticStack) {
+        AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
         if (mounted) await _showExportMessage('日历文件导出失败，请重试');
       }
     });
@@ -1610,7 +2317,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
       try {
         final content = AcademicScheduleExportService.buildWakeUpSchedule(
           schedule: schedule,
-          teachingSchedule: teachingScheduleFor(_scheduleMode),
+          teachingSchedule: _effectiveTeachingSchedule,
           firstWeekMonday: firstWeekMonday,
         );
         final path = await FileSaveService.saveToDownloads(
@@ -1630,7 +2337,8 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
         await _showExportMessage(
           opened ? '完整课表已保存，正在打开 WakeUp' : '完整课表已保存，但未找到可用 WakeUp',
         );
-      } catch (_) {
+      } catch (diagnosticError, diagnosticStack) {
+        AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
         if (mounted) await _showExportMessage('WakeUp 课表导出失败，请重试');
       }
     });
@@ -1644,7 +2352,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
   }
 
   Future<void> _openCourseEditor([AcademicPersonalScheduleEntry? entry]) async {
-    if (_scope != AcademicScheduleScope.personal) return;
+    if (_sourceType != AcademicScheduleSourceType.personal) return;
     final schedule = _schedule;
     final accountKey = _accountKey;
     if (schedule == null || accountKey == null || accountKey.trim().isEmpty) {
@@ -1662,16 +2370,11 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
               : () => _deleteEditedEntry(accountKey, schedule, entry),
     );
 
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (_) => editor,
-    );
+    await showAppBottomSheet<void>(context: context, builder: (_) => editor);
   }
 
   Future<void> _restoreOriginalSchedule() async {
-    if (_scope != AcademicScheduleScope.personal ||
+    if (_sourceType != AcademicScheduleSourceType.personal ||
         _accountKey == null ||
         _schedule == null ||
         !mounted) {
@@ -1693,10 +2396,13 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
     );
     if (!mounted) return;
     if (restored != null && _accountKey == accountKey) {
-      setState(() => _schedule = restored);
+      setState(() {
+        _schedule = restored;
+        _personalSchedule = restored;
+      });
       _refreshPersonalSurfaces();
     }
-    await showAdaptiveMessageDialog(context, message: '已恢复原始课表');
+    await _showExportMessage('已恢复原始课表');
   }
 
   Future<bool> _saveEditedEntry(
@@ -1728,7 +2434,10 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
     if (!mounted || refreshed == null || _accountKey != accountKey) {
       return false;
     }
-    setState(() => _schedule = refreshed);
+    setState(() {
+      _schedule = refreshed;
+      _personalSchedule = refreshed;
+    });
     _refreshPersonalSurfaces();
     return true;
   }
@@ -1746,7 +2455,10 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
     if (!mounted || refreshed == null || _accountKey != accountKey) {
       return false;
     }
-    setState(() => _schedule = refreshed);
+    setState(() {
+      _schedule = refreshed;
+      _personalSchedule = refreshed;
+    });
     _refreshPersonalSurfaces();
     return true;
   }
@@ -1754,6 +2466,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
   void _returnToCurrentWeek() {
     final pageIndex = _currentPageIndex;
     if (pageIndex == null || !mounted) return;
+    HapticFeedback.selectionClick();
     _setVisiblePage(pageIndex, jump: true);
   }
 
@@ -1764,38 +2477,26 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
     if (semesters.isEmpty) return;
     final selectedId = _schedule?.semesterId.trim() ?? '';
 
-    final selected = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder:
-          (sheetContext) => SafeArea(
-            child: ListView(
-              shrinkWrap: true,
-              children: [
-                for (final semester in semesters)
-                  ListTile(
-                    title: Text(
-                      semester.label.isNotEmpty ? semester.label : semester.id,
-                    ),
-                    trailing:
-                        semester.id == selectedId
-                            ? const Icon(Icons.check)
-                            : null,
-                    onTap: () => Navigator.of(sheetContext).pop(semester.id),
-                  ),
-              ],
-            ),
+    final selected = await showAppSelectionSheet<String>(
+      context,
+      title: '学期',
+      value: selectedId,
+      options: [
+        for (final semester in semesters)
+          AppSelectionOption(
+            value: semester.id,
+            label: semester.label.isNotEmpty ? semester.label : semester.id,
           ),
+      ],
     );
     if (selected != null && mounted) {
-      await _changeSemester(selected);
+      await _changeSemester(selected.value);
     }
   }
 
   Future<void> _showWeekPicker() async {
-    final selected = await showModalBottomSheet<int>(
+    final selected = await showAppBottomSheet<int>(
       context: context,
-      showDragHandle: true,
       builder:
           (_) => SafeArea(
             child: _WeekPickerSheet(
@@ -1803,7 +2504,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
               selectedPage: _selectedPageIndex,
               currentPage: _currentPageIndex,
               holidayPageIndex: _holidayPageIndex,
-              isHoliday: _isHoliday,
+              isHoliday: _effectiveIsHoliday,
             ),
           ),
     );
@@ -1815,10 +2516,36 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
     _setVisiblePage(selected, jump: true);
   }
 
+  Widget _buildFriendEmptyState(BuildContext context) {
+    final error = _friendError;
+    final canReceiveDirectly = error == null && !campusAuthGuest;
+    return AdaptiveStatusState(
+      icon: Icons.people_outline,
+      error: error != null,
+      message:
+          error != null
+              ? '好友课表读取失败\n请稍后重试，或在“管理好友课表”中尝试恢复。'
+              : campusAuthGuest
+              ? '还没有好友课表\n登录后可接收好友分享的课表。'
+              : '还没有好友课表\n请好友先发到你的学号，再输入好友学号接收。',
+      action: FilledButton.icon(
+        onPressed:
+            _loading || _friendExchangeBusy
+                ? null
+                : (canReceiveDirectly ? _openImportFriend : _openFriendManager),
+        icon: Icon(
+          canReceiveDirectly ? Icons.download_outlined : Icons.people_outline,
+        ),
+        label: Text(canReceiveDirectly ? '接收好友课表' : '管理好友课表'),
+      ),
+    );
+  }
+
   Widget _buildContent(BuildContext context) {
     final schedule = _schedule;
     if (schedule == null) {
       if (_loading) return const _ScheduleLoadingState();
+      if (_isFriendSource) return _buildFriendEmptyState(context);
       return AcademicErrorState(
         error: _error ?? const AcademicAffairsException('课表暂无数据'),
         onRetry: _refreshSchedule,
@@ -1832,13 +2559,15 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
         (current, entry) => math.max(current, entry.endPeriod),
       ),
     );
-    final isClassSchedule = _scope == AcademicScheduleScope.administrativeClass;
+    final isReadOnly = _isReadOnlySource;
     final visibleWeekdays = _visibleWeekdays;
     final mergeResult =
-        isClassSchedule
+        _sourceType == AcademicScheduleSourceType.administrativeClass
             ? mergeClassScheduleEntries(schedule.entries)
             : mergeScheduleEntries(schedule.entries);
     final courseColorIndices = _buildCourseColorIndices(mergeResult.entries);
+    final weekNotice = _friendWeekNoticeFor(_selectedWeek);
+    final noticeHeight = weekNotice == null ? 0.0 : 32.0;
     return Column(
       children: [
         if (_error != null)
@@ -1858,7 +2587,8 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
               final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
               final periodHeight =
                   tablet && _appearance.style.cellHeight == 68
-                      ? ((constraints.maxHeight - 44) / maxPeriod)
+                      ? ((constraints.maxHeight - 44 - noticeHeight) /
+                              maxPeriod)
                           .clamp(40.0 * scale, math.max(56.0, 40.0 * scale))
                           .toDouble()
                       : _appearance.style.cellHeight;
@@ -1889,18 +2619,18 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
                       periodHeight: periodHeight,
                       visibleWeekdays: visibleWeekdays,
                       selectedWeek: null,
-                      teachingSchedule: teachingScheduleFor(_scheduleMode),
-                      isClassSchedule: isClassSchedule,
+                      teachingSchedule: _effectiveTeachingSchedule,
+                      isReadOnly: isReadOnly,
                       firstCourseKey:
                           index == _visiblePage ? _firstCourseKey : null,
                       mergeSources: mergeResult.sources,
                       courseColorIndices: courseColorIndices,
                       personalConflictSelections: _personalConflictSelections,
                       onCellTap: _showCellDetails,
-                      emptyText: isClassSchedule ? '本学期没有班级课程' : '本学期没有课程',
+                      emptyText: _allWeeksEmptyText,
                     );
                   }
-                  if (_isHoliday && index == _holidayPageIndex) {
+                  if (_effectiveIsHoliday && index == _holidayPageIndex) {
                     return _ScheduleWeekPage(
                       split: const AcademicScheduleWeekSplit(
                         current: [],
@@ -1913,8 +2643,8 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
                       periodHeight: periodHeight,
                       visibleWeekdays: visibleWeekdays,
                       selectedWeek: null,
-                      teachingSchedule: teachingScheduleFor(_scheduleMode),
-                      isClassSchedule: isClassSchedule,
+                      teachingSchedule: _effectiveTeachingSchedule,
+                      isReadOnly: isReadOnly,
                       firstCourseKey:
                           index == _visiblePage ? _firstCourseKey : null,
                       mergeSources: const {},
@@ -1936,28 +2666,34 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
                     periodHeight: periodHeight,
                     visibleWeekdays: visibleWeekdays,
                     selectedWeek: week,
-                    teachingSchedule: teachingScheduleFor(_scheduleMode),
-                    isClassSchedule: isClassSchedule,
+                    teachingSchedule: _effectiveTeachingSchedule,
+                    isReadOnly: isReadOnly,
                     firstCourseKey:
                         index == _visiblePage ? _firstCourseKey : null,
                     mergeSources: mergeResult.sources,
                     courseColorIndices: courseColorIndices,
                     personalConflictSelections: _personalConflictSelections,
                     onCellTap: _showCellDetails,
-                    emptyText: isClassSchedule ? '本周没有班级课程' : '本周没有课程',
+                    emptyText: _weekEmptyText,
                   );
                 },
               );
               final topInset = MediaQuery.paddingOf(context).top + 60;
+              final theme = Theme.of(context);
               return Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  Positioned.fill(child: pager),
+                  Positioned.fill(
+                    child: Padding(
+                      padding: EdgeInsets.only(top: noticeHeight),
+                      child: pager,
+                    ),
+                  ),
                   Positioned(
                     top: -topInset,
                     left: 0,
                     right: 0,
-                    height: topInset + 44,
+                    height: topInset + 44 + noticeHeight,
                     child: const IgnorePointer(child: _ScheduleTopGlass()),
                   ),
                   Positioned(
@@ -1974,7 +2710,8 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
                                       _weekController
                                           .position
                                           .hasContentDimensions
-                                  ? _weekController.page ?? _visiblePage.toDouble()
+                                  ? _weekController.page ??
+                                      _visiblePage.toDouble()
                                   : _visiblePage.toDouble();
                           final direction =
                               Directionality.of(context) == TextDirection.rtl
@@ -2001,12 +2738,12 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
                                     weekStartDate:
                                         index == 0
                                             ? null
-                                            : _isHoliday &&
+                                            : _effectiveIsHoliday &&
                                                 index == _holidayPageIndex
                                             ? _currentCalendarWeek?.startDate
-                                            : _weekStartDate(index),
+                                            : _effectiveWeekStartDate(index),
                                     highlightToday:
-                                        index == _currentScheduleWeek,
+                                        index == _effectiveCurrentWeek,
                                     todayWeekday: _clock().weekday,
                                   ),
                                 ),
@@ -2016,6 +2753,53 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
                       ),
                     ),
                   ),
+                  if (weekNotice != null)
+                    Positioned(
+                      top: 44,
+                      left: 16,
+                      right: 16,
+                      height: noticeHeight,
+                      child: IgnorePointer(
+                        child: Center(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 4,
+                            ),
+                            decoration: ShapeDecoration(
+                              color: theme.colorScheme.surfaceContainerHigh
+                                  .withValues(alpha: 0.9),
+                              shape: const StadiumBorder(),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.event_note_outlined,
+                                  size: 14,
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    weekNotice,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.labelMedium
+                                        ?.copyWith(
+                                          color:
+                                              theme
+                                                  .colorScheme
+                                                  .onSurfaceVariant,
+                                        ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
               );
             },
@@ -2110,7 +2894,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
                   sheetContext,
                   selectedCourse,
 
-                  isClassSchedule: false,
+                  isReadOnly: false,
                   sources: selectedSources,
                 ),
                 const Divider(height: 24),
@@ -2119,29 +2903,22 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
                   style: Theme.of(sheetContext).textTheme.titleSmall,
                 ),
                 const SizedBox(height: 8),
-                RadioGroup<AcademicPersonalScheduleEntry>(
-                  groupValue: selectedCourse,
-                  onChanged: (value) {
-                    if (value == null) return;
-                    _rememberPersonalConflictSelection(courses, value);
-                    setSheetState(() => selectedCourse = value);
-                  },
-                  child: Column(
-                    children: [
-                      for (final course in courses)
-                        RadioListTile<AcademicPersonalScheduleEntry>(
-                          key: ValueKey(
-                            'academic-schedule-conflict-option-${_scheduleEntrySelectionKey(course)}',
-                          ),
-                          value: course,
-                          selected: identical(course, selectedCourse),
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(course.displayName),
-                          subtitle: Text(_entryTimeLabel(course)),
+                Column(
+                  children: [
+                    for (final course in courses)
+                      AppSelectionTile(
+                        key: ValueKey(
+                          'academic-schedule-conflict-option-${_scheduleEntrySelectionKey(course)}',
                         ),
-                    ],
-                  ),
+                        title: Text(course.displayName),
+                        subtitle: Text(_entryTimeLabel(course)),
+                        selected: identical(course, selectedCourse),
+                        onTap: () {
+                          _rememberPersonalConflictSelection(courses, course);
+                          setSheetState(() => selectedCourse = course);
+                        },
+                      ),
+                  ],
                 ),
                 if (uniqueCompanions.isNotEmpty) ...[
                   const Divider(height: 24),
@@ -2180,11 +2957,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
     );
 
     {
-      await showModalBottomSheet<void>(
-        context: context,
-        showDragHandle: true,
-        builder: buildContent,
-      );
+      await showAppBottomSheet<void>(context: context, builder: buildContent);
     }
   }
 
@@ -2234,8 +3007,8 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
       return;
     }
 
-    final isClassSchedule = _scope == AcademicScheduleScope.administrativeClass;
-    if (!isClassSchedule) {
+    final isReadOnly = _isReadOnlySource;
+    if (!isReadOnly) {
       await _showPersonalConflictDetails(
         courses,
         isNonCurrent: isNonCurrent,
@@ -2259,7 +3032,9 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
               ),
             Text(
               '共 ${courses.length} 门课程',
-              style: Theme.of(sheetContext).textTheme.titleLarge,
+              style: Theme.of(
+                sheetContext,
+              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 8),
             for (var index = 0; index < courses.length; index++) ...[
@@ -2268,7 +3043,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
                 sheetContext,
                 courses[index],
 
-                isClassSchedule: isClassSchedule,
+                isReadOnly: isReadOnly,
                 sources: mergeSources[courses[index]] ?? [courses[index]],
               ),
             ],
@@ -2305,11 +3080,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
       ),
     );
     {
-      await showModalBottomSheet<void>(
-        context: context,
-        showDragHandle: true,
-        builder: buildContent,
-      );
+      await showAppBottomSheet<void>(context: context, builder: buildContent);
     }
   }
 
@@ -2317,7 +3088,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
     BuildContext sheetContext,
     AcademicPersonalScheduleEntry entry, {
 
-    required bool isClassSchedule,
+    required bool isReadOnly,
     required List<AcademicPersonalScheduleEntry> sources,
     bool closeOverlay = true,
   }) {
@@ -2332,7 +3103,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
     );
     final isSpecificWeek = _selectedWeek != null && !_selectedHoliday;
     final mapLocation =
-        isClassSchedule
+        isReadOnly
             ? detailLocations.firstOrNull ??
                 cleanScheduleLocation(entry.location)
             : isSpecificWeek
@@ -2354,12 +3125,12 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
       const SizedBox(height: 6),
       _DetailLine(
         label: '教师',
-        value: isClassSchedule ? detailTeachers.join('、') : entry.teacher,
+        value: isReadOnly ? detailTeachers.join('、') : entry.teacher,
       ),
       _DetailLine(
         label: '地点',
         value:
-            isClassSchedule
+            isReadOnly
                 ? detailLocations.join('、')
                 : isSpecificWeek
                 ? detailLocations.join(' / ')
@@ -2371,7 +3142,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
         _DetailLine(label: '实践周', value: detailPracticeWeeks.join('、')),
       if (entry.courseCode.isNotEmpty)
         _DetailLine(label: '课程代码', value: entry.courseCode),
-      if (mapLocation.isNotEmpty || !isClassSchedule)
+      if (mapLocation.isNotEmpty || !isReadOnly)
         Align(
           alignment: Alignment.centerRight,
           child: Wrap(
@@ -2379,7 +3150,16 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
             spacing: 8,
             runSpacing: 8,
             children: [
-              if (!isClassSchedule)
+              if (!isReadOnly)
+                OutlinedButton.icon(
+                  onPressed: () => unawaited(_openCourseRecord(
+                    entry,
+                    overlayContext: closeOverlay ? sheetContext : null,
+                  )),
+                  icon: const Icon(Icons.edit_note_outlined),
+                  label: const Text('课程记录'),
+                ),
+              if (!isReadOnly)
                 OutlinedButton.icon(
                   onPressed: () {
                     if (closeOverlay) Navigator.of(sheetContext).pop();
@@ -2405,7 +3185,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
             ],
           ),
         ),
-      if (isClassSchedule && detailSources.length > 1) ...[
+      if (isReadOnly && detailSources.length > 1) ...[
         const SizedBox(height: 8),
         Text('授课安排', style: Theme.of(sheetContext).textTheme.titleSmall),
         const SizedBox(height: 8),
@@ -2431,7 +3211,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
     required List<AcademicPersonalScheduleEntry> companions,
     required List<AcademicPersonalScheduleEntry> sources,
   }) async {
-    final isClassSchedule = _scope == AcademicScheduleScope.administrativeClass;
+    final isReadOnly = _isReadOnlySource;
     final detailSources = _uniqueScheduleSourceEntries(
       _detailSourcesForSelectedWeek(entry, sources),
     );
@@ -2443,7 +3223,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
       detailSources.map((source) => cleanScheduleLocation(source.location)),
     );
     final mapLocation =
-        isClassSchedule
+        isReadOnly
             ? detailLocations.firstOrNull ??
                 cleanScheduleLocation(entry.location)
             : isSpecificWeek
@@ -2474,17 +3254,19 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
               ),
             Text(
               entry.displayName,
-              style: Theme.of(sheetContext).textTheme.titleLarge,
+              style: Theme.of(
+                sheetContext,
+              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 12),
             _DetailLine(
               label: '教师',
-              value: isClassSchedule ? detailTeachers.join('、') : entry.teacher,
+              value: isReadOnly ? detailTeachers.join('、') : entry.teacher,
             ),
             _DetailLine(
               label: '地点',
               value:
-                  isClassSchedule
+                  isReadOnly
                       ? detailLocations.join('、')
                       : isSpecificWeek
                       ? detailLocations.join(' / ')
@@ -2496,7 +3278,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
               _DetailLine(label: '实践周', value: detailPracticeWeeks.join('、')),
             if (entry.courseCode.isNotEmpty)
               _DetailLine(label: '课程代码', value: entry.courseCode),
-            if (mapLocation.isNotEmpty || !isClassSchedule)
+            if (mapLocation.isNotEmpty || !isReadOnly)
               Align(
                 alignment: Alignment.centerRight,
                 child: Wrap(
@@ -2504,7 +3286,16 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    if (!isClassSchedule)
+                    if (!isReadOnly)
+                      OutlinedButton.icon(
+                        onPressed: () => unawaited(_openCourseRecord(
+                          entry,
+                          overlayContext: sheetContext,
+                        )),
+                        icon: const Icon(Icons.edit_note_outlined),
+                        label: const Text('课程记录'),
+                      ),
+                    if (!isReadOnly)
                       OutlinedButton.icon(
                         onPressed: () {
                           Navigator.of(sheetContext).pop();
@@ -2533,7 +3324,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
             if (detailSources.length > 1) ...[
               const Divider(height: 24),
               Text(
-                isClassSchedule ? '授课安排' : '课程分段',
+                isReadOnly ? '授课安排' : '课程分段',
                 style: Theme.of(sheetContext).textTheme.titleSmall,
               ),
               const SizedBox(height: 8),
@@ -2543,7 +3334,7 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (isClassSchedule)
+                      if (isReadOnly)
                         _DetailLine(label: '教师', value: source.teacher),
                       _DetailLine(label: '周次', value: source.weeksText),
                       _DetailLine(label: '地点', value: source.location),
@@ -2582,18 +3373,17 @@ class _AcademicSchedulePageState extends State<AcademicSchedulePage>
       ),
     );
     {
-      await showModalBottomSheet<void>(
-        context: context,
-        showDragHandle: true,
-        builder: buildContent,
-      );
+      await showAppBottomSheet<void>(context: context, builder: buildContent);
     }
   }
 
   String _entryTimeLabel(AcademicPersonalScheduleEntry entry) {
-    final time = teachingScheduleFor(
-      _scheduleMode,
-    ).range(entry.startPeriod, entry.endPeriod);
+    // A friend's timetable carries its own bell schedule, so the detail line
+    // must resolve clock times from the same source the grid renders.
+    final time = _effectiveTeachingSchedule.range(
+      entry.startPeriod,
+      entry.endPeriod,
+    );
     return [
       '星期${_weekdayLabel(entry.weekday)}',
       '第${entry.startPeriod}-${entry.endPeriod}节',
@@ -2729,14 +3519,38 @@ class _WeekPickerSheetState extends State<_WeekPickerSheet> {
   }
 
   @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-    child: Column(
+  Widget build(BuildContext context) {
+    final canReturn =
+        widget.currentPage != null && widget.selectedPage != widget.currentPage;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        for (var index = 0; index < widget.pageCount; index++)
-          _buildWeekTile(context, index),
+        AppSheetHeader(
+          title: '选择周次',
+          actions: [
+            if (canReturn)
+              TextButton.icon(
+                onPressed: () => Navigator.of(context).pop(widget.currentPage),
+                icon: const Icon(Icons.today_outlined, size: 18),
+                label: Text(widget.isHoliday ? '回到假期' : '回到本周'),
+              ),
+          ],
+        ),
+        Flexible(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var index = 0; index < widget.pageCount; index++)
+                  _buildWeekTile(context, index),
+              ],
+            ),
+          ),
+        ),
       ],
-    ),
-  );
+    );
+  }
 
   Widget _buildWeekTile(BuildContext context, int index) {
     final isAllItem = index == 0;
@@ -2773,7 +3587,7 @@ class _ScheduleWeekPage extends StatelessWidget {
   final TeachingSchedule teachingSchedule;
   final double columnWidth;
   final List<int> visibleWeekdays;
-  final bool isClassSchedule;
+  final bool isReadOnly;
   final GlobalKey? firstCourseKey;
   final Map<AcademicPersonalScheduleEntry, List<AcademicPersonalScheduleEntry>>
   mergeSources;
@@ -2791,7 +3605,7 @@ class _ScheduleWeekPage extends StatelessWidget {
     required this.columnWidth,
     required this.periodHeight,
     required this.visibleWeekdays,
-    required this.isClassSchedule,
+    required this.isReadOnly,
     required this.firstCourseKey,
     required this.mergeSources,
     required this.courseColorIndices,
@@ -2810,9 +3624,10 @@ class _ScheduleWeekPage extends StatelessWidget {
       for (final group in groupScheduleEntriesByOverlap(visible))
         if (visibleWeekdays.contains(group.weekday)) group,
     ];
-    final fadedEntries = showNonCurrent
-        ? split.faded.toSet()
-        : const <AcademicPersonalScheduleEntry>{};
+    final fadedEntries =
+        showNonCurrent
+            ? split.faded.toSet()
+            : const <AcademicPersonalScheduleEntry>{};
     final height = periodHeight * maxPeriod;
     final style = AcademicScheduleAppearanceScope.of(context).style;
     final colors = Theme.of(context).colorScheme;
@@ -2908,15 +3723,16 @@ class _ScheduleWeekPage extends StatelessWidget {
       ),
       mergeSources: mergeSources,
       selectedWeek: selectedWeek,
-      isClassSchedule: isClassSchedule,
+      isReadOnly: isReadOnly,
       courseColorIndices: courseColorIndices,
       personalConflictSelections: personalConflictSelections,
       faded: group.entries.every(fadedEntries.contains),
       onTap: () => _onBlockTap(group, fadedEntries),
     );
-    final child = firstCourseKey != null && groupIndex == 0
-        ? KeyedSubtree(key: firstCourseKey, child: courseBlock)
-        : courseBlock;
+    final child =
+        firstCourseKey != null && groupIndex == 0
+            ? KeyedSubtree(key: firstCourseKey, child: courseBlock)
+            : courseBlock;
     return Positioned(
       left:
           _leftWidth + visibleWeekdays.indexOf(group.weekday) * columnWidth + 2,
@@ -2938,12 +3754,13 @@ class _ScheduleWeekPage extends StatelessWidget {
     onCellTap(
       group.entries,
       isNonCurrent: isFaded,
-      companions: isFaded
-          ? const <AcademicPersonalScheduleEntry>[]
-          : [
-              for (final other in split.hidden)
-                if (group.overlaps(other)) other,
-            ],
+      companions:
+          isFaded
+              ? const <AcademicPersonalScheduleEntry>[]
+              : [
+                for (final other in split.hidden)
+                  if (group.overlaps(other)) other,
+              ],
       mergeSources: mergeSources,
     );
   }
@@ -2985,16 +3802,17 @@ class _ScheduleWeekHeader extends StatelessWidget {
           SizedBox(
             width: _leftWidth,
             child: Center(
-              child: weekStartDate != null
-                  ? Text(
-                      '${weekStartDate.month}月',
-                      style: TextStyle(
-                        fontSize: math.max(8, style.headerFontSize - 2),
-                        height: 1.2,
-                        color: colors.onSurfaceVariant,
-                      ),
-                    )
-                  : null,
+              child:
+                  weekStartDate != null
+                      ? Text(
+                        '${weekStartDate.month}月',
+                        style: TextStyle(
+                          fontSize: math.max(8, style.headerFontSize - 2),
+                          height: 1.2,
+                          color: colors.onSurfaceVariant,
+                        ),
+                      )
+                      : null,
             ),
           ),
           for (final day in visibleWeekdays)
@@ -3002,9 +3820,10 @@ class _ScheduleWeekHeader extends StatelessWidget {
               width: columnWidth,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: highlightToday && day == todayWeekday
-                      ? highlightColor
-                      : null,
+                  color:
+                      highlightToday && day == todayWeekday
+                          ? highlightColor
+                          : null,
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: FittedBox(
@@ -3061,11 +3880,7 @@ class _ScheduleTopGlass extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [
-                tint,
-                tint,
-                tint.withValues(alpha: 0),
-              ],
+              colors: [tint, tint, tint.withValues(alpha: 0)],
               stops: const [0, .55, 1],
             ),
           ),
@@ -3125,7 +3940,7 @@ class _CourseBlock extends StatelessWidget {
   final Map<AcademicPersonalScheduleEntry, List<AcademicPersonalScheduleEntry>>
   mergeSources;
   final int? selectedWeek;
-  final bool isClassSchedule;
+  final bool isReadOnly;
   final Map<String, int> courseColorIndices;
   final Map<String, String> personalConflictSelections;
   final bool faded;
@@ -3136,7 +3951,7 @@ class _CourseBlock extends StatelessWidget {
     required this.blockHeight,
     required this.mergeSources,
     required this.selectedWeek,
-    required this.isClassSchedule,
+    required this.isReadOnly,
     required this.courseColorIndices,
     required this.personalConflictSelections,
     required this.faded,
@@ -3147,7 +3962,7 @@ class _CourseBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final firstEntry = group.entries.first;
     final conflictKey =
-        !isClassSchedule && group.entries.length > 1
+        !isReadOnly && group.entries.length > 1
             ? _scheduleConflictGroupKey(group.entries)
             : null;
     final selectedKey =
@@ -3194,13 +4009,13 @@ class _CourseBlock extends StatelessWidget {
       sourceEntries.map((source) => cleanScheduleLocation(source.location)),
     );
     final displayLocation =
-        isClassSchedule
+        isReadOnly
             ? locations.length > 1
                 ? '${locations.length}个地点'
                 : locations.firstOrNull ?? ''
             : location;
     final displayTeacher =
-        isClassSchedule
+        isReadOnly
             ? teachers.length > 1
                 ? '${teachers.length}位教师'
                 : teachers.firstOrNull ?? ''
@@ -3769,14 +4584,4 @@ class _ScheduleGridPainter extends CustomPainter {
       days != old.days ||
       periods != old.periods ||
       color != old.color;
-}
-
-enum _ScheduleMenuAction {
-  currentWeek,
-  showNonCurrent,
-  hideWeekend,
-  export,
-  addCourse,
-  restoreOriginal,
-  refresh,
 }

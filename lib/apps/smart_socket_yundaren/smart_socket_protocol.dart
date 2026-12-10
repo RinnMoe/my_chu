@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:pointycastle/export.dart';
 
+import '../../services/logging/logger.dart';
+
 class BleProtocolException implements Exception {
   final String message;
 
@@ -27,6 +29,17 @@ class BleQrInfo {
 
   String get formattedMac => formatMac(mac);
 
+  bool get usesBle => snCode.startsWith('C4');
+
+  // The vendor rewrites C0 to 00 before opening the RFCOMM socket.
+  String get effectiveAddress =>
+      snCode.startsWith('C0') ? '00${snCode.substring(2)}' : snCode;
+
+  bool matchesMac(List<int> candidate) =>
+      bytesEqual(mac, candidate) ||
+      (effectiveAddress != snCode &&
+          bytesEqual(hexToBytes(effectiveAddress), candidate));
+
   static BleQrInfo parse(String content) {
     final value = content.trim();
     final parts = value.split(',');
@@ -36,8 +49,9 @@ class BleQrInfo {
     if (parts[0] != 'KLCXKJ-Water') {
       throw const BleProtocolException('二维码前缀必须是 KLCXKJ-Water');
     }
-    if (parts[1] != 'B') {
-      throw const BleProtocolException('二维码不是 BLE 模式');
+    final mode = parts[1];
+    if (mode != 'B' && mode != '0') {
+      throw const BleProtocolException('二维码模式必须是 B 或 0');
     }
     final snCode = parts[2].toUpperCase();
     if (!RegExp(r'^[0-9A-F]{12}$').hasMatch(snCode)) {
@@ -45,7 +59,7 @@ class BleQrInfo {
     }
     return BleQrInfo(
       raw: value,
-      mode: parts[1],
+      mode: mode,
       snCode: snCode,
       mac: hexToBytes(snCode),
     );
@@ -87,26 +101,26 @@ class BleFrameCodec {
   static BleFrame parseAscii(String value) {
     final line = value.trim();
     if (!line.startsWith('#')) {
-      throw const BleProtocolException('BLE 帧缺少 # 前缀');
+      throw const BleProtocolException('协议帧缺少 # 前缀');
     }
     final encoded = line.substring(1);
     if (encoded.isEmpty || encoded.length.isOdd) {
-      throw const BleProtocolException('BLE 帧十六进制长度错误');
+      throw const BleProtocolException('协议帧十六进制长度错误');
     }
     final bytes = hexToBytes(encoded);
     if (bytes.length < 9 || bytes[0] != 0x60 || bytes[1] != 0x00) {
-      throw const BleProtocolException('BLE 帧头错误');
+      throw const BleProtocolException('协议帧头错误');
     }
     final bodyLength = bytes[2];
     if (bytes.length != bodyLength + 5 || bodyLength < 3) {
-      throw const BleProtocolException('BLE 帧长度字段错误');
+      throw const BleProtocolException('协议帧长度字段错误');
     }
     if (bytes.last != 0x16) {
-      throw const BleProtocolException('BLE 帧结束字节错误');
+      throw const BleProtocolException('协议帧结束字节错误');
     }
     final body = bytes.sublist(3, 3 + bodyLength);
     if (bytes[3 + bodyLength] != checksum8(body)) {
-      throw const BleProtocolException('BLE 帧校验和错误');
+      throw const BleProtocolException('协议帧校验和错误');
     }
     return BleFrame(
       type: body[0],
@@ -125,7 +139,8 @@ class BleNotificationDecoder {
     String text;
     try {
       text = ascii.decode(bytes, allowInvalid: false);
-    } on FormatException {
+    } on FormatException catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       throw const BleProtocolException('设备通知不是 ASCII 数据');
     }
     _buffer.write(text);
@@ -139,11 +154,14 @@ class BleNotificationDecoder {
         if (line.trim().isNotEmpty) BleFrameCodec.parseAscii(line),
     ];
   }
-
-  void clear() => _buffer.clear();
 }
 
 class BleDeviceInfo {
+  static const int chargeIdle = 0;
+  static const int chargeInUse = 1;
+  static const int chargeCardInUse = 2;
+  static const int chargeHasStoredOrder = 3;
+
   final int productId;
   final int deviceId;
   final int accountId;
@@ -170,9 +188,11 @@ class BleDeviceInfo {
     required this.macTime,
   });
 
-  bool get isIdle => charge == 0 && accountId == 0 && constype == 0;
+  bool get isIdle => charge == chargeIdle;
 
-  String get formattedMac => formatMac(mac);
+  bool get isInUse => charge == chargeInUse || charge == chargeCardInUse;
+
+  bool get hasStoredOrder => charge == chargeHasStoredOrder;
 
   static BleDeviceInfo fromFrame(BleFrame frame) {
     _expectResponse(frame, 0x23);
@@ -202,6 +222,7 @@ class BleStoredOrder {
   final int productId;
   final int deviceId;
   final int accountId;
+  final int userCount;
   final Uint8List unknownData;
   final Uint8List mac;
 
@@ -210,6 +231,7 @@ class BleStoredOrder {
     required this.productId,
     required this.deviceId,
     required this.accountId,
+    required this.userCount,
     required this.unknownData,
     required this.mac,
   });
@@ -228,6 +250,7 @@ class BleStoredOrder {
       productId: readU32(data, 7),
       deviceId: readU32(data, 11),
       accountId: readU32(data, 15),
+      userCount: readU32(data, 20),
       unknownData: Uint8List.fromList(data.sublist(19, 36)),
       mac: Uint8List.fromList(data.sublist(36, 42)),
     );
@@ -239,7 +262,7 @@ class BleStoredOrder {
       ...u32(productId),
       ...u32(deviceId),
       ...u32(accountId),
-      ...u32(2),
+      ...u32(userCount),
     ]);
   }
 }
@@ -277,8 +300,8 @@ class BleStartProtocol {
     required DateTime time,
     required int appRandom,
   }) {
-    if (!bytesEqual(qr.mac, device.mac)) {
-      throw const BleProtocolException('二维码 MAC 与 BLE 设备 MAC 不一致');
+    if (!qr.matchesMac(device.mac)) {
+      throw const BleProtocolException('二维码 MAC 与设备 MAC 不一致');
     }
     if (appRandom < 1000 || appRandom > 10000) {
       throw const BleProtocolException('APP_RANDOM 必须在 1000–10000 之间');
@@ -293,7 +316,7 @@ class BleStartProtocol {
     final builder =
         BytesBuilder(copy: false)
           ..add(hexToBytes(timeId))
-          ..add(u32(6))
+          ..add(u32(device.productId != 0 ? device.productId : 6))
           ..add(u32(appRandom))
           ..addByte(2)
           ..add(u32(1))
@@ -409,6 +432,17 @@ String bytesToHex(List<int> bytes) =>
     bytes
         .map((byte) => byte.toRadixString(16).padLeft(2, '0').toUpperCase())
         .join();
+
+String normalizeMac(String value) =>
+    value.replaceAll(RegExp(r'[^0-9a-fA-F]'), '').toUpperCase();
+
+String formatMacString(String value) => [
+  for (var index = 0; index < value.length; index += 2)
+    value.substring(
+      index,
+      index + 2 > value.length ? value.length : index + 2,
+    ),
+].join(':');
 
 String formatMac(List<int> bytes) {
   if (bytes.length != 6) {

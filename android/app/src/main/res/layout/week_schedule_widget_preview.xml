@@ -1,47 +1,279 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="300dp" android:layout_height="300dp" android:orientation="vertical" android:padding="10dp" android:background="@drawable/desktop_widget_preview_card">
-<TextView android:layout_width="match_parent" android:layout_height="24dp" android:text="周课表 · 第5周" android:textColor="#1C1B1F" android:textSize="14sp" android:textStyle="bold"/>
-<TextView android:layout_width="match_parent" android:layout_height="18dp" android:text="9/28—10/4" android:textColor="#49454F" android:textSize="10sp"/>
-<LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal">
-<LinearLayout android:layout_width="18dp" android:layout_height="match_parent" android:orientation="vertical"><TextView android:layout_width="match_parent" android:layout_height="16dp" android:text=""/>
-<TextView android:layout_width="match_parent" android:layout_height="20dp" android:gravity="center" android:text="1" android:textSize="10sp" android:textColor="#49454F"/>
-<TextView android:layout_width="match_parent" android:layout_height="20dp" android:gravity="center" android:text="2" android:textSize="10sp" android:textColor="#49454F"/>
-<TextView android:layout_width="match_parent" android:layout_height="20dp" android:gravity="center" android:text="3" android:textSize="10sp" android:textColor="#49454F"/>
-<TextView android:layout_width="match_parent" android:layout_height="20dp" android:gravity="center" android:text="4" android:textSize="10sp" android:textColor="#49454F"/>
-<TextView android:layout_width="match_parent" android:layout_height="20dp" android:gravity="center" android:text="5" android:textSize="10sp" android:textColor="#49454F"/>
-<TextView android:layout_width="match_parent" android:layout_height="20dp" android:gravity="center" android:text="6" android:textSize="10sp" android:textColor="#49454F"/>
-<TextView android:layout_width="match_parent" android:layout_height="20dp" android:gravity="center" android:text="7" android:textSize="10sp" android:textColor="#49454F"/>
-<TextView android:layout_width="match_parent" android:layout_height="20dp" android:gravity="center" android:text="8" android:textSize="10sp" android:textColor="#49454F"/>
-<TextView android:layout_width="match_parent" android:layout_height="20dp" android:gravity="center" android:text="9" android:textSize="10sp" android:textColor="#49454F"/>
-<TextView android:layout_width="match_parent" android:layout_height="20dp" android:gravity="center" android:text="10" android:textSize="10sp" android:textColor="#49454F"/>
-<TextView android:layout_width="match_parent" android:layout_height="20dp" android:gravity="center" android:text="11" android:textSize="10sp" android:textColor="#49454F"/>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="280dp"
+    android:layout_height="280dp"
+    android:background="@drawable/desktop_widget_preview_card"
+    android:orientation="vertical"
+    android:padding="12dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="第5周"
+            android:textColor="@color/widget_on_surface"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:text="9.28–10.4"
+            android:textColor="@color/widget_on_surface_variant"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="8dp"
+        android:layout_weight="1"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:layout_width="16dp"
+            android:layout_height="match_parent"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="24dp"
+                android:text="" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="1"
+                android:textColor="@color/widget_on_surface_variant"
+                android:textSize="9sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="2"
+                android:textColor="@color/widget_on_surface_variant"
+                android:textSize="9sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="3"
+                android:textColor="@color/widget_on_surface_variant"
+                android:textSize="9sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="4"
+                android:textColor="@color/widget_on_surface_variant"
+                android:textSize="9sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="5"
+                android:textColor="@color/widget_on_surface_variant"
+                android:textSize="9sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="6"
+                android:textColor="@color/widget_on_surface_variant"
+                android:textSize="9sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="7"
+                android:textColor="@color/widget_on_surface_variant"
+                android:textSize="9sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="8"
+                android:textColor="@color/widget_on_surface_variant"
+                android:textSize="9sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:paddingHorizontal="2dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="24dp"
+                android:gravity="center"
+                android:text="一\n28"
+                android:textColor="@color/widget_primary"
+                android:textSize="9sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:background="#E3F2FD"
+                android:padding="4dp"
+                android:text="高等数学\nWM1403"
+                android:textColor="#1555A0"
+                android:textSize="9sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:layout_marginTop="52dp"
+                android:background="#E0F2F1"
+                android:padding="4dp"
+                android:text="大学英语\nWM2201"
+                android:textColor="#00695C"
+                android:textSize="9sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:paddingHorizontal="2dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="24dp"
+                android:gravity="center"
+                android:text="二\n29"
+                android:textColor="@color/widget_on_surface_variant"
+                android:textSize="9sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:layout_marginTop="52dp"
+                android:background="#F3E5F5"
+                android:padding="4dp"
+                android:text="程序设计\nWH1302"
+                android:textColor="#7B1FA2"
+                android:textSize="9sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:paddingHorizontal="2dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="24dp"
+                android:gravity="center"
+                android:text="三\n30"
+                android:textColor="@color/widget_on_surface_variant"
+                android:textSize="9sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:background="#F1F8E9"
+                android:padding="4dp"
+                android:text="大学物理\nWM1205"
+                android:textColor="#456B23"
+                android:textSize="9sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:layout_marginTop="104dp"
+                android:background="#FFF3E0"
+                android:padding="4dp"
+                android:text="体育\n操场"
+                android:textColor="#995000"
+                android:textSize="9sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:paddingHorizontal="2dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="24dp"
+                android:gravity="center"
+                android:text="四\n1"
+                android:textColor="@color/widget_on_surface_variant"
+                android:textSize="9sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:layout_marginTop="104dp"
+                android:background="#E0F7FA"
+                android:padding="4dp"
+                android:text="专业实验\n实验楼"
+                android:textColor="#006775"
+                android:textSize="9sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:paddingHorizontal="2dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="24dp"
+                android:gravity="center"
+                android:text="五\n2"
+                android:textColor="@color/widget_on_surface_variant"
+                android:textSize="9sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:layout_marginTop="52dp"
+                android:background="#E3F2FD"
+                android:padding="4dp"
+                android:text="高等数学\nWM1403"
+                android:textColor="#1555A0"
+                android:textSize="9sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
 </LinearLayout>
-<LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:orientation="vertical" android:paddingHorizontal="1dp"><TextView android:layout_width="match_parent" android:layout_height="16dp" android:gravity="center" android:text="一" android:textSize="10sp" android:textColor="#49454F"/>
-<TextView android:layout_width="match_parent" android:layout_height="40dp" android:gravity="center" android:text="高等数学" android:textSize="10sp" android:maxLines="2" android:textColor="#202124" android:background="#FFDAD6"/>
-<Space android:layout_width="match_parent" android:layout_height="40dp"/>
-<TextView android:layout_width="match_parent" android:layout_height="40dp" android:gravity="center" android:text="大学英语" android:textSize="10sp" android:maxLines="2" android:textColor="#202124" android:background="#D3E4FF"/>
-</LinearLayout>
-<LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:orientation="vertical" android:paddingHorizontal="1dp"><TextView android:layout_width="match_parent" android:layout_height="16dp" android:gravity="center" android:text="二" android:textSize="10sp" android:textColor="#49454F"/>
-<Space android:layout_width="match_parent" android:layout_height="40dp"/>
-<TextView android:layout_width="match_parent" android:layout_height="40dp" android:gravity="center" android:text="程序设计" android:textSize="10sp" android:maxLines="2" android:textColor="#202124" android:background="#EADDFF"/>
-</LinearLayout>
-<LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:orientation="vertical" android:paddingHorizontal="1dp"><TextView android:layout_width="match_parent" android:layout_height="16dp" android:gravity="center" android:text="三" android:textSize="10sp" android:textColor="#49454F"/>
-<TextView android:layout_width="match_parent" android:layout_height="40dp" android:gravity="center" android:text="大学物理" android:textSize="10sp" android:maxLines="2" android:textColor="#202124" android:background="#D6E8CF"/>
-<Space android:layout_width="match_parent" android:layout_height="80dp"/>
-<TextView android:layout_width="match_parent" android:layout_height="40dp" android:gravity="center" android:text="体育" android:textSize="10sp" android:maxLines="2" android:textColor="#202124" android:background="#FFE0B2"/>
-</LinearLayout>
-<LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:orientation="vertical" android:paddingHorizontal="1dp"><TextView android:layout_width="match_parent" android:layout_height="16dp" android:gravity="center" android:text="四" android:textSize="10sp" android:textColor="#49454F"/>
-<Space android:layout_width="match_parent" android:layout_height="80dp"/>
-<TextView android:layout_width="match_parent" android:layout_height="40dp" android:gravity="center" android:text="实验课" android:textSize="10sp" android:maxLines="2" android:textColor="#202124" android:background="#BCEBE5"/>
-</LinearLayout>
-<LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:orientation="vertical" android:paddingHorizontal="1dp"><TextView android:layout_width="match_parent" android:layout_height="16dp" android:gravity="center" android:text="五" android:textSize="10sp" android:textColor="#49454F"/>
-<Space android:layout_width="match_parent" android:layout_height="40dp"/>
-<TextView android:layout_width="match_parent" android:layout_height="40dp" android:gravity="center" android:text="高等数学" android:textSize="10sp" android:maxLines="2" android:textColor="#202124" android:background="#FFDAD6"/>
-</LinearLayout>
-<LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:orientation="vertical" android:paddingHorizontal="1dp"><TextView android:layout_width="match_parent" android:layout_height="16dp" android:gravity="center" android:text="六" android:textSize="10sp" android:textColor="#49454F"/>
-</LinearLayout>
-<LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:orientation="vertical" android:paddingHorizontal="1dp"><TextView android:layout_width="match_parent" android:layout_height="16dp" android:gravity="center" android:text="日" android:textSize="10sp" android:textColor="#49454F"/>
-<Space android:layout_width="match_parent" android:layout_height="160dp"/>
-<TextView android:layout_width="match_parent" android:layout_height="60dp" android:gravity="center" android:text="选修课" android:textSize="10sp" android:maxLines="2" android:textColor="#202124" android:background="#EADDFF"/>
-</LinearLayout>
-</LinearLayout></LinearLayout>

@@ -41,7 +41,13 @@ class AppRemoteServicesService {
 class AppRemoteServicesDisabledException implements Exception {
   const AppRemoteServicesDisabledException();
 
-  static const String userMessage = '匿名统计与在线功能已关闭，可在「选项 → 关于 → 用户协议与在线功能」中开启。';
+  static const String userMessage = '匿名统计与在线功能已关闭，可在「选项 → 关于 → 用户协议」中开启。';
+
+  /// 「协议版本门槛 + 在线功能开关」组合门禁被拒时的精简提示。
+  ///
+  /// 两个条件都可能触发，逐条罗列会变成两句合成的长句，这里只保留一个动作：
+  /// 先去把在线功能打开。
+  static const String gateMessage = '需要先开启在线功能。';
 
   @override
   String toString() => 'AppRemoteServicesDisabledException';

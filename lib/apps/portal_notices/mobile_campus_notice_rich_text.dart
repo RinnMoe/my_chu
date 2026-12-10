@@ -5,6 +5,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../services/service_endpoints.dart';
 
+import '../../services/logging/logger.dart';
+
 typedef NoticeExternalLinkOpener = Future<void> Function(Uri uri);
 
 /// 本地富文本渲染：把移动校园公告正文 HTML 转成 Flutter 文本与内嵌图片。
@@ -43,7 +45,6 @@ class _MobileCampusNoticeRichTextState
           widget.style ?? theme.textTheme.bodyMedium ?? const TextStyle(),
       linkColor: theme.colorScheme.primary,
       attachmentBackgroundColor: theme.colorScheme.surfaceContainerHigh,
-      attachmentBorderColor: theme.colorScheme.outlineVariant,
       attachmentForegroundColor: theme.colorScheme.primary,
       attachmentIconColor: theme.colorScheme.primary,
       imageWidth: width,
@@ -71,7 +72,8 @@ class _MobileCampusNoticeRichTextState
     var launched = false;
     try {
       launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } on Object {
+    } on Object catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       launched = false;
     }
     if (!launched && mounted) {
@@ -93,7 +95,6 @@ class NoticeRichTextBuilder {
   final TextStyle baseStyle;
   final Color linkColor;
   final Color? attachmentBackgroundColor;
-  final Color? attachmentBorderColor;
   final Color? attachmentForegroundColor;
   final Color? attachmentIconColor;
   final double imageWidth;
@@ -105,7 +106,6 @@ class NoticeRichTextBuilder {
     required this.baseStyle,
     required this.linkColor,
     this.attachmentBackgroundColor,
-    this.attachmentBorderColor,
     this.attachmentForegroundColor,
     this.attachmentIconColor,
     required this.imageWidth,
@@ -249,7 +249,6 @@ class NoticeRichTextBuilder {
             : children;
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(8),
-      side: BorderSide(color: _attachmentBorder),
     );
 
     return WidgetSpan(
@@ -415,9 +414,6 @@ class NoticeRichTextBuilder {
 
   Color get _attachmentBackground =>
       attachmentBackgroundColor ?? linkColor.withValues(alpha: 0.10);
-
-  Color get _attachmentBorder =>
-      attachmentBorderColor ?? linkColor.withValues(alpha: 0.30);
 
   Color get _attachmentForeground => attachmentForegroundColor ?? linkColor;
 

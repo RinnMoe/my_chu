@@ -1,8 +1,11 @@
 import '../../apps/app.dart';
+import '../../apps/app_registry.dart';
 import '../../apps/app_service.dart';
 import '../development_mode_service.dart';
 import 'remote_feature_policy_models.dart';
 import 'remote_feature_policy_service.dart';
+
+import '../logging/logger.dart';
 
 /// Effective access state for one feature.
 enum FeatureAccessStatus {
@@ -119,7 +122,8 @@ class FeatureAccessGuard {
     bool? installed;
     try {
       installed = (await AppService.getState(app.metadata.id)).installed;
-    } on Object {
+    } on Object catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       // A damaged local state must not block a feature that is otherwise
       // available; the catalog already treats it as installed by default.
       installed = null;
@@ -206,6 +210,11 @@ class FeatureEntryVisibility {
 
   static bool isVisible(AppDefinition app) =>
       FeatureAccessGuard.instance.decideForDefinition(app).isEntryVisible;
+
+  static bool isVisibleById(String id) {
+    final app = AppRegistry.publishedById(id);
+    return app != null && isVisible(app);
+  }
 
   static List<AppDefinition> filter(Iterable<AppDefinition> apps) => [
     for (final app in apps)

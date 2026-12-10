@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 
 import 'host_platform.dart';
 
+import 'logging/logger.dart';
+
 @immutable
 class ExactAlarmStatus {
   final bool supported;
@@ -18,9 +20,7 @@ class PlatformCompatibilityService {
   @visibleForTesting
   static Future<Object?> Function(String method)? debugInvoke;
 
-  /// Android-only native compatibility surfaces stay unavailable on HarmonyOS,
-  /// web, and unsupported desktop platforms. A debug method override
-  /// represents a simulated Android host in tests.
+  /// A debug method override represents a simulated Android host in tests.
   @visibleForTesting
   static HostPlatform? hostPlatformOverride;
 
@@ -33,8 +33,6 @@ class PlatformCompatibilityService {
 
   static bool get isIos => _hostPlatform == HostPlatform.ios;
 
-  static bool get isHarmony => _hostPlatform == HostPlatform.harmony;
-
   static Future<ExactAlarmStatus> exactAlarmStatus() async {
     if (!isAndroid) return const ExactAlarmStatus.unsupported();
     try {
@@ -46,7 +44,8 @@ class PlatformCompatibilityService {
         supported: values['exactAlarmSupported'] == true,
         authorized: values['exactAlarmAuthorized'] == true,
       );
-    } catch (_) {
+    } catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       return const ExactAlarmStatus.unsupported();
     }
   }
@@ -58,7 +57,8 @@ class PlatformCompatibilityService {
           await (debugInvoke?.call('androidSdkInt') ??
               _channel.invokeMethod<Object?>('androidSdkInt'));
       return value is int && value > 0 ? value : null;
-    } catch (_) {
+    } catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       return null;
     }
   }

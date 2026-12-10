@@ -3,9 +3,13 @@ import '../../apps/academic_calendar/academic_calendar_models.dart';
 import '../../apps/academic_calendar/academic_calendar_service.dart';
 import '../../services/campus_settings_service.dart';
 import '../../services/teaching_schedule_service.dart';
+import '../public_holidays/public_holiday_capability.dart';
+import '../public_holidays/public_holiday_models.dart';
 import 'academic_schedule_store.dart';
 import 'recent_schedule.dart';
 import 'recent_schedule_repository.dart';
+
+import '../../services/logging/logger.dart';
 
 /// All dated consumers share this precedence. Academic dependencies are lazy:
 /// a covered ROOMIS day works even when the semester/calendar is unavailable.
@@ -16,21 +20,52 @@ Future<List<RecentScheduleDay>> loadRecentScheduleDays(
   Future<CurrentTeachingWeek?> Function(String)? readTeachingWeek,
   Future<DateTime?> Function(String, String)? readTermStartDate,
   Future<TeachingScheduleMode> Function(String)? readMode,
+  Future<RecentScheduleUserEdits> Function(String, String)? readUserEdits,
+  Future<PublicHolidaySnapshot?> Function(DateTime start, DateTime end)?
+  readPublicHolidays,
   RecentScheduleRepository? repository,
   void Function(Object)? onAcademicFailure,
 }) async {
   final store = repository ?? RecentScheduleRepository.instance;
   final window = await store.read(accountKey);
+  final scheduleStore = AcademicScheduleStore();
   AcademicPersonalSchedule? academic;
   CurrentTeachingWeek? week;
   TeachingSchedule? teaching;
   AcademicCalendarData? cachedCalendar;
-  var holiday = false;
+  RecentScheduleUserEdits? userEdits;
+  PublicHolidaySnapshot? publicHolidays;
   if (dates.isNotEmpty) {
+    var minDate = DateTime(
+      dates.first.year,
+      dates.first.month,
+      dates.first.day,
+    );
+    var maxDate = minDate;
+    for (final date in dates.skip(1)) {
+      final normalized = DateTime(date.year, date.month, date.day);
+      if (normalized.isBefore(minDate)) minDate = normalized;
+      if (normalized.isAfter(maxDate)) maxDate = normalized;
+    }
+    try {
+      publicHolidays = await (readPublicHolidays ??
+          PublicHolidayCapability.readLocalRangeOffline)(minDate, maxDate);
+    } catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
+      // Public holiday unavailability must not block or hide schedule layers.
+    }
     try {
       academic = await (readSchedule ??
-          AcademicScheduleStore().readCachedCurrentSchedule)(accountKey);
+          scheduleStore.readCachedCurrentSchedule)(accountKey);
       if (academic != null) {
+        if (readUserEdits != null) {
+          userEdits = await readUserEdits(accountKey, academic.semesterId);
+        } else if (readSchedule == null) {
+          userEdits = await scheduleStore.readRecentScheduleUserEdits(
+            accountKey,
+            academic.semesterId,
+          );
+        }
         final hasUncoveredDate = dates.any(
           (date) => window?.covers(date) != true,
         );
@@ -41,7 +76,6 @@ Future<List<RecentScheduleDay>> loadRecentScheduleDays(
           if (hasUncoveredDate) {
             final calendar = await calendarService.fetchCurrentCalendarState();
             week = calendar.teachingWeek;
-            holiday = calendar.isHoliday;
           }
           try {
             cachedCalendar = await calendarService
@@ -49,7 +83,8 @@ Future<List<RecentScheduleDay>> loadRecentScheduleDays(
                   accountKey,
                   academic.semesterLabel,
                 );
-          } catch (_) {
+          } catch (diagnosticError, diagnosticStack) {
+            AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
             // A missing local calendar must not discard a valid dated window.
           }
           if (!hasUncoveredDate) {
@@ -75,7 +110,8 @@ Future<List<RecentScheduleDay>> loadRecentScheduleDays(
           ),
         );
       }
-    } catch (error) {
+    } catch (error, diagnosticStack) {
+      AppLogger.error(error, stackTrace: diagnosticStack);
       onAcademicFailure?.call(error);
       // An unavailable academic fallback must not hide covered ROOMIS days.
     }
@@ -89,7 +125,8 @@ Future<List<RecentScheduleDay>> loadRecentScheduleDays(
         academic: academic,
         teachingWeek: week,
         teaching: teaching,
-        holiday: cachedCalendar?.weekFor(date)?.isHoliday ?? holiday,
+        hideAcademicLayer: publicHolidays?.hasArrangementOn(date) ?? false,
+        userEdits: userEdits,
       ),
   ];
 }

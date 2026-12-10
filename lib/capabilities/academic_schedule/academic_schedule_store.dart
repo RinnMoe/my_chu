@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -7,6 +9,9 @@ import '../../services/portal_route_service.dart';
 import '../../apps/academic_affairs/academic_affairs_models.dart';
 import 'academic_schedule_alerts.dart';
 import 'academic_schedule_utils.dart';
+import 'recent_schedule.dart';
+
+import '../../services/logging/logger.dart';
 
 class AcademicScheduleSemesterCatalog {
   final List<AcademicSemesterOption> semesters;
@@ -265,21 +270,80 @@ class AcademicScheduleStore {
     String? semesterId, {
     AcademicScheduleScope scope = AcademicScheduleScope.personal,
   }) async {
+    final resolved = await _readRawCachedSchedule(
+      accountKey,
+      semesterId,
+      scope: scope,
+    );
+    if (resolved == null) return null;
+    return _materialize(accountKey, resolved, scope);
+  }
+
+  Future<AcademicPersonalSchedule?> _readRawCachedSchedule(
+    String accountKey,
+    String? semesterId, {
+    AcademicScheduleScope scope = AcademicScheduleScope.personal,
+  }) async {
     final routeScope = await _routeScopeFor(accountKey);
     final resourceKey = _scheduleResourceKey(semesterId, routeScope);
     final cache = _scheduleCacheFor(scope);
     final resolved =
         cache.peek(accountKey, resourceKey) ??
         await cache.readFromDisk(accountKey, resourceKey);
-    if (resolved != null) {
-      return _materialize(accountKey, resolved, scope);
-    }
+    if (resolved != null) return resolved;
     if (semesterId == null || semesterId.trim().isEmpty) {
       return null;
     }
-    final current = await readCachedCurrentSchedule(accountKey, scope: scope);
+    final current = await _readRawCachedSchedule(accountKey, null, scope: scope);
     if (current?.semesterId == semesterId.trim()) return current;
     return null;
+  }
+
+  /// Resolves local timetable edits against the raw cached semester snapshot
+  /// so dated consumers (widgets, home card, reminders) can honor user additions,
+  /// deletions and edits even when ROOMIS covers the date.
+  Future<RecentScheduleUserEdits> readRecentScheduleUserEdits(
+    String accountKey,
+    String semesterId,
+  ) async {
+    final normalized = semesterId.trim();
+    if (normalized.isEmpty) return const RecentScheduleUserEdits();
+    final layer = await readUserLayer(accountKey, normalized);
+    if (layer == null ||
+        (layer.addedEntries.isEmpty &&
+            layer.deletedEntryKeys.isEmpty &&
+            layer.overrides.isEmpty)) {
+      return const RecentScheduleUserEdits();
+    }
+    final raw = await _readRawCachedSchedule(accountKey, normalized);
+    final deletedRemoteEntries = <AcademicPersonalScheduleEntry>[];
+    final overriddenRemoteEntries = <RecentScheduleEntryOverride>[];
+    if (raw != null) {
+      final legacyKeyCounts = _legacyKeyCounts(raw.entries);
+      for (final entry in raw.entries) {
+        final match = _matchUserLayerEntry(layer, entry, legacyKeyCounts);
+        if (match.deleted) {
+          deletedRemoteEntries.add(entry);
+        } else if (match.override != null) {
+          overriddenRemoteEntries.add(
+            RecentScheduleEntryOverride(
+              original: entry,
+              edited: match.override!.entry,
+            ),
+          );
+        }
+      }
+    }
+    final addedEntries = <AcademicPersonalScheduleEntry>[
+      for (final entry in layer.addedEntries)
+        if (!layer.deletedEntryKeys.contains(academicScheduleEntryKey(entry)))
+          entry,
+    ];
+    return RecentScheduleUserEdits(
+      addedEntries: addedEntries.toList(growable: false),
+      deletedRemoteEntries: deletedRemoteEntries.toList(growable: false),
+      overriddenRemoteEntries: overriddenRemoteEntries.toList(growable: false),
+    );
   }
 
   /// Reads the last selected timetable snapshot without starting a request.
@@ -585,6 +649,33 @@ class AcademicScheduleStore {
     return entryKey;
   }
 
+  Map<String, int> _legacyKeyCounts(List<AcademicPersonalScheduleEntry> entries) {
+    final legacyKeyCounts = <String, int>{};
+    for (final entry in entries) {
+      final key = academicScheduleLegacyEntryKey(entry);
+      legacyKeyCounts[key] = (legacyKeyCounts[key] ?? 0) + 1;
+    }
+    return legacyKeyCounts;
+  }
+
+  ({bool deleted, AcademicScheduleEntryOverride? override})
+  _matchUserLayerEntry(
+    AcademicScheduleUserLayer layer,
+    AcademicPersonalScheduleEntry entry,
+    Map<String, int> legacyKeyCounts,
+  ) {
+    final sourceKey = academicScheduleEntryKey(entry);
+    final legacyKey = academicScheduleLegacyEntryKey(entry);
+    final legacyKeyIsUnique = legacyKeyCounts[legacyKey] == 1;
+    final override =
+        layer.overrides[sourceKey] ??
+        (legacyKeyIsUnique ? layer.overrides[legacyKey] : null);
+    final deleted =
+        layer.deletedEntryKeys.contains(sourceKey) ||
+        (legacyKeyIsUnique && layer.deletedEntryKeys.contains(legacyKey));
+    return (deleted: deleted, override: override);
+  }
+
   Future<AcademicPersonalSchedule> _materialize(
     String accountKey,
     AcademicPersonalSchedule schedule,
@@ -596,24 +687,12 @@ class AcademicScheduleStore {
     }
     final layer = await readUserLayer(accountKey, schedule.semesterId);
     if (layer == null) return schedule;
-    final legacyKeyCounts = <String, int>{};
-    for (final entry in schedule.entries) {
-      final key = academicScheduleLegacyEntryKey(entry);
-      legacyKeyCounts[key] = (legacyKeyCounts[key] ?? 0) + 1;
-    }
+    final legacyKeyCounts = _legacyKeyCounts(schedule.entries);
     final entries = <AcademicPersonalScheduleEntry>[];
     for (final entry in schedule.entries) {
-      final sourceKey = academicScheduleEntryKey(entry);
-      final legacyKey = academicScheduleLegacyEntryKey(entry);
-      final legacyKeyIsUnique = legacyKeyCounts[legacyKey] == 1;
-      final override =
-          layer.overrides[sourceKey] ??
-          (legacyKeyIsUnique ? layer.overrides[legacyKey] : null);
-      final deleted =
-          layer.deletedEntryKeys.contains(sourceKey) ||
-          (legacyKeyIsUnique && layer.deletedEntryKeys.contains(legacyKey));
-      if (deleted) continue;
-      entries.add(override?.entry ?? entry);
+      final match = _matchUserLayerEntry(layer, entry, legacyKeyCounts);
+      if (match.deleted) continue;
+      entries.add(match.override?.entry ?? entry);
     }
     for (final entry in layer.addedEntries) {
       if (!layer.deletedEntryKeys.contains(academicScheduleEntryKey(entry))) {
@@ -634,16 +713,80 @@ class AcademicScheduleStore {
       if (account == null || account.accountKey != accountKey) return 'unknown';
       return PortalRoute.fromIdentity(account.identity)?.studentType.name ??
           'unknown';
-    } catch (_) {
+    } catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       return 'unknown';
     }
   }
 }
 
-/// 显示偏好变更通知与旧版本偏好的兼容读取；新设置由外观存储统一写入。
+class AcademicScheduleVisibility {
+  const AcademicScheduleVisibility({
+    required this.showNonCurrent,
+    required this.showSaturday,
+    required this.showSunday,
+  });
+
+  final bool showNonCurrent;
+  final bool showSaturday;
+  final bool showSunday;
+
+  Map<String, bool> toJson() => {
+    'showNonCurrent': showNonCurrent,
+    'showSaturday': showSaturday,
+    'showSunday': showSunday,
+  };
+}
+
+/// Global appearance supplies defaults until a timetable saves its own choices.
 class AcademicScheduleDisplayPreferences {
   /// Bumped whenever a stored preference changes so pages can rebuild.
   static final ValueNotifier<int> revision = ValueNotifier<int>(0);
+  static const _visibilityPrefix = 'preferences.v1.schedule.visibility.';
+
+  static Future<Map<String, AcademicScheduleVisibility>>
+  readVisibility() async {
+    final prefs = await SharedPreferences.getInstance();
+    final result = <String, AcademicScheduleVisibility>{};
+    for (final key in prefs.getKeys().where(
+      (key) => key.startsWith(_visibilityPrefix),
+    )) {
+      final raw = prefs.get(key);
+      if (raw is! String) continue;
+      try {
+        final value = jsonDecode(raw);
+        if (value is Map &&
+            value['showNonCurrent'] is bool &&
+            value['showSaturday'] is bool &&
+            value['showSunday'] is bool) {
+          result[key.substring(
+            _visibilityPrefix.length,
+          )] = AcademicScheduleVisibility(
+            showNonCurrent: value['showNonCurrent'] as bool,
+            showSaturday: value['showSaturday'] as bool,
+            showSunday: value['showSunday'] as bool,
+          );
+        }
+      } on FormatException {
+        // A damaged local preference falls back to the global appearance.
+      }
+    }
+    return result;
+  }
+
+  static Future<void> saveVisibility(
+    String scheduleKey,
+    AcademicScheduleVisibility value,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setString(
+      '$_visibilityPrefix$scheduleKey',
+      jsonEncode(value.toJson()),
+    )) {
+      throw StateError('schedule_visibility_write_failed');
+    }
+    revision.value++;
+  }
 
   /// Whether the week grid also shows dimmed non-current-week courses.
   /// Defaults to on.

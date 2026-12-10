@@ -2,6 +2,7 @@ import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 import "package:liquid_glass_widgets/liquid_glass_widgets.dart";
 
+import "../theme/system_ui_style.dart";
 import "glass_surface.dart";
 
 /// 贴边直角玻璃标题栏。
@@ -36,7 +37,7 @@ class AppGlassAppBar extends StatelessWidget implements PreferredSizeWidget {
   final Widget? flexibleSpace;
   final PreferredSizeWidget? bottom;
 
-  AppBar _bar() => AppBar(
+  AppBar _bar(SystemUiOverlayStyle effectiveOverlayStyle) => AppBar(
     title: title,
     actions: actions,
     leading: leading,
@@ -44,7 +45,7 @@ class AppGlassAppBar extends StatelessWidget implements PreferredSizeWidget {
     // 与安卓平台保持一致：标题靠左，不跟随 iOS 的平台默认居中。
     centerTitle: centerTitle ?? false,
     titleSpacing: titleSpacing,
-    systemOverlayStyle: systemOverlayStyle,
+    systemOverlayStyle: effectiveOverlayStyle,
     flexibleSpace: flexibleSpace,
     bottom: bottom,
     // 玻璃是唯一表面：AppBar 不画底色、tint 或滚动阴影。
@@ -56,12 +57,53 @@ class AppGlassAppBar extends StatelessWidget implements PreferredSizeWidget {
   );
 
   @override
-  Size get preferredSize => _bar().preferredSize;
+  Size get preferredSize =>
+      Size.fromHeight(kToolbarHeight + (bottom?.preferredSize.height ?? 0));
 
   @override
-  Widget build(BuildContext context) => AppGlassSurface(
-    shape: const LiquidRoundedRectangle(borderRadius: 0),
-    bottomFadeExtent: bottomFadeExtent,
-    child: _bar(),
+  Widget build(BuildContext context) {
+    final effectiveOverlayStyle =
+        systemOverlayStyle ?? appSystemUiOverlayStyleForTheme(Theme.of(context));
+    return AppGlassSurface(
+      shape: const LiquidRoundedRectangle(borderRadius: 0),
+      bottomFadeExtent: AppGlassAppBar.bottomFadeExtent,
+      child: _bar(effectiveOverlayStyle),
+    );
+  }
+}
+
+/// 折叠后固定在顶部的根页面玻璃标题栏。
+class AppGlassSliverAppBar extends StatelessWidget {
+  const AppGlassSliverAppBar({
+    super.key,
+    required this.title,
+    this.systemOverlayStyle,
+  });
+
+  final String title;
+  final SystemUiOverlayStyle? systemOverlayStyle;
+
+  @override
+  Widget build(BuildContext context) => SliverAppBar(
+    pinned: true,
+    expandedHeight: 112,
+    toolbarHeight: 64,
+    systemOverlayStyle:
+        systemOverlayStyle ??
+        appSystemUiOverlayStyleForTheme(Theme.of(context)),
+    backgroundColor: Colors.transparent,
+    surfaceTintColor: Colors.transparent,
+    elevation: 0,
+    scrolledUnderElevation: 0,
+    forceMaterialTransparency: true,
+    flexibleSpace: AppGlassSurface(
+      shape: const LiquidRoundedRectangle(borderRadius: 0),
+      bottomFadeExtent: AppGlassAppBar.bottomFadeExtent,
+      child: FlexibleSpaceBar(
+        titlePadding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+        expandedTitleScale: 1,
+        title: Text(title, style: Theme.of(context).textTheme.headlineSmall),
+      ),
+    ),
   );
 }

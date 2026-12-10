@@ -1,12 +1,21 @@
+# 统一文本文件检出行尾为 LF，避免 Windows worktree 与公开仓/CI 间产生纯行尾哈希差异。
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
 # 地图离线资产由生成管线产出，manifest 中记录了生成时的字节大小与 SHA-256。
 # 禁止 Git 在检出时做行尾转换，保证资产字节级一致（否则 style/manifest 校验会失败）。
 assets/maps/** -text
 
+# 随包聊天前端按构建清单验证 SHA-256，保留产物原始字节。
+assets/chat_demo/** -text whitespace=cr-at-eol
+# 独立 HTML 模板包含第三方着色器源码，按构建产物校验。
+assets/chat_demo/intelligent-ui-portable-template.html -whitespace
+
+# 充电桩目录快照按站点原始字节保存；`tool/sync_charging_pile_catalog.dart --check`
+# 用整份字节比对，行尾被转换会让它把「同一版本」误报成漂移。
+assets/charging_pile/** -text
+
 # Published policy hashes bind exact UTF-8 bytes.
 privacy/**/*.json -text
 privacy/latest.json -text
-
-# AOCI 认知卷的基线指纹绑定精确字节，检出时保持 LF，避免 core.autocrlf 转换后漂移。
-aoci.txt text eol=lf
-aoci.meta.txt text eol=lf
-aoci.code.txt text eol=lf

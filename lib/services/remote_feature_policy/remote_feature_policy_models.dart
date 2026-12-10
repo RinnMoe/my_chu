@@ -2,13 +2,14 @@ import 'dart:convert';
 
 import '../../capabilities/text_utils.dart';
 
+import '../logging/logger.dart';
+
 /// Wire values accepted by the `platform` column of `feature_policies`.
 ///
-/// `all` matches every host; `android`, `ios`, `harmony`, `web` and `other`
-/// mirror [HostPlatform] so a policy can be limited to one distribution
-/// platform. The `ios` wire value existed while no host mapped to it (1.3.5
-/// moved iOS to a separate repository); iOS support returns in 1.4.2 and the
-/// value becomes a live selector again.
+/// `all` matches every host; `android`, `ios`, `web` and `other` mirror
+/// [HostPlatform]. Historical platform values (such as `harmony`) remain
+/// decodable so stored policies for retired platforms do not invalidate
+/// snapshots. iOS support returns in this branch and `ios` is a live selector.
 enum FeaturePlatform {
   all('all'),
   android('android'),
@@ -313,7 +314,8 @@ class RemoteFeaturePolicySnapshot {
     final Object? decoded;
     try {
       decoded = jsonDecode(raw);
-    } on FormatException {
+    } on FormatException catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       throw const RemoteFeaturePolicyFormatException('snapshot is not JSON');
     }
     if (decoded is! Map<String, dynamic>) {

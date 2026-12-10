@@ -1,10 +1,11 @@
+import 'failure_details.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
-import 'failure_details.dart';
+import 'logging/logger.dart';
 import 'failure_classifier.dart' show classifyFailure;
 
 /// 公开 HTTP 请求失败（超时、网络错误或服务端异常状态）。
@@ -66,12 +67,14 @@ class PublicHttpClient {
       return await _client
           .get(uri, headers: headers)
           .timeout(timeout ?? defaultTimeout);
-    } on TimeoutException {
+    } on TimeoutException catch (error, stack) {
+      AppLogger.error(error, stackTrace: stack);
       throw const PublicHttpException(
         '请求超时，请稍后重试。',
         reason: FailureReason.timeout,
       );
-    } catch (error) {
+    } catch (error, stack) {
+      AppLogger.error(error, stackTrace: stack);
       throw PublicHttpException(
         '网络请求失败，请稍后重试。',
         reason: classifyFailure(error),
@@ -114,7 +117,8 @@ class PublicHttpClient {
           onProgress: onProgress,
         );
         if (response.statusCode < 500 || attempt > 1) return response;
-      } on PublicHttpException {
+      } on PublicHttpException catch (diagnosticError, diagnosticStack) {
+        AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
         if (attempt > 1) rethrow;
       }
       attempt++;
@@ -159,13 +163,15 @@ class PublicHttpClient {
         statusCode: response.statusCode,
         contentLength: totalBytes,
       );
-    } on TimeoutException {
+    } on TimeoutException catch (error, stack) {
+      AppLogger.error(error, stackTrace: stack);
       await sink?.close();
       throw const PublicHttpException(
         '请求超时，请稍后重试。',
         reason: FailureReason.timeout,
       );
-    } catch (error) {
+    } catch (error, stack) {
+      AppLogger.error(error, stackTrace: stack);
       await sink?.close();
       throw PublicHttpException(
         '网络请求失败，请稍后重试。',
@@ -191,17 +197,86 @@ class PublicHttpClient {
       return await _client
           .post(uri, headers: requestHeaders, body: jsonEncode(body))
           .timeout(timeout ?? defaultTimeout);
-    } on TimeoutException {
+    } on TimeoutException catch (error, stack) {
+      AppLogger.error(error, stackTrace: stack);
       throw const PublicHttpException(
         '请求超时，请稍后重试。',
         reason: FailureReason.timeout,
       );
-    } catch (error) {
+    } catch (error, stack) {
+      AppLogger.error(error, stackTrace: stack);
       throw PublicHttpException(
         '网络请求失败，请稍后重试。',
         reason: classifyFailure(error),
       );
     }
+  }
+
+  /// Explicit bounded variant; keeps existing postJson overrides compatible.
+  Future<http.Response> postJsonBounded(
+    Uri uri, {
+    required Object body,
+    required int maxResponseBytes,
+    Map<String, String>? headers,
+    Duration? timeout,
+  }) async {
+    _ensureOpen();
+    final abort = Completer<void>();
+    try {
+      return await _boundedPost(
+        uri,
+        {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json; charset=utf-8',
+          ...?headers,
+        },
+        jsonEncode(body),
+        maxResponseBytes,
+        abort.future,
+      ).timeout(timeout ?? defaultTimeout);
+    } on TimeoutException catch (error, stack) {
+      AppLogger.error(error, stackTrace: stack);
+      throw const PublicHttpException(
+        '请求超时，请稍后重试。',
+        reason: FailureReason.timeout,
+      );
+    } catch (error, stack) {
+      AppLogger.error(error, stackTrace: stack);
+      throw PublicHttpException(
+        '网络请求失败，请稍后重试。',
+        reason: classifyFailure(error),
+      );
+    } finally {
+      if (!abort.isCompleted) abort.complete();
+    }
+  }
+
+  /// Bounded POSTs do not follow redirects carrying capabilities or API keys.
+  Future<http.Response> _boundedPost(
+    Uri uri,
+    Map<String, String> headers,
+    String body,
+    int limit,
+    Future<void> abort,
+  ) async {
+    final request =
+        http.AbortableRequest('POST', uri, abortTrigger: abort)
+          ..headers.addAll(headers)
+          ..body = body
+          ..followRedirects = false;
+    final response = await _client.send(request);
+    final bytes = <int>[];
+    await for (final chunk in response.stream) {
+      if (bytes.length + chunk.length > limit) {
+        throw const PublicHttpException('响应内容过大。');
+      }
+      bytes.addAll(chunk);
+    }
+    return http.Response.bytes(
+      bytes,
+      response.statusCode,
+      headers: response.headers,
+    );
   }
 
   /// 解码 JSON 对象；空内容 / 非 JSON / 非对象抛 [FormatException]。

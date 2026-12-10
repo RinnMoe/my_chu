@@ -141,7 +141,8 @@ class HomeFocusSection extends StatelessWidget {
               ],
               if (items.isNotEmpty)
                 for (var i = 0; i < items.length; i++) ...[
-                  if (i > 0) const Divider(height: 1, indent: 56),
+                  if (i > 0)
+                    const Divider(height: 1, indent: 16, endIndent: 16),
                   _FocusRow(
                     item: items[i],
                     onTap: () => _openItem(context, items[i]),
@@ -425,6 +426,7 @@ class _FocusRow extends StatelessWidget {
       HomeFocusKind.serviceAlert => Icons.warning_amber_outlined,
       HomeFocusKind.importantReminder => Icons.notifications_active_outlined,
       HomeFocusKind.publicHoliday => Icons.event_note_outlined,
+      HomeFocusKind.mail => Icons.mail_outline,
     };
   }
 

@@ -236,8 +236,18 @@ class CampusServiceEndpoints {
   static const graduateAcademicAffairsBase = 'https://yjs.chd.edu.cn';
   static const campusAppBase = 'https://gwwzxy.chd.edu.cn';
   static const roomisBase = 'https://roomis.chd.edu.cn';
+  static const roomisApiBase = 'https://roomis-api.chd.edu.cn';
   static final roomisSchedulesUri = Uri.parse(
-    'https://roomis-api.chd.edu.cn/api/users/self/schedules',
+    '$roomisApiBase/api/users/self/schedules',
+  );
+  static final roomisApiLocationsUri = Uri.parse(
+    '$roomisApiBase/api/user/locations',
+  );
+  static final roomisApiSpacesSearchUri = Uri.parse(
+    '$roomisApiBase/api/spaces/search',
+  );
+  static Uri roomisApiSpaceEventsUri(String spaceId) => Uri.parse(
+    '$roomisApiBase/api/booking/spaces/${Uri.encodeComponent(spaceId)}/events',
   );
   static const opacBase = 'http://opac.chd.edu.cn';
   static const qualityAssuranceBase = 'https://jxzlpj.chd.edu.cn';
@@ -275,6 +285,18 @@ class CampusServiceEndpoints {
   static final classroomRecordingHomeUri = Uri.parse(
     '$classroomRecordingBase/jy-mobile-resourcemanage-ui/',
   );
+  static final classroomRecordingApiUri = Uri.parse(
+    '$classroomRecordingBase/jy-application-resourcemanage/',
+  );
+  static final classroomRecordingTokenUri = classroomRecordingApiUri.resolve(
+    'oauth2/token',
+  );
+  static final classroomRecordingLoginUri = classroomRecordingApiUri.resolve(
+    'oauth2/authorize',
+  ).replace(queryParameters: {
+    'json': '0',
+    'returnUri': '$classroomRecordingBase/jy-application-resourcemanage-ui/?type=cas',
+  });
   static final sportsPortalHomeUri = Uri.parse('$sportsPortalBase/');
   static final experimentCourseSelectionHomeUri = Uri.parse(
     '$experimentCourseSelectionBase/apk/App/Customer/index/index.html',
@@ -284,9 +306,6 @@ class CampusServiceEndpoints {
   );
   static final experimentCourseSelectionSignInUri = Uri.parse(
     '$experimentCourseSelectionBase/apk/App/login/login.html',
-  );
-  static final classroomRecordingLiveListUri = Uri.parse(
-    '$classroomRecordingHomeUri#/liveList',
   );
   static final academicAffairsHomeUri = Uri.parse(
     '$academicAffairsBase/eams/home.action',
@@ -518,13 +537,36 @@ class CampusServiceEndpoints {
       seedUri: tronclassMobileHomeUri,
       webViewBootstrapMode: WebViewBootstrapMode.browserRelay,
     ),
-    // 课堂实录：静态 SPA 启动后才发起 OAuth/CAS，宿主先播种根身份。
+    // 课堂实录：CAS 服务 Cookie -> JSON jwt_token，API 与 WebView 共用。
     CampusServiceDefinition(
       id: CampusServices.classroomRecording,
       host: 'zlb.chd.edu.cn',
-      startUri: classroomRecordingHomeUri,
-      seedUri: classroomRecordingHomeUri,
-      webViewBootstrapMode: WebViewBootstrapMode.browserRelay,
+      startUri: classroomRecordingLoginUri,
+      seedUri: classroomRecordingApiUri,
+      cookiePath: '/jy-application-resourcemanage',
+      sessionScope: const ServiceSessionScope(),
+      sessionMaterializer: CompositeMaterializer([
+        const CookieMaterializer(),
+        TokenFromJson(
+          tokenUri: classroomRecordingTokenUri,
+          tokenPath: const ['result', 'jwt_token'],
+          expiresInPath: const ['result', 'expires_in'],
+          headerName: 'jwt-token',
+          webViewStorage: WebViewSessionStorageTokenSeed(
+            pathPrefix: classroomRecordingHomeUri.path,
+            storageKey: 'jy-mobile-resourcemanage-ui_UserState',
+            tokenField: 'token',
+            extraFields: const {
+              'userInfo': {'name': ''},
+              'showCourseNo': false,
+            },
+          ),
+        ),
+      ]),
+      authFailurePolicy: const CompositeAuthFailurePolicy([
+        StatusAuthFailure({401}),
+        JsonStatusAuthFailure(statuses: {401}),
+      ]),
     ),
     // 首页是公开壳层。由浏览器打开页面上的统一身份入口完成站点会话。
     CampusServiceDefinition(
@@ -625,6 +667,9 @@ class CampusServiceEndpoints {
       allowedPaths: const [
         '/api/users/self/schedules',
         '/api/userinfo',
+        '/api/user/locations',
+        '/api/spaces/search',
+        '/api/booking/spaces',
         '/login/identity',
       ],
       startUri: Uri.parse(
