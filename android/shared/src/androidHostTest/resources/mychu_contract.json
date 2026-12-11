@@ -369,6 +369,10 @@
       "kind": "tls"
     },
     {
+      "key": "connection",
+      "kind": "network"
+    },
+    {
       "key": "http_transport",
       "kind": "http_transport"
     },
@@ -383,6 +387,36 @@
     {
       "key": "malformed_response",
       "kind": "malformed_response"
+    }
+  ],
+  "productionHolidayYears": [
+    2024,
+    2025,
+    2026,
+    2027
+  ],
+  "holidayRangeYears": [
+    {
+      "year": 2026,
+      "body": "{\"year\":2026,\"papers\":[],\"days\":[{\"date\":\"2026-12-31\",\"name\":\"A\",\"isOffDay\":true},{\"date\":\"2026-12-31\",\"name\":\"B\",\"isOffDay\":true}]}"
+    },
+    {
+      "year": 2027,
+      "body": "{\"year\":2027,\"papers\":[],\"days\":[{\"date\":\"2026-12-31\",\"name\":\"A\",\"isOffDay\":false}]}"
+    }
+  ],
+  "holidayRangeExpected": [
+    {
+      "date": "2026-12-31",
+      "name": "A",
+      "isOffDay": false,
+      "sourceYear": 2027
+    },
+    {
+      "date": "2026-12-31",
+      "name": "B",
+      "isOffDay": true,
+      "sourceYear": 2026
     }
   ]
 }

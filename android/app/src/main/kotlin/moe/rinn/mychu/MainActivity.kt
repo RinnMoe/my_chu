@@ -20,6 +20,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import moe.rinn.mychu.typed.DeviceCompatibilityTypedAdapter
+import moe.rinn.mychu.typed.PublicHolidayFlutterApi
+import moe.rinn.mychu.typed.PublicHolidayHostApi
+import moe.rinn.mychu.typed.PublicHolidayTypedAdapter
 
 class MainActivity : FlutterActivity() {
     private var nativeErrorNotification: (() -> Unit)? = null
@@ -109,6 +112,21 @@ class MainActivity : FlutterActivity() {
                 waiterScope = appContainer.profileWaiterScope,
             ),
         )
+        appContainer.publicHolidayIo?.let { io ->
+            val service = checkNotNull(appContainer.sharedContainer.publicHolidays)
+            val messenger = flutterEngine.dartExecutor.binaryMessenger
+            val lifecycle = appContainer.hostEngineLifecycle
+            val bindingIsCurrent = { lifecycle.isCurrent(activeBinding) }
+            val adapter = PublicHolidayTypedAdapter(
+                service, { io.setNetworkAllowed(it, bindingIsCurrent) }, PublicHolidayFlutterApi(messenger),
+                lifecycle, activeBinding, replies, appContainer.profileWaiterScope,
+            )
+            engineChannelTeardowns.add {
+                adapter.close()
+                PublicHolidayHostApi.setUp(messenger, null)
+            }
+            PublicHolidayHostApi.setUp(messenger, adapter)
+        }
         engineChannelTeardowns.add(TimeReminderEngine.register(this, flutterEngine))
         val diagnostics = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mychu/diagnostics")
         val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())

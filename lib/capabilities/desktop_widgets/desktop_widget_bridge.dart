@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../../services/logging/logger.dart';
 import '../../services/platform_compatibility_service.dart';
+import '../public_holidays/public_holiday_models.dart';
 import 'desktop_widget_models.dart';
 import 'desktop_widget_preferences.dart';
 import 'desktop_widget_projection.dart';
@@ -92,7 +95,9 @@ class DesktopWidgetBridge {
 /// This never performs a campus request. Native widgets render the resulting
 /// V1 value without starting Flutter in the widget process.
 class DesktopWidgetSyncService {
-  static bool _refreshing = false;
+  static PublicHolidayReadCancellation? _activeRefresh;
+  static Timer? _holidayRetry;
+  static const _holidayRetryDelay = Duration(milliseconds: 500);
   static bool _refreshAgain = false;
   static int _generation = 0;
   static int _clearingSchedule = 0;
@@ -103,42 +108,75 @@ class DesktopWidgetSyncService {
   static String? _publishedSignature;
 
   @visibleForTesting
-  static Future<DesktopWidgetSnapshotV1> Function()? debugBuildSnapshot;
+  static Future<DesktopWidgetSnapshotV1> Function(
+    PublicHolidayReadCancellation cancellation,
+  )?
+  debugBuildSnapshot;
 
   @visibleForTesting
   static void debugReset() {
-    _refreshing = false;
-    _refreshAgain = false;
-    _generation = 0;
+    invalidateProjection();
     _clearingSchedule = 0;
     _publishedSignature = null;
     debugBuildSnapshot = null;
   }
 
+  /// Releases the previous owner immediately, including any offline read.
+  static void invalidateProjection() {
+    _generation++;
+    _activeRefresh?.cancel();
+    _activeRefresh = null;
+    _refreshAgain = false;
+    _holidayRetry?.cancel();
+    _holidayRetry = null;
+  }
+
   static Future<void> refresh() async {
-    if (!DesktopWidgetBridge.isSupported) return;
-    if (_clearingSchedule > 0) return;
-    if (_refreshing) {
+    _holidayRetry?.cancel();
+    _holidayRetry = null;
+    await _refresh(mayRetry: true);
+  }
+
+  static Future<void> _refresh({required bool mayRetry}) async {
+    if (!DesktopWidgetBridge.isSupported || _clearingSchedule > 0) return;
+    if (_activeRefresh != null) {
       _refreshAgain = true;
       return;
     }
-    _refreshing = true;
+    final active = PublicHolidayReadCancellation();
+    final generation = _generation;
+    _activeRefresh = active;
     try {
       do {
         _refreshAgain = false;
-        final generation = _generation;
         try {
-          final snapshot =
-              await (debugBuildSnapshot?.call() ??
-                  DesktopWidgetProjectionService.forHost().build());
-          if (generation != _generation) {
-            continue;
-          }
+          final snapshot = await active.run(
+            () =>
+                debugBuildSnapshot?.call(active) ??
+                DesktopWidgetProjectionService.forHost(
+                  holidayCancellation: active,
+                ).build(),
+          );
+          if (!identical(_activeRefresh, active)) return;
           final signature = snapshot.signature;
           if (signature == _publishedSignature) continue;
           await DesktopWidgetBridge.publish(snapshot);
+          if (!identical(_activeRefresh, active)) return;
           _publishedSignature = signature;
+        } on PublicHolidayReadCancelled {
+          return;
+        } on PublicHolidayReadDeferred {
+          if (mayRetry && identical(_activeRefresh, active)) {
+            _holidayRetry = Timer(_holidayRetryDelay, () {
+              _holidayRetry = null;
+              if (generation == _generation) {
+                unawaited(_refresh(mayRetry: false));
+              }
+            });
+          }
+          return;
         } on Object catch (error, diagnosticStack) {
+          if (!identical(_activeRefresh, active)) return;
           AppLogger.error(
             error,
             stackTrace: diagnosticStack,
@@ -147,15 +185,14 @@ class DesktopWidgetSyncService {
         }
       } while (_refreshAgain);
     } finally {
-      _refreshing = false;
+      if (identical(_activeRefresh, active)) _activeRefresh = null;
     }
   }
 
   /// Replaces visible course data on logout.
   static Future<void> clearSchedule() async {
     if (!DesktopWidgetBridge.isSupported) return;
-    _generation++;
-    _refreshAgain = false;
+    invalidateProjection();
     _clearingSchedule++;
     try {
       final cleared = DesktopWidgetSnapshotV1(

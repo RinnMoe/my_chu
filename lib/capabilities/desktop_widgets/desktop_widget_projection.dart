@@ -178,7 +178,9 @@ class DesktopWidgetProjectionService {
        _readPublicHolidays = readPublicHolidays,
        _readStyle = readStyle;
 
-  factory DesktopWidgetProjectionService.forHost() {
+  factory DesktopWidgetProjectionService.forHost({
+    PublicHolidayReadCancellation? holidayCancellation,
+  }) {
     final scheduleStore = AcademicScheduleStore();
     final calendarService = AcademicCalendarService();
     final campusSettings = CampusSettingsService();
@@ -194,7 +196,12 @@ class DesktopWidgetProjectionService {
       readUserEdits: scheduleStore.readRecentScheduleUserEdits,
       readRecentSchedule: RecentScheduleRepository.instance.read,
       isRecentFresh: RecentScheduleRepository.instance.isFresh,
-      readPublicHolidays: PublicHolidayCapability.readLocalRangeOffline,
+      readPublicHolidays:
+          (start, end) => PublicHolidayCapability.readLocalRangeOffline(
+            start,
+            end,
+            cancellation: holidayCancellation,
+          ),
       readStyle: () async {
         final widgetPrefs = await DesktopWidgetPreferencesStore.read();
         final palette =
@@ -294,6 +301,8 @@ class DesktopWidgetProjectionService {
             first,
             first.add(const Duration(days: 6)),
           );
+        } on PublicHolidayReadInterrupted {
+          rethrow;
         } catch (diagnosticError, diagnosticStack) {
           AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
         }

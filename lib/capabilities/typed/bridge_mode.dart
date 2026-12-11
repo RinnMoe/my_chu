@@ -8,6 +8,10 @@ import 'package:flutter/foundation.dart';
 /// which is where the adapter is exercised and rolled back if needed.
 enum TypedBridgeMode { legacy, typed }
 
+/// Public holidays switch ownership only in an explicitly opted-in Debug app.
+const bool useKotlinPublicHolidays =
+    kDebugMode && bool.fromEnvironment('MYCHU_KOTLIN_PUBLIC_HOLIDAYS');
+
 /// `--dart-define=MYCHU_BRIDGE_DEVICE_PROFILE=legacy|typed`
 const String _deviceProfileSetting =
     String.fromEnvironment('MYCHU_BRIDGE_DEVICE_PROFILE');

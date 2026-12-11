@@ -118,6 +118,33 @@ enum TemporalChangeKind {
   timezoneChanged;
 }
 
+enum PublicHolidayStatusDto {
+  available,
+  empty,
+  unavailable;
+}
+
+enum PublicHolidaySourceDto {
+  remote,
+  cached,
+  bundled,
+  unavailable;
+}
+
+enum PublicHolidayOriginDto {
+  remote,
+  cached,
+  bundled,
+  mixed,
+  unavailable;
+}
+
+enum PublicHolidayQueryDto {
+  online,
+  force,
+  offline;
+}
+
 /// Read-only Android device profile as already sanitized by the host adapter.
 ///
 /// The six fields mirror [AndroidDeviceProfile] and reuse the existing
@@ -195,6 +222,201 @@ class DeviceProfileDto {
   }
 }
 
+class PublicHolidayDayDto {
+  PublicHolidayDayDto({
+    required this.date,
+    required this.name,
+    required this.isOffDay,
+    required this.sourceYear,
+  });
+
+  String date;
+
+  String name;
+
+  bool isOffDay;
+
+  int sourceYear;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      date,
+      name,
+      isOffDay,
+      sourceYear,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static PublicHolidayDayDto decode(Object result) {
+    result as List<Object?>;
+    return PublicHolidayDayDto(
+      date: result[0]! as String,
+      name: result[1]! as String,
+      isOffDay: result[2]! as bool,
+      sourceYear: result[3]! as int,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PublicHolidayDayDto || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(date, other.date) && _deepEquals(name, other.name) && _deepEquals(isOffDay, other.isOffDay) && _deepEquals(sourceYear, other.sourceYear);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PublicHolidayDayDto(date: $date, name: $name, isOffDay: $isOffDay, sourceYear: $sourceYear)';
+  }
+}
+
+class PublicHolidayYearDto {
+  PublicHolidayYearDto({
+    required this.sourceYear,
+    required this.papers,
+    required this.days,
+    required this.status,
+    required this.source,
+    this.sourceUrl,
+    this.fetchedAtMicros,
+  });
+
+  int sourceYear;
+
+  List<String> papers;
+
+  List<PublicHolidayDayDto> days;
+
+  PublicHolidayStatusDto status;
+
+  PublicHolidaySourceDto source;
+
+  String? sourceUrl;
+
+  int? fetchedAtMicros;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      sourceYear,
+      papers,
+      days,
+      status,
+      source,
+      sourceUrl,
+      fetchedAtMicros,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static PublicHolidayYearDto decode(Object result) {
+    result as List<Object?>;
+    return PublicHolidayYearDto(
+      sourceYear: result[0]! as int,
+      papers: (result[1]! as List<Object?>).cast<String>(),
+      days: (result[2]! as List<Object?>).cast<PublicHolidayDayDto>(),
+      status: result[3]! as PublicHolidayStatusDto,
+      source: result[4]! as PublicHolidaySourceDto,
+      sourceUrl: result[5] as String?,
+      fetchedAtMicros: result[6] as int?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PublicHolidayYearDto || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(sourceYear, other.sourceYear) && _deepEquals(papers, other.papers) && _deepEquals(days, other.days) && _deepEquals(status, other.status) && _deepEquals(source, other.source) && _deepEquals(sourceUrl, other.sourceUrl) && _deepEquals(fetchedAtMicros, other.fetchedAtMicros);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PublicHolidayYearDto(sourceYear: $sourceYear, papers: $papers, days: $days, status: $status, source: $source, sourceUrl: $sourceUrl, fetchedAtMicros: $fetchedAtMicros)';
+  }
+}
+
+class PublicHolidayRangeDto {
+  PublicHolidayRangeDto({
+    required this.years,
+    required this.days,
+    required this.origin,
+    this.latestFetchedAtMicros,
+  });
+
+  List<PublicHolidayYearDto> years;
+
+  List<PublicHolidayDayDto> days;
+
+  PublicHolidayOriginDto origin;
+
+  int? latestFetchedAtMicros;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      years,
+      days,
+      origin,
+      latestFetchedAtMicros,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static PublicHolidayRangeDto decode(Object result) {
+    result as List<Object?>;
+    return PublicHolidayRangeDto(
+      years: (result[0]! as List<Object?>).cast<PublicHolidayYearDto>(),
+      days: (result[1]! as List<Object?>).cast<PublicHolidayDayDto>(),
+      origin: result[2]! as PublicHolidayOriginDto,
+      latestFetchedAtMicros: result[3] as int?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PublicHolidayRangeDto || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(years, other.years) && _deepEquals(days, other.days) && _deepEquals(origin, other.origin) && _deepEquals(latestFetchedAtMicros, other.latestFetchedAtMicros);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PublicHolidayRangeDto(years: $years, days: $days, origin: $origin, latestFetchedAtMicros: $latestFetchedAtMicros)';
+  }
+}
+
 
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
@@ -206,8 +428,29 @@ class _PigeonCodec extends StandardMessageCodec {
     }    else if (value is TemporalChangeKind) {
       buffer.putUint8(129);
       writeValue(buffer, value.index);
-    }    else if (value is DeviceProfileDto) {
+    }    else if (value is PublicHolidayStatusDto) {
       buffer.putUint8(130);
+      writeValue(buffer, value.index);
+    }    else if (value is PublicHolidaySourceDto) {
+      buffer.putUint8(131);
+      writeValue(buffer, value.index);
+    }    else if (value is PublicHolidayOriginDto) {
+      buffer.putUint8(132);
+      writeValue(buffer, value.index);
+    }    else if (value is PublicHolidayQueryDto) {
+      buffer.putUint8(133);
+      writeValue(buffer, value.index);
+    }    else if (value is DeviceProfileDto) {
+      buffer.putUint8(134);
+      writeValue(buffer, value.encode());
+    }    else if (value is PublicHolidayDayDto) {
+      buffer.putUint8(135);
+      writeValue(buffer, value.encode());
+    }    else if (value is PublicHolidayYearDto) {
+      buffer.putUint8(136);
+      writeValue(buffer, value.encode());
+    }    else if (value is PublicHolidayRangeDto) {
+      buffer.putUint8(137);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -221,7 +464,25 @@ class _PigeonCodec extends StandardMessageCodec {
         final value = readValue(buffer) as int?;
         return value == null ? null : TemporalChangeKind.values[value];
       case 130:
+        final value = readValue(buffer) as int?;
+        return value == null ? null : PublicHolidayStatusDto.values[value];
+      case 131:
+        final value = readValue(buffer) as int?;
+        return value == null ? null : PublicHolidaySourceDto.values[value];
+      case 132:
+        final value = readValue(buffer) as int?;
+        return value == null ? null : PublicHolidayOriginDto.values[value];
+      case 133:
+        final value = readValue(buffer) as int?;
+        return value == null ? null : PublicHolidayQueryDto.values[value];
+      case 134:
         return DeviceProfileDto.decode(readValue(buffer)!);
+      case 135:
+        return PublicHolidayDayDto.decode(readValue(buffer)!);
+      case 136:
+        return PublicHolidayYearDto.decode(readValue(buffer)!);
+      case 137:
+        return PublicHolidayRangeDto.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -370,6 +631,129 @@ abstract class TemporalChangeFlutterApi {
           final TemporalChangeKind arg_kind = args[0]! as TemporalChangeKind;
           try {
             await api.onTemporalChange(arg_kind);
+            return wrapResponse(empty: true);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          }          catch (e) {
+            return wrapResponse(error: PlatformException(code: 'error', message: e.toString()));
+          }
+        });
+      }
+    }
+  }
+}
+
+class PublicHolidayHostApi {
+  /// Constructor for [PublicHolidayHostApi]. The [binaryMessenger] named argument is
+  /// available for dependency injection. If it is left null, the default
+  /// BinaryMessenger will be used which routes to the host platform.
+  PublicHolidayHostApi({
+      BinaryMessenger? binaryMessenger,
+      String messageChannelSuffix = '',
+      })
+      : pigeonVar_binaryMessenger = binaryMessenger,
+        pigeonVar_messageChannelSuffix = messageChannelSuffix.isNotEmpty ? '.$messageChannelSuffix' : '';
+
+  final BinaryMessenger? pigeonVar_binaryMessenger;
+  static const MessageCodec<Object?> pigeonChannelCodec = _PigeonCodec();
+
+  final String pigeonVar_messageChannelSuffix;
+
+
+  Future<int> subscribe(int protocolVersion) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.mychu.PublicHolidayHostApi.subscribe$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[protocolVersion]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as int;
+  }
+
+  Future<void> updateAuthorization(int sequence, bool allowed) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.mychu.PublicHolidayHostApi.updateAuthorization$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[sequence, allowed]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
+  Future<PublicHolidayRangeDto> loadRange(int requestId, String startDate, String endDate, PublicHolidayQueryDto query) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.mychu.PublicHolidayHostApi.loadRange$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[requestId, startDate, endDate, query]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as PublicHolidayRangeDto;
+  }
+
+  Future<void> cancelRange(int requestId) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.mychu.PublicHolidayHostApi.cancelRange$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[requestId]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+}
+
+abstract class PublicHolidayFlutterApi {
+  static const MessageCodec<Object?> pigeonChannelCodec = _PigeonCodec();
+
+  Future<void> onPublicHolidayRevision(int revision);
+
+  static void setUp(PublicHolidayFlutterApi? api, {
+    BinaryMessenger? binaryMessenger,
+    String messageChannelSuffix = '',
+  })
+{
+    messageChannelSuffix = messageChannelSuffix.isNotEmpty ? '.$messageChannelSuffix' : '';
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+          'dev.flutter.pigeon.mychu.PublicHolidayFlutterApi.onPublicHolidayRevision$messageChannelSuffix', pigeonChannelCodec,
+          binaryMessenger: binaryMessenger);
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          final List<Object?> args = message! as List<Object?>;
+          final int arg_revision = args[0]! as int;
+          try {
+            await api.onPublicHolidayRevision(arg_revision);
             return wrapResponse(empty: true);
           } on PlatformException catch (e) {
             return wrapResponse(error: e);

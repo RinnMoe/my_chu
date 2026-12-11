@@ -539,7 +539,7 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     RecentScheduleRepository.instance.revision.addListener(
       _onRecentScheduleChanged,
     );
-    PublicHolidayRepository.globalRevision.addListener(
+    PublicHolidayCapability.globalRevision.addListener(
       _syncDesktopWidgetSnapshot,
     );
     unawaited(AppLaunchService.initialize());
@@ -736,9 +736,10 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
     RecentScheduleRepository.instance.revision.removeListener(
       _onRecentScheduleChanged,
     );
-    PublicHolidayRepository.globalRevision.removeListener(
+    PublicHolidayCapability.globalRevision.removeListener(
       _syncDesktopWidgetSnapshot,
     );
+    DesktopWidgetSyncService.invalidateProjection();
     super.dispose();
   }
 
@@ -899,6 +900,9 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
       }
       _accountKey = owner;
     });
+    if (ownerChanged || contentChanged) {
+      DesktopWidgetSyncService.invalidateProjection();
+    }
     if ((ownerChanged || contentChanged) && owner != null) {
       _syncDesktopWidgetSnapshot();
       unawaited(RecentScheduleRepository.instance.refresh());

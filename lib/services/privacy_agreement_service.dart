@@ -38,6 +38,18 @@ class PrivacyAgreementService {
   static PrivacyPolicyDocument? debugBundledDocument;
 
   static int _requiredVersion = currentVersion;
+  static bool _withdrawing = false;
+  static final _authorizationRevision = ValueNotifier<int>(0);
+
+  /// Invalidates existing grants when the effective acceptance may change.
+  static ValueListenable<int> get authorizationRevision =>
+      _authorizationRevision;
+
+  static void _requireVersion(int version) {
+    if (version <= _requiredVersion) return;
+    _requiredVersion = version;
+    _authorizationRevision.value++;
+  }
 
   /// Local only. A cached document can never create acceptance.
   static Future<int> acceptedVersion() async {
@@ -83,7 +95,7 @@ class PrivacyAgreementService {
   }
 
   static Future<bool> isAccepted() async =>
-      await acceptedVersion() >= _requiredVersion;
+      await acceptedVersion() >= _requiredVersion && !_withdrawing;
 
   /// 本地启动检查：只读本地已接受版本与随包/缓存正文，绝不联网，也不抛错。
   ///
@@ -91,13 +103,11 @@ class PrivacyAgreementService {
   /// 或本地暂时没有可用正文（此时启动继续，受保护动作仍由 [isAccepted] 拦截）。
   static Future<PrivacyPolicyDocument?> prepareStartupLocal() async {
     try {
-      _requiredVersion = currentVersion;
       final accepted = await acceptedVersion();
       final document = await _loadLocalDocument();
       if (document == null) return null;
-      if (document.version <= accepted) return null;
-      _requiredVersion = document.version;
-      return document;
+      _requireVersion(document.version);
+      return document.version > accepted ? document : null;
     } catch (diagnosticError, diagnosticStack) {
       AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       // 本地状态损坏也不能阻断启动；受保护动作仍由 isAccepted 拦截。
@@ -122,10 +132,9 @@ class PrivacyAgreementService {
         acceptedVersion: accepted,
         acceptedHash: await acceptedHash(),
       );
+      if (document.version > accepted) _requireVersion(document.version);
       await preferences.setInt(policyCheckedAtKey, now);
-      if (document.version <= accepted) return null;
-      _requiredVersion = document.version;
-      return document;
+      return document.version > accepted ? document : null;
     } catch (diagnosticError, diagnosticStack) {
       AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       // 启动不因协议源不可用而失败；下一次冷启动或前台再试。
@@ -133,10 +142,22 @@ class PrivacyAgreementService {
     }
   }
 
-  /// 本地可用的协议正文：优先随包资源，其次上次下载的缓存。
+  /// Use the newest local validated policy, including after an isolate restart.
   static Future<PrivacyPolicyDocument?> _loadLocalDocument() async {
-    final injected = debugBundledDocument;
-    if (injected != null) return injected;
+    final bundled = debugBundledDocument ?? await _loadBundledDocument();
+    try {
+      final cached = await PrivacyPolicyRepository.instance.cached();
+      if (cached.isNotEmpty &&
+          (bundled == null || cached.first.version > bundled.version)) {
+        return cached.first;
+      }
+    } catch (diagnosticError, diagnosticStack) {
+      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
+    }
+    return bundled;
+  }
+
+  static Future<PrivacyPolicyDocument?> _loadBundledDocument() async {
     try {
       final index =
           jsonDecode(await rootBundle.loadString('privacy/latest.json'))
@@ -148,13 +169,6 @@ class PrivacyAgreementService {
       }
       final body = await rootBundle.loadString('privacy/$path');
       return PrivacyPolicyDocument.decode(body, expectedHash: hash);
-    } catch (diagnosticError, diagnosticStack) {
-      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
-      // 随包资源缺失或损坏时回退到已下载缓存。
-    }
-    try {
-      final cached = await PrivacyPolicyRepository.instance.cached();
-      return cached.isEmpty ? null : cached.first;
     } catch (diagnosticError, diagnosticStack) {
       AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       return null;
@@ -189,23 +203,29 @@ class PrivacyAgreementService {
       await preferences.reload();
       rethrow;
     }
+    _authorizationRevision.value++;
     revision.value++;
   }
 
   static Future<void> clear() async {
+    _withdrawing = true;
+    _authorizationRevision.value++;
     final preferences = await SharedPreferences.getInstance();
     await _migrateLegacyV7(preferences);
+    // A failed withdrawal leaves this process closed to protected work.
     // Tombstone first: an old version key must never resurrect consent.
     if (!await preferences.setString(recordKey, jsonEncode({'version': 0}))) {
       throw StateError('无法清除隐私协议状态');
     }
     await preferences.remove(versionKey);
+    _withdrawing = false;
     revision.value++;
   }
 
   @visibleForTesting
   static void resetForTest() {
     _requiredVersion = currentVersion;
+    _withdrawing = false;
     debugBundledDocument = null;
   }
 

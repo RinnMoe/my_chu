@@ -13,6 +13,8 @@ import moe.rinn.mychu.desktopwidgets.UpcomingScheduleWidgetReceiver
 import moe.rinn.mychu.desktopwidgets.WeekScheduleWidgetReceiver
 import moe.rinn.mychu.desktopwidgets.WidgetSnapshotStore
 import moe.rinn.mychu.shared.SharedBootstrap
+import moe.rinn.mychu.typed.AndroidPublicHolidayIo
+import moe.rinn.mychu.typed.TypedBridgeBuildGate
 
 class MyChuApplication : Application() {
     /**
@@ -47,6 +49,11 @@ class MyChuApplication : Application() {
      */
     private fun createAppContainer(): AppContainer = AppContainer(
         appUpdateEngine = AppUpdateEngine(this),
+        publicHolidayIo = if (TypedBridgeBuildGate.isEnabled && BuildConfig.MYCHU_KOTLIN_PUBLIC_HOLIDAYS) {
+            AndroidPublicHolidayIo(this)
+        } else {
+            null
+        },
         publishDesktopWidgetSnapshot = { snapshot ->
             WidgetSnapshotStore(this).writeSnapshot(snapshot)
             DesktopWidgetRefresher.refreshAll(this)

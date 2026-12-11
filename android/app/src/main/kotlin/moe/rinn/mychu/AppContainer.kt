@@ -15,6 +15,8 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import moe.rinn.mychu.shared.SharedAppContainer
 import moe.rinn.mychu.typed.ProfileReadWorker
+import moe.rinn.mychu.typed.AndroidPublicHolidayIo
+import moe.rinn.mychu.shared.holidays.PublicHolidayService
 
 /**
  * Process-level composition root (RIN-25 / M1.1).
@@ -40,13 +42,19 @@ import moe.rinn.mychu.typed.ProfileReadWorker
 class AppContainer(
     val appUpdateEngine: AppUpdateEngine,
     publishDesktopWidgetSnapshot: suspend (String) -> Unit,
-    val sharedContainer: SharedAppContainer = SharedAppContainer(),
+    sharedContainer: SharedAppContainer? = null,
     dispatcher: CoroutineDispatcher = Dispatchers.IO,
     val hostEngineLifecycle: HostEngineLifecycle = HostEngineLifecycle(),
     profileWaiterDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
+    internal val publicHolidayIo: AndroidPublicHolidayIo? = null,
 ) {
     /** Process scope. Engine and Activity teardown must never cancel it. */
     val applicationScope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatcher)
+    val sharedContainer = sharedContainer ?: SharedAppContainer(
+        publicHolidayFactory = publicHolidayIo?.let { io ->
+            { PublicHolidayService(applicationScope, io) }
+        },
+    )
 
     /**
      * Dispatch for the blocking profile read only.

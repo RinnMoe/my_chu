@@ -2,13 +2,13 @@ package moe.rinn.mychu.shared
 
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import moe.rinn.mychu.shared.holidays.PublicHolidayService
 
 /**
  * Minimal process-wide container owned by the shared KMP module (RIN-25 / M1.1).
  *
- * Deliberately dependency-free: no Coroutines, no Ktor, no persistence and no
- * Android or Flutter type, so `commonMain` keeps compiling for any future target
- * and the module stays reusable outside the host app.
+ * The host supplies any platform I/O through service ports. This container
+ * does not depend on Android or Flutter types.
  *
  * The host `:app` module (`AppContainer`) is the single lifecycle owner of this
  * instance per process. That instance is never recreated when an Activity or a
@@ -18,7 +18,12 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
 class SharedAppContainer(
     /** Platform backing this build. Injectable so host tests stay deterministic. */
     val platformName: String = sharedPlatformName(),
+    publicHolidayFactory: (() -> PublicHolidayService)? = null,
 ) {
+    val publicHolidays: PublicHolidayService? by lazy {
+        if (isClosed) null else publicHolidayFactory?.invoke()
+    }
+
     /** Stable module identifier, re-exported so callers need not reach for [SharedBootstrap]. */
     val moduleId: String = SharedBootstrap.MODULE_ID
 

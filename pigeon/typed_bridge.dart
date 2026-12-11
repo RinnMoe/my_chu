@@ -14,9 +14,8 @@
 //   android/app/src/main/kotlin/moe/rinn/mychu/typed/TypedBridge.g.kt
 //
 // Scope is deliberately minimal. The bridge never carries credentials, HTTP
-// payloads, arbitrary command strings, device properties, or exception text:
-// DTOs are the six already-sanitized device profile fields, and temporal
-// notifications are a closed enum.
+// payloads, arbitrary command strings, or exception text. DTOs carry sanitized
+// device profile fields, temporal events, and public-holiday query results.
 
 @ConfigurePigeon(
   PigeonOptions(
@@ -105,4 +104,59 @@ abstract class TemporalChangeFlutterApi {
   /// retained and nothing captures the engine, the binding or the channel.
   @asyncCallback
   void onTemporalChange(TemporalChangeKind kind);
+}
+
+enum PublicHolidayStatusDto { available, empty, unavailable }
+
+enum PublicHolidaySourceDto { remote, cached, bundled, unavailable }
+
+enum PublicHolidayOriginDto { remote, cached, bundled, mixed, unavailable }
+
+enum PublicHolidayQueryDto { online, force, offline }
+
+class PublicHolidayDayDto {
+  late String date;
+  late String name;
+  late bool isOffDay;
+  late int sourceYear;
+}
+
+class PublicHolidayYearDto {
+  late int sourceYear;
+  late List<String> papers;
+  late List<PublicHolidayDayDto> days;
+  late PublicHolidayStatusDto status;
+  late PublicHolidaySourceDto source;
+  String? sourceUrl;
+  int? fetchedAtMicros;
+}
+
+class PublicHolidayRangeDto {
+  late List<PublicHolidayYearDto> years;
+  late List<PublicHolidayDayDto> days;
+  late PublicHolidayOriginDto origin;
+  int? latestFetchedAtMicros;
+}
+
+@HostApi()
+abstract class PublicHolidayHostApi {
+  int subscribe(int protocolVersion);
+
+  void updateAuthorization(int sequence, bool allowed);
+
+  @asyncCallback
+  PublicHolidayRangeDto loadRange(
+    int requestId,
+    String startDate,
+    String endDate,
+    PublicHolidayQueryDto query,
+  );
+
+  void cancelRange(int requestId);
+}
+
+@FlutterApi()
+abstract class PublicHolidayFlutterApi {
+  @asyncCallback
+  void onPublicHolidayRevision(int revision);
 }

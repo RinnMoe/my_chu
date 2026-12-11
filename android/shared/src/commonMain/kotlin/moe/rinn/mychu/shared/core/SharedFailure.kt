@@ -10,6 +10,7 @@ enum class SharedFailureReason(val key: String, val kind: String) {
     UNEXPECTED("unexpected", "unexpected"),
     TIMEOUT("timeout", "timeout"),
     TLS("tls", "tls"),
+    CONNECTION("connection", "network"),
     HTTP_TRANSPORT("http_transport", "http_transport"),
     HTTP_AUTHENTICATION("http_authentication", "authentication"),
     HTTP_NOT_FOUND("http_not_found", "http_client"),

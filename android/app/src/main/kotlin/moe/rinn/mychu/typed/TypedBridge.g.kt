@@ -216,6 +216,65 @@ enum class TemporalChangeKind(val raw: Int) {
   }
 }
 
+enum class PublicHolidayStatusDto(val raw: Int) {
+  AVAILABLE(0),
+  EMPTY(1),
+  UNAVAILABLE(2);
+
+  companion object {
+    private val pigeonValues = values()
+
+    fun ofRaw(raw: Int): PublicHolidayStatusDto? {
+      return pigeonValues.getOrNull(raw)
+    }
+  }
+}
+
+enum class PublicHolidaySourceDto(val raw: Int) {
+  REMOTE(0),
+  CACHED(1),
+  BUNDLED(2),
+  UNAVAILABLE(3);
+
+  companion object {
+    private val pigeonValues = values()
+
+    fun ofRaw(raw: Int): PublicHolidaySourceDto? {
+      return pigeonValues.getOrNull(raw)
+    }
+  }
+}
+
+enum class PublicHolidayOriginDto(val raw: Int) {
+  REMOTE(0),
+  CACHED(1),
+  BUNDLED(2),
+  MIXED(3),
+  UNAVAILABLE(4);
+
+  companion object {
+    private val pigeonValues = values()
+
+    fun ofRaw(raw: Int): PublicHolidayOriginDto? {
+      return pigeonValues.getOrNull(raw)
+    }
+  }
+}
+
+enum class PublicHolidayQueryDto(val raw: Int) {
+  ONLINE(0),
+  FORCE(1),
+  OFFLINE(2);
+
+  companion object {
+    private val pigeonValues = values()
+
+    fun ofRaw(raw: Int): PublicHolidayQueryDto? {
+      return pigeonValues.getOrNull(raw)
+    }
+  }
+}
+
 /**
  * Read-only Android device profile as already sanitized by the host adapter.
  *
@@ -282,6 +341,165 @@ data class DeviceProfileDto (
     return "DeviceProfileDto(brandName=$brandName, marketName=$marketName, osName=$osName, osVersionName=$osVersionName, osMajorVersion=$osMajorVersion, androidSdkInt=$androidSdkInt)"
   }
 }
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class PublicHolidayDayDto (
+  val date: String,
+  val name: String,
+  val isOffDay: Boolean,
+  val sourceYear: Long
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PublicHolidayDayDto {
+      val date = pigeonVar_list[0] as String
+      val name = pigeonVar_list[1] as String
+      val isOffDay = pigeonVar_list[2] as Boolean
+      val sourceYear = pigeonVar_list[3] as Long
+      return PublicHolidayDayDto(date, name, isOffDay, sourceYear)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      date,
+      name,
+      isOffDay,
+      sourceYear,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PublicHolidayDayDto
+    return TypedBridgePigeonUtils.deepEquals(this.date, other.date) && TypedBridgePigeonUtils.deepEquals(this.name, other.name) && TypedBridgePigeonUtils.deepEquals(this.isOffDay, other.isOffDay) && TypedBridgePigeonUtils.deepEquals(this.sourceYear, other.sourceYear)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.date)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.name)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.isOffDay)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.sourceYear)
+    return result
+  }
+  override fun toString(): String {
+    return "PublicHolidayDayDto(date=$date, name=$name, isOffDay=$isOffDay, sourceYear=$sourceYear)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class PublicHolidayYearDto (
+  val sourceYear: Long,
+  val papers: List<String>,
+  val days: List<PublicHolidayDayDto>,
+  val status: PublicHolidayStatusDto,
+  val source: PublicHolidaySourceDto,
+  val sourceUrl: String? = null,
+  val fetchedAtMicros: Long? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PublicHolidayYearDto {
+      val sourceYear = pigeonVar_list[0] as Long
+      val papers = pigeonVar_list[1] as List<String>
+      val days = pigeonVar_list[2] as List<PublicHolidayDayDto>
+      val status = pigeonVar_list[3] as PublicHolidayStatusDto
+      val source = pigeonVar_list[4] as PublicHolidaySourceDto
+      val sourceUrl = pigeonVar_list[5] as String?
+      val fetchedAtMicros = pigeonVar_list[6] as Long?
+      return PublicHolidayYearDto(sourceYear, papers, days, status, source, sourceUrl, fetchedAtMicros)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      sourceYear,
+      papers,
+      days,
+      status,
+      source,
+      sourceUrl,
+      fetchedAtMicros,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PublicHolidayYearDto
+    return TypedBridgePigeonUtils.deepEquals(this.sourceYear, other.sourceYear) && TypedBridgePigeonUtils.deepEquals(this.papers, other.papers) && TypedBridgePigeonUtils.deepEquals(this.days, other.days) && TypedBridgePigeonUtils.deepEquals(this.status, other.status) && TypedBridgePigeonUtils.deepEquals(this.source, other.source) && TypedBridgePigeonUtils.deepEquals(this.sourceUrl, other.sourceUrl) && TypedBridgePigeonUtils.deepEquals(this.fetchedAtMicros, other.fetchedAtMicros)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.sourceYear)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.papers)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.days)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.status)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.source)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.sourceUrl)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.fetchedAtMicros)
+    return result
+  }
+  override fun toString(): String {
+    return "PublicHolidayYearDto(sourceYear=$sourceYear, papers=$papers, days=$days, status=$status, source=$source, sourceUrl=$sourceUrl, fetchedAtMicros=$fetchedAtMicros)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class PublicHolidayRangeDto (
+  val years: List<PublicHolidayYearDto>,
+  val days: List<PublicHolidayDayDto>,
+  val origin: PublicHolidayOriginDto,
+  val latestFetchedAtMicros: Long? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PublicHolidayRangeDto {
+      val years = pigeonVar_list[0] as List<PublicHolidayYearDto>
+      val days = pigeonVar_list[1] as List<PublicHolidayDayDto>
+      val origin = pigeonVar_list[2] as PublicHolidayOriginDto
+      val latestFetchedAtMicros = pigeonVar_list[3] as Long?
+      return PublicHolidayRangeDto(years, days, origin, latestFetchedAtMicros)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      years,
+      days,
+      origin,
+      latestFetchedAtMicros,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PublicHolidayRangeDto
+    return TypedBridgePigeonUtils.deepEquals(this.years, other.years) && TypedBridgePigeonUtils.deepEquals(this.days, other.days) && TypedBridgePigeonUtils.deepEquals(this.origin, other.origin) && TypedBridgePigeonUtils.deepEquals(this.latestFetchedAtMicros, other.latestFetchedAtMicros)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.years)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.days)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.origin)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.latestFetchedAtMicros)
+    return result
+  }
+  override fun toString(): String {
+    return "PublicHolidayRangeDto(years=$years, days=$days, origin=$origin, latestFetchedAtMicros=$latestFetchedAtMicros)"
+  }
+}
 private open class TypedBridgePigeonCodec : StandardMessageCodec() {
   override fun readValueOfType(type: Byte, buffer: ByteBuffer): Any? {
     return when (type) {
@@ -291,8 +509,43 @@ private open class TypedBridgePigeonCodec : StandardMessageCodec() {
         }
       }
       130.toByte() -> {
+        (readValue(buffer) as Long?)?.let {
+          PublicHolidayStatusDto.ofRaw(it.toInt())
+        }
+      }
+      131.toByte() -> {
+        (readValue(buffer) as Long?)?.let {
+          PublicHolidaySourceDto.ofRaw(it.toInt())
+        }
+      }
+      132.toByte() -> {
+        (readValue(buffer) as Long?)?.let {
+          PublicHolidayOriginDto.ofRaw(it.toInt())
+        }
+      }
+      133.toByte() -> {
+        (readValue(buffer) as Long?)?.let {
+          PublicHolidayQueryDto.ofRaw(it.toInt())
+        }
+      }
+      134.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           DeviceProfileDto.fromList(it)
+        }
+      }
+      135.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          PublicHolidayDayDto.fromList(it)
+        }
+      }
+      136.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          PublicHolidayYearDto.fromList(it)
+        }
+      }
+      137.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          PublicHolidayRangeDto.fromList(it)
         }
       }
       else -> super.readValueOfType(type, buffer)
@@ -304,8 +557,36 @@ private open class TypedBridgePigeonCodec : StandardMessageCodec() {
         stream.write(129)
         writeValue(stream, value.raw.toLong())
       }
-      is DeviceProfileDto -> {
+      is PublicHolidayStatusDto -> {
         stream.write(130)
+        writeValue(stream, value.raw.toLong())
+      }
+      is PublicHolidaySourceDto -> {
+        stream.write(131)
+        writeValue(stream, value.raw.toLong())
+      }
+      is PublicHolidayOriginDto -> {
+        stream.write(132)
+        writeValue(stream, value.raw.toLong())
+      }
+      is PublicHolidayQueryDto -> {
+        stream.write(133)
+        writeValue(stream, value.raw.toLong())
+      }
+      is DeviceProfileDto -> {
+        stream.write(134)
+        writeValue(stream, value.toList())
+      }
+      is PublicHolidayDayDto -> {
+        stream.write(135)
+        writeValue(stream, value.toList())
+      }
+      is PublicHolidayYearDto -> {
+        stream.write(136)
+        writeValue(stream, value.toList())
+      }
+      is PublicHolidayRangeDto -> {
+        stream.write(137)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -464,6 +745,128 @@ class TemporalChangeFlutterApi(private val binaryMessenger: BinaryMessenger, pri
     val channelName = "dev.flutter.pigeon.mychu.TemporalChangeFlutterApi.onTemporalChange$separatedMessageChannelSuffix"
     val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
     channel.send(listOf(kindArg)) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(FlutterError(it[0] as String, it[1] as String, it[2] as String?)))
+        } else {
+          callback(Result.success(Unit))
+        }
+      } else {
+        callback(Result.failure(TypedBridgePigeonUtils.createConnectionError(channelName)))
+      }
+    }
+  }
+}
+/** Generated interface from Pigeon that represents a handler of messages from Flutter. */
+interface PublicHolidayHostApi {
+  fun subscribe(protocolVersion: Long): Long
+  fun updateAuthorization(sequence: Long, allowed: Boolean)
+  fun loadRange(requestId: Long, startDate: String, endDate: String, query: PublicHolidayQueryDto, callback: (Result<PublicHolidayRangeDto>) -> Unit)
+  fun cancelRange(requestId: Long)
+
+  companion object {
+    /** The codec used by PublicHolidayHostApi. */
+    val codec: MessageCodec<Any?> by lazy {
+      TypedBridgePigeonCodec()
+    }
+    /** Sets up an instance of `PublicHolidayHostApi` to handle messages through the `binaryMessenger`. */
+    @JvmOverloads
+    fun setUp(binaryMessenger: BinaryMessenger, api: PublicHolidayHostApi?, messageChannelSuffix: String = "") {
+      val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.mychu.PublicHolidayHostApi.subscribe$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val protocolVersionArg = args[0] as Long
+            val wrapped: List<Any?> = try {
+              listOf(api.subscribe(protocolVersionArg))
+            } catch (exception: Throwable) {
+              TypedBridgePigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.mychu.PublicHolidayHostApi.updateAuthorization$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val sequenceArg = args[0] as Long
+            val allowedArg = args[1] as Boolean
+            val wrapped: List<Any?> = try {
+              api.updateAuthorization(sequenceArg, allowedArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              TypedBridgePigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.mychu.PublicHolidayHostApi.loadRange$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val requestIdArg = args[0] as Long
+            val startDateArg = args[1] as String
+            val endDateArg = args[2] as String
+            val queryArg = args[3] as PublicHolidayQueryDto
+            api.loadRange(requestIdArg, startDateArg, endDateArg, queryArg) { result: Result<PublicHolidayRangeDto> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(TypedBridgePigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(TypedBridgePigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.mychu.PublicHolidayHostApi.cancelRange$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val requestIdArg = args[0] as Long
+            val wrapped: List<Any?> = try {
+              api.cancelRange(requestIdArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              TypedBridgePigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+    }
+  }
+}
+/** Generated class from Pigeon that represents Flutter messages that can be called from Kotlin. */
+class PublicHolidayFlutterApi(private val binaryMessenger: BinaryMessenger, private val messageChannelSuffix: String = "") {
+  companion object {
+    /** The codec used by PublicHolidayFlutterApi. */
+    val codec: MessageCodec<Any?> by lazy {
+      TypedBridgePigeonCodec()
+    }
+  }
+  fun onPublicHolidayRevision(revisionArg: Long, callback: (Result<Unit>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.mychu.PublicHolidayFlutterApi.onPublicHolidayRevision$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(listOf(revisionArg)) {
       if (it is List<*>) {
         if (it.size > 1) {
           callback(Result.failure(FlutterError(it[0] as String, it[1] as String, it[2] as String?)))

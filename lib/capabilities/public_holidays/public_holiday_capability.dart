@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../services/public_http_client.dart';
+import '../typed/bridge_mode.dart';
+import 'public_holiday_kotlin_client.dart';
 import 'public_holiday_models.dart';
 
 import '../../services/logging/logger.dart';
@@ -476,44 +478,89 @@ class PublicHolidayRepository {
 
 class PublicHolidayCapability
     implements PublicHolidayProvider, PublicHolidayRevisionSource {
-  final PublicHolidayRepository repository;
+  final PublicHolidayRepository? _repository;
   final int maxConcurrent;
+  final Set<int> _pending = {};
+  final _localReads = PublicHolidayReadCancellation();
+  bool _closed = false;
+
+  bool get _usesKotlin => _repository == null && useKotlinPublicHolidays;
+
+  PublicHolidayRepository get _legacy =>
+      _repository ?? PublicHolidayRepository.shared;
+
+  static ValueListenable<int> get globalRevision =>
+      useKotlinPublicHolidays
+          ? PublicHolidayKotlinClient.shared.revision
+          : PublicHolidayRepository.globalRevision;
 
   PublicHolidayCapability({
     PublicHolidayRepository? repository,
     this.maxConcurrent = 3,
-  }) : repository = repository ?? PublicHolidayRepository.shared {
+  }) : _repository = repository {
     if (maxConcurrent < 1) {
       throw ArgumentError.value(maxConcurrent, 'maxConcurrent');
     }
   }
 
   @override
-  ValueListenable<int> get revision => repository.revision;
+  ValueListenable<int> get revision =>
+      _usesKotlin
+          ? PublicHolidayKotlinClient.shared.revision
+          : _legacy.revision;
 
   @override
   Future<PublicHolidaySnapshot> loadRange(
     DateTime startDate,
     DateTime endDate, {
     bool force = false,
-  }) => _loadRangeWith(
-    startDate,
-    endDate,
-    (year) => repository.loadYear(year, force: force),
-  );
+  }) {
+    if (_usesKotlin) {
+      if (_closed) {
+        return Future.error(StateError('PublicHolidayCapability closed'));
+      }
+      return PublicHolidayKotlinClient.shared.loadRange(
+        startDate,
+        endDate,
+        force: force,
+        pending: _pending,
+      );
+    }
+    return _loadRangeWith(
+      startDate,
+      endDate,
+      (year) => _legacy.loadYear(year, force: force),
+    );
+  }
 
   /// Loads [startDate]..[endDate] solely from local cache and bundled assets.
   Future<PublicHolidaySnapshot> readLocalRange(
     DateTime startDate,
     DateTime endDate,
-  ) => _loadRangeWith(startDate, endDate, repository.readLocalYear);
+  ) =>
+      _usesKotlin
+          ? PublicHolidayKotlinClient.shared.loadRange(
+            startDate,
+            endDate,
+            offline: true,
+            cancellation: _localReads,
+          )
+          : _loadRangeWith(startDate, endDate, _legacy.readLocalYear);
 
-  /// Convenience offline query that manages its own temporary capability so
-  /// callers never leak HTTP client resources.
+  /// Uses the active service's local data without triggering any refresh.
   static Future<PublicHolidaySnapshot> readLocalRangeOffline(
     DateTime startDate,
-    DateTime endDate,
-  ) async {
+    DateTime endDate, {
+    PublicHolidayReadCancellation? cancellation,
+  }) async {
+    if (useKotlinPublicHolidays) {
+      return PublicHolidayKotlinClient.shared.loadRange(
+        startDate,
+        endDate,
+        offline: true,
+        cancellation: cancellation,
+      );
+    }
     final capability = PublicHolidayCapability(
       repository: PublicHolidayRepository(
         remoteLoader: (_) => Future.error(StateError('offline')),
@@ -652,8 +699,17 @@ class PublicHolidayCapability
   );
 
   void close() {
-    if (!identical(repository, PublicHolidayRepository.shared)) {
-      repository.close();
+    if (_closed) return;
+    _closed = true;
+    _localReads.cancel();
+    if (_usesKotlin) {
+      for (final id in _pending) {
+        PublicHolidayKotlinClient.shared.cancel(id);
+      }
+      _pending.clear();
+    } else if (_repository != null &&
+        !identical(_repository, PublicHolidayRepository.shared)) {
+      _repository.close();
     }
   }
 }

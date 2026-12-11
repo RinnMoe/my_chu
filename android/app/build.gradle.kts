@@ -178,6 +178,10 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         buildConfigField("String", "MYCHU_BUILD_CHANNEL", "\"$buildChannel\"")
+        buildConfigField(
+            "boolean", "MYCHU_KOTLIN_PUBLIC_HOLIDAYS",
+            (readDartDefine("MYCHU_KOTLIN_PUBLIC_HOLIDAYS") == "true").toString(),
+        )
         resValue("string", "app_name", "MyCHU")
         if (releaseBuildRequested && !splitPerAbi) {
             ndk {

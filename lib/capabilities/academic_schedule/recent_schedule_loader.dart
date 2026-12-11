@@ -2,6 +2,7 @@ import '../../apps/academic_affairs/academic_affairs_models.dart';
 import '../../apps/academic_calendar/academic_calendar_models.dart';
 import '../../apps/academic_calendar/academic_calendar_service.dart';
 import '../../services/campus_settings_service.dart';
+import '../../services/host_auth_state.dart';
 import '../../services/teaching_schedule_service.dart';
 import '../public_holidays/public_holiday_capability.dart';
 import '../public_holidays/public_holiday_models.dart';
@@ -26,6 +27,8 @@ Future<List<RecentScheduleDay>> loadRecentScheduleDays(
   RecentScheduleRepository? repository,
   void Function(Object)? onAcademicFailure,
 }) async {
+  final auth = HostAuthState.snapshot;
+  final owner = auth.value;
   final store = repository ?? RecentScheduleRepository.instance;
   final window = await store.read(accountKey);
   final scheduleStore = AcademicScheduleStore();
@@ -47,12 +50,35 @@ Future<List<RecentScheduleDay>> loadRecentScheduleDays(
       if (normalized.isBefore(minDate)) minDate = normalized;
       if (normalized.isAfter(maxDate)) maxDate = normalized;
     }
+    final cancellation = PublicHolidayReadCancellation();
+    void invalidateOnIdentityChange() {
+      if ((owner.accountKey != null && owner.accountKey != accountKey) ||
+          auth.value.accountKey != owner.accountKey ||
+          auth.value.contentRevision != owner.contentRevision) {
+        cancellation.cancel();
+      }
+    }
+
+    auth.addListener(invalidateOnIdentityChange);
     try {
-      publicHolidays = await (readPublicHolidays ??
-          PublicHolidayCapability.readLocalRangeOffline)(minDate, maxDate);
+      invalidateOnIdentityChange();
+      publicHolidays = await cancellation.run(
+        () =>
+            readPublicHolidays != null
+                ? readPublicHolidays(minDate, maxDate)
+                : PublicHolidayCapability.readLocalRangeOffline(
+                  minDate,
+                  maxDate,
+                  cancellation: cancellation,
+                ),
+      );
+    } on PublicHolidayReadInterrupted {
+      rethrow;
     } catch (error, diagnosticStack) {
       AppLogger.error(error, stackTrace: diagnosticStack);
       // Public holiday unavailability must not block or hide schedule layers.
+    } finally {
+      auth.removeListener(invalidateOnIdentityChange);
     }
     try {
       academic = await (readSchedule ??
