@@ -6,8 +6,10 @@ import '../logging/logger.dart';
 
 /// Wire values accepted by the `platform` column of `feature_policies`.
 ///
-/// `all` matches every host. Historical platform values remain decodable so
-/// stored policies for retired platforms do not invalidate Android snapshots.
+/// `all` matches every host; `android`, `ios`, `web` and `other` mirror
+/// [HostPlatform]. Historical platform values (such as `harmony`) remain
+/// decodable so stored policies for retired platforms do not invalidate
+/// snapshots. iOS support returns in this branch and `ios` is a live selector.
 enum FeaturePlatform {
   all('all'),
   android('android'),

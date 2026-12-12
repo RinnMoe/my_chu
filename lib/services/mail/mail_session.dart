@@ -707,7 +707,7 @@ class MailSession {
           if (!retry || !error.isRetryable) rethrow;
           await _dropConnection();
           final connection = await _ensureConnection();
-          return action(connection);
+          return await action(connection);
         }
       } finally {
         _resumeIdle();

@@ -43,10 +43,13 @@ class DesktopWidgetBridge {
   static const _channel = MethodChannel('mychu/desktop_widgets');
   static bool _initialized = false;
 
-  static bool get isSupported => PlatformCompatibilityService.isAndroid;
+  /// 快照发布在 Android 与 iOS（WidgetKit）上可用；偏好同步等其余通道仅 Android。
+  static bool get isSupported =>
+      PlatformCompatibilityService.isAndroid ||
+      PlatformCompatibilityService.isIos;
 
   static void initialize() {
-    if (_initialized || !isSupported) return;
+    if (_initialized || !PlatformCompatibilityService.isAndroid) return;
     _initialized = true;
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'preferencesChanged') {

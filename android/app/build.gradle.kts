@@ -145,13 +145,18 @@ val releaseStoreFile =
 
 android {
     namespace = "moe.rinn.mychu"
-    compileSdk = 36
-    compileSdkMinor = 1
+    // 与根脚本 projectCompileSdk 一致（permission_handler 13 等插件要求
+    // compileSdk >= 37；AGP 9 起 checkDebugAarMetadata 将不匹配视为错误）。
+    compileSdk = 37
+    compileSdkMinor = 0
     ndkVersion = flutter.ndkVersion
 
     buildFeatures {
         buildConfig = true
         compose = true
+        // AGP 9 起默认关闭 resValues；defaultConfig/buildTypes 用 resValue
+        // 注入各渠道的 app_name，需要显式开启。
+        resValues = true
     }
 
     compileOptions {

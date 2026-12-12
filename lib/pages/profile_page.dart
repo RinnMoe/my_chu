@@ -188,9 +188,14 @@ class _ProfilePageState extends State<ProfilePage>
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     final content = CustomScrollView(
       slivers: [
-        const AppGlassSliverAppBar(title: '选项'),
+        if (!hidesGlassPageTitle) const AppGlassSliverAppBar(title: '选项'),
         SliverPadding(
-          padding: EdgeInsets.fromLTRB(16, 4, 16, 24 + bottomInset),
+          padding: EdgeInsets.fromLTRB(
+            16,
+            hidesGlassPageTitle ? 16 : 4,
+            16,
+            24 + bottomInset,
+          ),
           sliver: SliverList.list(
             children: [
               AppUpdateSection(service: widget.updates),
@@ -290,13 +295,15 @@ class _ProfilePageState extends State<ProfilePage>
       ],
     );
 
-    return Scaffold(
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
-          child: content,
-        ),
+    final body = Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 760),
+        child: content,
       ),
+    );
+    return Scaffold(
+      // iOS 不显示页面标题，顶部让开系统安全区；其余平台由玻璃标题栏占位。
+      body: hidesGlassPageTitle ? SafeArea(bottom: false, child: body) : body,
     );
   }
 }

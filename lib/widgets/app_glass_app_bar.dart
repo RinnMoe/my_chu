@@ -2,8 +2,15 @@ import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 import "package:liquid_glass_widgets/liquid_glass_widgets.dart";
 
+import "../services/host_platform.dart";
 import "../theme/system_ui_style.dart";
 import "glass_surface.dart";
+
+/// “功能”“选项”这类一级页面是否隐藏玻璃标题。
+///
+/// iOS（含 Mac 上运行的 iOS 版）的玻璃标题栏会遮挡首屏内容，这些页面在 iOS 上
+/// 不显示标题，内容让开系统安全区；Android 保持原有标题栏。
+bool get hidesGlassPageTitle => HostPlatform.current == HostPlatform.ios;
 
 /// 贴边直角玻璃标题栏。
 ///
@@ -11,6 +18,9 @@ import "glass_surface.dart";
 /// 页面用 `Scaffold(extendBodyBehindAppBar: true)` 让滚动内容穿到栏后；AppBar
 /// 自身背景透明，才能看到玻璃与后面的内容。
 class AppGlassAppBar extends StatelessWidget implements PreferredSizeWidget {
+  /// 玻璃向栏底延伸的渐隐高度；页面首屏内容需预留出这段距离。
+  static const double bottomFadeExtent = 32;
+
   const AppGlassAppBar({
     super.key,
     this.title,
@@ -39,7 +49,8 @@ class AppGlassAppBar extends StatelessWidget implements PreferredSizeWidget {
     actions: actions,
     leading: leading,
     automaticallyImplyLeading: automaticallyImplyLeading,
-    centerTitle: centerTitle,
+    // 与安卓平台保持一致：标题靠左，不跟随 iOS 的平台默认居中。
+    centerTitle: centerTitle ?? false,
     titleSpacing: titleSpacing,
     systemOverlayStyle: effectiveOverlayStyle,
     flexibleSpace: flexibleSpace,
@@ -62,7 +73,7 @@ class AppGlassAppBar extends StatelessWidget implements PreferredSizeWidget {
         systemOverlayStyle ?? appSystemUiOverlayStyleForTheme(Theme.of(context));
     return AppGlassSurface(
       shape: const LiquidRoundedRectangle(borderRadius: 0),
-      bottomFadeExtent: 32,
+      bottomFadeExtent: AppGlassAppBar.bottomFadeExtent,
       child: _bar(effectiveOverlayStyle),
     );
   }
@@ -94,7 +105,7 @@ class AppGlassSliverAppBar extends StatelessWidget {
     forceMaterialTransparency: true,
     flexibleSpace: AppGlassSurface(
       shape: const LiquidRoundedRectangle(borderRadius: 0),
-      bottomFadeExtent: 32,
+      bottomFadeExtent: AppGlassAppBar.bottomFadeExtent,
       child: FlexibleSpaceBar(
         titlePadding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
         expandedTitleScale: 1,

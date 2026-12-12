@@ -118,7 +118,9 @@ class QrScannerCapability {
   TargetPlatform get _platform => platformOverride ?? defaultTargetPlatform;
 
   Future<T?> scan<T>(BuildContext context, QrScanRequest<T> request) async {
-    if (kIsWeb || _platform != TargetPlatform.android) {
+    if (kIsWeb ||
+        (_platform != TargetPlatform.android &&
+            _platform != TargetPlatform.iOS)) {
       _showMessage(context, '当前平台暂不支持相机扫码。');
       return null;
     }

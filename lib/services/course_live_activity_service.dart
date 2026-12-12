@@ -126,7 +126,9 @@ class CourseLiveActivityService {
   debugLoadDays;
 
   static bool get isSupported =>
-      debugInvoke != null || PlatformCompatibilityService.isAndroid;
+      debugInvoke != null ||
+      PlatformCompatibilityService.isAndroid ||
+      PlatformCompatibilityService.isIos;
 
   static Future<Object?> _invoke(String method, [Object? args]) async {
     if (!isSupported) return null;

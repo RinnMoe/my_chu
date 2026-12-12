@@ -62,6 +62,7 @@ import 'theme/app_palette.dart';
 import 'theme/system_ui_style.dart';
 import 'pages/app_update_prompts.dart';
 import 'services/updates/app_update_service.dart';
+import 'services/secure_storage_fallback.dart';
 import 'pages/privacy_agreement_dialog.dart';
 import 'pages/app_sheet.dart';
 import 'pages/host_permission_purpose_overlay.dart';
@@ -116,6 +117,8 @@ Future<void> _bootstrap() async {
   RuntimeErrorReporter.install();
   await AppLogger.startHostErrors();
   await AppLogger.restoreCrashRecording();
+  // 必须早于任何安全存储读写（会话迁移、账号恢复）。
+  await SecureStorageFallback.ensureInstalled();
   if (PlatformCompatibilityService.isAndroid) {
     configureSystemUiAndroidSdkInt(
       await PlatformCompatibilityService.androidSdkInt(),

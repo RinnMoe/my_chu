@@ -158,7 +158,12 @@ class FlutterBlueProtocolTransport implements BleProtocolTransport {
     }
     _intentionalDisconnect = false;
     try {
-      await device.connect(timeout: const Duration(seconds: 8), mtu: null);
+      await device.connect(
+        // flutter_blue_plus 2.x 要求声明使用许可类型；本项目为非营利校园工具。
+        license: License.nonprofit,
+        timeout: const Duration(seconds: 8),
+        mtu: null,
+      );
     } catch (error, stack) {
       AppLogger.error(error, stackTrace: stack);
       _ensureActive();
@@ -167,7 +172,11 @@ class FlutterBlueProtocolTransport implements BleProtocolTransport {
       _ensureActive();
       _device = device;
       try {
-        await device.connect(timeout: const Duration(seconds: 15), mtu: null);
+        await device.connect(
+          license: License.nonprofit,
+          timeout: const Duration(seconds: 15),
+          mtu: null,
+        );
       } catch (error, stack) {
         AppLogger.error(error, stackTrace: stack);
         throw const BleTransportException(

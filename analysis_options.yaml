@@ -1,0 +1,8 @@
+# 分析器只覆盖本仓库代码。third_party/ 内是第三方包的源码托管 fork
+# （含上游自带的生成代码与各自的 lint 规则），不参与本仓库的分析与 lint。
+analyzer:
+  exclude:
+    - third_party/**
+    - build/**
+    - android/**
+    - ios/**

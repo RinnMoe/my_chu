@@ -1,5 +1,31 @@
 # 更新日志
 
+## [Unreleased]
+
+### 新增
+- 回归 iOS 平台：恢复 iOS 宿主工程，iOS 重新成为一等公民平台
+- iOS 桌面小组件（WidgetKit）：今日课表 / 周课表，与 Android 共享同一
+  快照契约与解析语义，点击直开课表
+- iOS 课程实时动态：Live Activity（锁屏 + 灵动岛）承载课前提醒与课中
+  进度，状态机与 Android 常驻通知逐文件对齐
+- iOS 26+ 使用系统原生液态玻璃效果；iOS 26 以下自动回退现有着色器实现
+- iOS 桌面小组件扩展部署目标降到 iOS 16.0：iOS 16.x 设备可使用桌面
+  小组件，16.1+ 同时获得锁屏实时活动
+- iOS 点名支持经 `tronclass://` 直接唤起畅课
+- 平台说明文档 `doc/platform/ios.md`
+- iOS 版在 Mac 上运行（如 PlayCover 侧载，ad-hoc 签名无钥匙串权限）时，
+  账号与会话改存应用容器内文件，并用 Secure Enclave 加密、限制为仅所有者
+  可读写且不参与备份；修复该场景下“登录校园账号”无响应
+
+### 优化
+- 全部 pub 依赖升级到最新（flutter_secure_storage 11、
+  flutter_blue_plus 2、permission_handler 13、mapbox_maps_flutter 3、
+  pointycastle 4 等；dynamic_color 暂钉 1.8.1，见 pubspec 注释）
+- CI Flutter 版本对齐 3.47.9
+- Android 工具链升级到 Gradle 9.1.0 / AGP 9.0.0（仍需 JDK 17，
+  `android.r8.proguardAndroidTxt.disallowed=false` 为兼容
+  flutter_inappwebview_android 的临时开关，见 gradle.properties 注释）
+
 ## [1.5.5] - 2026-12-10
 
 ### 优化

@@ -8,7 +8,11 @@ plugins {
     id("org.jetbrains.kotlin.android") apply false
 }
 
-val projectCompileSdk = 36
+// permission_handler 13（permission_handler_android 14.1.1）声明
+// compileSdk = 37（Android 17，引用 ACCESS_LOCAL_NETWORK /
+// Build.VERSION_CODES.CINNAMON_BUN），宿主 compileSdk 需同步到 37。
+val projectCompileSdk = 37
+val projectCompileSdkMinor = 0
 
 allprojects {
     repositories {
@@ -41,13 +45,23 @@ subprojects {
     if (project.path != ":app" && project.path != ":shared") {
         project.evaluationDependsOn(":app")
     }
+    // mapbox_maps_flutter 3.34.2 的构建脚本在 AGP >= 9 时不再应用
+    // kotlin-android（假定 AGP 9 内置 Kotlin 开启），但宿主按 Flutter
+    // migrator 要求以 android.builtInKotlin=false 走经典 KGP，其脚本中的
+    // kotlin {} 扩展会缺失；这里代为应用，等上游兼容 builtInKotlin=false
+    // 后可删除。
+    if (project.name == "mapbox_maps_flutter_mobile") {
+        plugins.apply("org.jetbrains.kotlin.android")
+    }
     plugins.withId("com.android.library") {
         extensions.configure<LibraryExtension> {
             compileSdk = projectCompileSdk
+            compileSdkMinor = projectCompileSdkMinor
         }
         extensions.configure<LibraryAndroidComponentsExtension> {
             finalizeDsl { dsl ->
                 dsl.compileSdk = projectCompileSdk
+                dsl.compileSdkMinor = projectCompileSdkMinor
                 dsl.compileOptions {
                     sourceCompatibility = JavaVersion.VERSION_17
                     targetCompatibility = JavaVersion.VERSION_17

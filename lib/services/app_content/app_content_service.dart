@@ -168,7 +168,7 @@ class AppContentService {
   ) async {
     try {
       final items = await repository.fetchAnnouncements();
-      return _commitAnnouncements(items, revision);
+      return await _commitAnnouncements(items, revision);
     } catch (error, diagnosticStack) {
       AppLogger.error(
         error,
