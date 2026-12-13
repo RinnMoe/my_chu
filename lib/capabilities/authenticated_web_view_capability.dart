@@ -1,6 +1,7 @@
 import 'web_view_error_reporting.dart';
 import '../services/failure_classifier.dart';
 import '../services/failure_details.dart';
+import '../services/privacy_agreement_service.dart';
 import '../services/usage_analytics_service.dart';
 import '../services/reliability_event.dart';
 import '../services/host_auth_state.dart';
@@ -87,7 +88,7 @@ class AuthenticatedWebViewCapability {
     bool waitForAuthenticationPage = false,
     bool autoCompleteAuthentication = false,
   }) async {
-    if (!context.mounted) return;
+    if (!await PrivacyAgreementService.isAccepted() || !context.mounted) return;
     final page = AuthenticatedWebViewPage.service(
       title: title,
       url: url,
@@ -115,7 +116,7 @@ class AuthenticatedWebViewCapability {
     required CampusServiceId serviceId,
     bool showBottomBar = true,
   }) async {
-    if (!context.mounted) return;
+    if (!await PrivacyAgreementService.isAccepted() || !context.mounted) return;
     final page = AuthenticatedWebViewPage.serviceSession(
       title: title,
       serviceId: serviceId,
