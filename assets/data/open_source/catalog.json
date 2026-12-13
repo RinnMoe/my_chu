@@ -1,0 +1,114 @@
+{
+  "licenseSummary": "本应用依照 Mozilla Public License 2.0 协议开源。",
+  "repositoryUrl": "https://github.com/RinnMoe/my_chu",
+  "acknowledgements": [
+    {
+      "id": "hfut-schedule",
+      "title": "HFUT-Schedule",
+      "url": "https://github.com/Chiu-xaH/HFUT-Schedule"
+    },
+    {
+      "id": "danxi",
+      "title": "DanXi",
+      "url": "https://github.com/DanXi-Dev/DanXi"
+    }
+  ],
+  "highlightedDependency": {
+    "id": "bdfairy-fetch",
+    "title": "bdfairy-Fetch（MIT）",
+    "subtitle": "宿舍电费协议与长安大学房间目录",
+    "url": "https://github.com/RinnMoe/bdfairy-Fetch"
+  },
+  "dependencies": [
+    {
+      "name": "Mapbox Maps Flutter",
+      "purpose": "校园地图展示"
+    },
+    {
+      "name": "Dio",
+      "purpose": "网络请求"
+    },
+    {
+      "name": "http",
+      "purpose": "HTTP 请求工具"
+    },
+    {
+      "name": "flutter_inappwebview",
+      "purpose": "网页内容展示"
+    },
+    {
+      "name": "flutter_secure_storage",
+      "purpose": "安全存储"
+    },
+    {
+      "name": "shared_preferences",
+      "purpose": "本地设置存储"
+    },
+    {
+      "name": "mobile_scanner",
+      "purpose": "二维码与条码扫描"
+    },
+    {
+      "name": "flutter_blue_plus",
+      "purpose": "蓝牙设备连接"
+    },
+    {
+      "name": "geolocator",
+      "purpose": "定位"
+    },
+    {
+      "name": "flutter_local_notifications",
+      "purpose": "本地通知"
+    },
+    {
+      "name": "archive",
+      "purpose": "压缩包处理"
+    },
+    {
+      "name": "file_selector",
+      "purpose": "文件选择"
+    },
+    {
+      "name": "enough_mail",
+      "purpose": "校园邮箱收发协议"
+    },
+    {
+      "name": "dynamic_color",
+      "purpose": "动态配色"
+    },
+    {
+      "name": "material_symbols_icons",
+      "purpose": "底栏图标字形"
+    },
+    {
+      "name": "Compose Multiplatform",
+      "purpose": "共享原生 UI 框架"
+    },
+    {
+      "name": "AndroidX Activity Compose",
+      "purpose": "Compose 宿主页面承载"
+    }
+  ],
+  "bundledAssetLicenses": [
+    {
+      "packages": [
+        "bdfairy-Fetch"
+      ],
+      "asset": "assets/dorm_electricity/LICENSE"
+    },
+    {
+      "packages": [
+        "Primer Octicons"
+      ],
+      "asset": "assets/images/github_mark.LICENSE"
+    },
+    {
+      "packages": [
+        "Compose Multiplatform",
+        "Compose Material 3",
+        "AndroidX Activity Compose"
+      ],
+      "asset": "assets/data/open_source/cmp_apache_2_0.LICENSE"
+    }
+  ]
+}
