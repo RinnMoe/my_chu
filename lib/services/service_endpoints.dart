@@ -254,6 +254,7 @@ class CampusServiceEndpoints {
   static const mobileCampusBase = 'https://app.chd.edu.cn';
   static const commuterBusBase = 'https://bus.chd.edu.cn';
   static const networkSelfServiceBase = 'https://wlfw.chd.edu.cn:8800';
+  static const serviceHallBase = 'https://service.chd.edu.cn';
 
   static final idsAuthUri = Uri.parse('$idsAuthBase/authserver/');
 
@@ -433,6 +434,15 @@ class CampusServiceEndpoints {
   static final networkSelfServiceValidateSmsUri = Uri.parse(
     '$networkSelfServiceBase/site/validate-smscode',
   );
+  static final serviceHallHomeUri = Uri.parse('$serviceHallBase/');
+
+  /// 校园邮箱开通申请页（网上办事服务大厅「邮箱自助申请」）。
+  static final serviceHallMailApplyUri = Uri.parse(
+    '$serviceHallBase/fe/taskCenter/one/application?app_id=210',
+  );
+
+  /// 长安大学邮件系统网页版（用于开启 IMAP/SMTP 与管理客户端授权密码）。
+  static final campusMailWebUri = Uri.parse('https://mail.chd.edu.cn/');
 
   static final manualServiceDefinitions = [
     const CampusManualServiceDefinition(
@@ -481,6 +491,7 @@ class CampusServiceEndpoints {
     'app.chd.edu.cn': CampusServices.mobileCampus,
     'bus.chd.edu.cn': CampusServices.commuterBus,
     'wlfw.chd.edu.cn': CampusServices.networkSelfService,
+    'service.chd.edu.cn': CampusServices.serviceHall,
     'ids.chd.edu.cn': CampusServices.unifiedIdentity,
     'identity.chd.edu.cn': CampusServices.unifiedIdentity,
   };
@@ -758,6 +769,14 @@ class CampusServiceEndpoints {
         RedirectAuthFailure({'wlfw.chd.edu.cn'}),
       ]),
       sessionMaterializer: const CookieMaterializer(),
+    ),
+    CampusServiceDefinition(
+      id: CampusServices.serviceHall,
+      host: 'service.chd.edu.cn',
+      startUri: serviceHallHomeUri,
+      seedUri: serviceHallHomeUri,
+      // 办事大厅在页面内发起 CAS 跳转，宿主只负责播种根身份会话。
+      webViewBootstrapMode: WebViewBootstrapMode.browserRelay,
     ),
   ];
 

@@ -48,8 +48,27 @@ class MailException implements Exception, ClassifiedFailure {
   static MailException notConfigured() =>
       const MailException(MailErrorKind.notConfigured, '请先完成邮箱设置');
 
-  static MailException invalidCredentials() =>
-      const MailException(MailErrorKind.invalidCredentials, '密码不正确，请重新输入');
+  static MailException invalidCredentials() => const MailException(
+    MailErrorKind.invalidCredentials,
+    '邮箱密码或授权码不正确',
+  );
+
+  /// 网易企业邮箱在未生成授权码、仍用网页密码登录非官方客户端时返回该状态。
+  static MailException authorizationCodeRequired() => const MailException(
+    MailErrorKind.invalidCredentials,
+    '需要在邮箱网页版生成「客户端授权密码」，用授权码代替网页密码登录',
+  );
+
+  /// 网页版未勾选 IMAP/SMTP 时服务器拒绝登录，这是最常见的连接失败原因。
+  static MailException imapDisabled() => const MailException(
+    MailErrorKind.rejected,
+    '邮箱未开启 IMAP/SMTP：请在网页版 设置 → 客户端设置 中勾选后重试',
+  );
+
+  static MailException loginRejected() => const MailException(
+    MailErrorKind.protocol,
+    '邮箱服务器拒绝了登录，请确认已开启 IMAP/SMTP 且密码正确',
+  );
 
   static MailException tooLarge() =>
       const MailException(MailErrorKind.tooLarge, '邮件或附件过大，请在网页版查看');

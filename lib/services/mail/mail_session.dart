@@ -227,7 +227,10 @@ class MailSession {
         }
         final normalizedSecret = secret.trim();
         if (normalizedSecret.isEmpty) {
-          throw const MailException(MailErrorKind.invalidCredentials, '请输入密码');
+          throw const MailException(
+            MailErrorKind.invalidCredentials,
+            '请输入密码或授权码',
+          );
         }
 
         final folders = await testConnection(config, normalizedSecret);
@@ -273,7 +276,10 @@ class MailSession {
         if (existing == null ||
             mailAddressKey(existing.email) != mailAddressKey(config.email) ||
             secret == null) {
-          throw const MailException(MailErrorKind.invalidCredentials, '请输入密码');
+          throw const MailException(
+            MailErrorKind.invalidCredentials,
+            '请输入密码或授权码',
+          );
         }
 
         config = config.withAlias(
@@ -598,7 +604,7 @@ class MailSession {
       if (secret == null) {
         throw const MailException(
           MailErrorKind.invalidCredentials,
-          '请重新输入邮箱密码',
+          '请重新输入邮箱密码或授权码',
         );
       }
       final current = _config;
@@ -725,7 +731,10 @@ class MailSession {
     final expectedEmail = config.email;
     final secret = await _credentials.readSecret(expectedEmail);
     if (secret == null) {
-      throw const MailException(MailErrorKind.invalidCredentials, '请重新输入邮箱密码');
+      throw const MailException(
+        MailErrorKind.invalidCredentials,
+        '请重新输入邮箱密码或授权码',
+      );
     }
     final connection = await _transport.connect(config, secret);
     if (_epoch != epoch || _config?.email != expectedEmail) {

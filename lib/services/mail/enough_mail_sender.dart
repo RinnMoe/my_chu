@@ -235,8 +235,8 @@ class EnoughMailSender implements MailSender {
       return MailException(
         MailErrorKind.invalidCredentials,
         isAlias
-            ? '别名登录失败，请确认别名已生效或检查密码'
-            : '登录失败，请检查密码或授权码',
+            ? '别名登录失败，请确认别名已生效或检查密码或授权码'
+            : '邮箱密码或授权码不正确',
         cause: cause,
       );
     }

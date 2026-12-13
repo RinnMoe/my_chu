@@ -187,7 +187,7 @@ class _MailSettingsPageState extends State<MailSettingsPage> {
               ),
               AdaptiveSettingsRow(
                 icon: Icons.tune,
-                title: configured ? '修改账号' : '连接邮箱',
+                title: configured ? '修改账号' : '登录邮箱',
                 onTap: _busy ? null : _editAccount,
               ),
             ],

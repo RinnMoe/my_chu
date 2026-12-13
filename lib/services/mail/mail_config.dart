@@ -135,30 +135,24 @@ class MailAccountConfig {
   String? get validationError {
     final normalizedEmail = email.trim();
     if (!_emailRegExp.hasMatch(normalizedEmail)) {
-      return '请输入完整的邮箱地址';
+      return '请输入有效的邮箱地址';
     }
-    final imapError = _hostError(imapHost, '请填写收件服务器地址');
-    if (imapError != null) return imapError;
-    if (imapPort < 1 || imapPort > 65535) {
-      return '端口需在 1 到 65535 之间';
-    }
-    final smtpError = _hostError(smtpHost, '请填写发件服务器地址');
-    if (smtpError != null) return smtpError;
-    if (smtpPort < 1 || smtpPort > 65535) {
-      return '端口需在 1 到 65535 之间';
+    if (!_isValidHost(imapHost) ||
+        imapPort < 1 ||
+        imapPort > 65535 ||
+        !_isValidHost(smtpHost) ||
+        smtpPort < 1 ||
+        smtpPort > 65535) {
+      return '邮箱配置无效';
     }
     return null;
   }
 
   bool get isValid => validationError == null;
 
-  static String? _hostError(String value, String emptyMessage) {
+  static bool _isValidHost(String value) {
     final host = value.trim();
-    if (host.isEmpty) return emptyMessage;
-    if (host.contains('/') || host.contains(':')) {
-      return '服务器地址不要包含协议或端口';
-    }
-    return null;
+    return host.isNotEmpty && !host.contains('/') && !host.contains(':');
   }
 
   MailAccountConfig copyWith({
@@ -208,7 +202,7 @@ class MailAccountConfig {
     final rawSmtpHost = (json['smtpHost'] ?? '').toString().trim();
     var smtpHost =
         rawSmtpHost.isEmpty ? deriveSmtpHost(imapHost) : rawSmtpHost;
-    if (_hostError(smtpHost, '') != null) {
+    if (!_isValidHost(smtpHost)) {
       smtpHost = deriveSmtpHost(imapHost);
     }
     final smtpSecurity = _securityFrom(json['smtpSecurity']);

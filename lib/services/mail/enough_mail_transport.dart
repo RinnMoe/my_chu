@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:enough_mail/enough_mail.dart' as mail;
+import 'package:flutter/foundation.dart';
 
 import 'mail_config.dart';
 import 'mail_error.dart';
@@ -56,29 +56,73 @@ class EnoughMailTransport implements MailTransport {
       return _EnoughMailConnection(client);
     } on mail.ImapException catch (error) {
       await _closeQuietly(client);
-      if (_looksLikeAuthFailure(error)) {
-        throw MailException.invalidCredentials();
-      }
-      throw MailException(
-        MailErrorKind.protocol,
-        '无法完成邮箱登录，请稍后重试',
-        cause: error,
-      );
+      throw _classifyLoginFailure(error);
     } catch (error) {
       await _closeQuietly(client);
       throw MailException.fromError(error);
     }
   }
 
-  /// 只识别 IMAP 认证失败的协议标记，不对任意异常文本做分类。
-  static bool _looksLikeAuthFailure(mail.ImapException error) {
-    final text = (error.message ?? '').toUpperCase();
-    return text.contains('AUTHENTICATIONFAILED') ||
-        text.contains('AUTHENTICATION FAILED') ||
-        text.contains('LOGIN FAILED') ||
-        text.contains('LOGIN FAIL') ||
-        text.contains('INVALID CREDENTIALS');
+  /// 按 IMAP 协议标记区分登录失败原因，让用户直接知道下一步该做什么。
+  ///
+  /// 只识别协议标记，不解析任意异常文本，也不把服务器原文暴露给用户。
+  static MailException _classifyLoginFailure(mail.ImapException error) {
+    final classified = classifyLoginMessage(error.message);
+    return MailException(classified.kind, classified.userMessage, cause: error);
   }
+
+  /// 登录失败文案映射（按协议标记，不按自然语言猜测）。
+  @visibleForTesting
+  static MailException classifyLoginMessage(String? message) {
+    final text = (message ?? '').toUpperCase();
+    if (_looksLikeImapDisabled(text)) {
+      return MailException.imapDisabled();
+    }
+    if (_requiresAuthorizationCode(text)) {
+      return MailException.authorizationCodeRequired();
+    }
+    if (_looksLikeAuthFailure(text)) {
+      return MailException.invalidCredentials();
+    }
+    return MailException.loginRejected();
+  }
+
+  static bool _looksLikeInvalidAuthorizationCode(String text) =>
+      ((text.contains('AUTHORIZATION CODE') ||
+              text.contains('AUTHORIZATIONCODE')) &&
+          (text.contains('INVALID') ||
+              text.contains('WRONG') ||
+              text.contains('INCORRECT') ||
+              text.contains('EXPIRED') ||
+              text.contains('FAILED'))) ||
+      text.contains('授权码错误') ||
+      text.contains('授权码无效');
+
+  /// 163/网易企业邮在未开启客户端授权密码时返回 Unsafe Login 或要求授权码。
+  static bool _requiresAuthorizationCode(String text) =>
+      !_looksLikeInvalidAuthorizationCode(text) &&
+      (text.contains('UNSAFE LOGIN') ||
+          text.contains('AUTHORIZATION CODE') ||
+          text.contains('AUTHORIZATIONCODE') ||
+          text.contains('授权码'));
+
+  static bool _looksLikeImapDisabled(String text) =>
+      (text.contains('IMAP') &&
+          (text.contains('NOT OPEN') ||
+              text.contains('NOT ENABLED') ||
+              text.contains('DISABLED') ||
+              text.contains('FORBIDDEN') ||
+              text.contains('DENIED'))) ||
+      text.contains('PROTOCOL IS NOT OPEN');
+
+  /// 只识别 IMAP 认证失败的协议标记，不对任意异常文本做分类。
+  static bool _looksLikeAuthFailure(String text) =>
+      _looksLikeInvalidAuthorizationCode(text) ||
+      text.contains('AUTHENTICATIONFAILED') ||
+      text.contains('AUTHENTICATION FAILED') ||
+      text.contains('LOGIN FAILED') ||
+      text.contains('LOGIN FAIL') ||
+      text.contains('INVALID CREDENTIALS');
 
   static Future<void> _closeQuietly(mail.ImapClient client) async {
     try {
@@ -639,7 +683,9 @@ class _EnoughMailConnection implements MailConnection {
       rethrow;
     } on mail.ImapException catch (error) {
       _selectedMailbox = null;
-      if (EnoughMailTransport._looksLikeAuthFailure(error)) {
+      if (EnoughMailTransport._looksLikeAuthFailure(
+        (error.message ?? '').toUpperCase(),
+      )) {
         throw MailException.invalidCredentials();
       }
       throw MailException(MailErrorKind.protocol, '邮件服务器拒绝了本次操作', cause: error);

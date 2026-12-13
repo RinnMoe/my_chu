@@ -41,6 +41,7 @@ class CampusServices {
   static const mobileCampus = CampusServiceId('mobile-campus');
   static const commuterBus = CampusServiceId('commuter-bus');
   static const networkSelfService = CampusServiceId('network-self-service');
+  static const serviceHall = CampusServiceId('service-hall');
 
   static const all = <CampusServiceId>[
     unifiedIdentity,
@@ -60,5 +61,6 @@ class CampusServices {
     mobileCampus,
     commuterBus,
     networkSelfService,
+    serviceHall,
   ];
 }

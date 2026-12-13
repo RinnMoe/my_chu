@@ -5,6 +5,7 @@ import '../../services/mail/mail_error.dart';
 import '../../services/mail/mail_session.dart';
 import '../../services/reliability_event.dart';
 import '../../services/user_error_message.dart';
+import 'mail_registration_guide_page.dart';
 import 'mail_widgets.dart';
 
 class MailSetupPage extends StatelessWidget {
@@ -16,7 +17,7 @@ class MailSetupPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(initialConfig == null ? '连接校园邮箱' : '修改账号')),
+      appBar: AppBar(title: Text(initialConfig == null ? '登录校园邮箱' : '修改账号')),
       body: MailSetupView(
         initialConfig: initialConfig,
         session: session,
@@ -116,7 +117,7 @@ class _MailSetupViewState extends State<MailSetupView> {
     final secret = _secretController.text.trim();
     final canKeepSecret = _canKeepSecret && secret.isEmpty;
     if (!canKeepSecret && secret.isEmpty) {
-      setState(() => _error = '请输入密码');
+      setState(() => _error = '请输入密码或授权码');
       return;
     }
 
@@ -140,6 +141,7 @@ class _MailSetupViewState extends State<MailSetupView> {
         error,
         stackTrace: stackTrace,
         operationId: UserOperationId.mailConnect,
+        details: 'mail:${error.kind.name}',
       );
     } on Object catch (error, stackTrace) {
       if (mounted) {
@@ -150,10 +152,19 @@ class _MailSetupViewState extends State<MailSetupView> {
         error,
         stackTrace: stackTrace,
         operationId: UserOperationId.mailConnect,
+        details: 'mail:unclassified',
       );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _openRegistrationGuide() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => const MailRegistrationGuidePage(),
+      ),
+    );
   }
 
   @override
@@ -203,7 +214,7 @@ class _MailSetupViewState extends State<MailSetupView> {
                     enableSuggestions: false,
                     autofillHints: const [AutofillHints.password],
                     decoration: InputDecoration(
-                      labelText: '密码',
+                      labelText: '密码或授权码',
                       hintText: _canKeepSecret ? '留空则不修改' : null,
                       prefixIcon: const Icon(Icons.lock_outline),
                       suffixIcon: IconButton(
@@ -242,17 +253,14 @@ class _MailSetupViewState extends State<MailSetupView> {
                             : const Icon(Icons.check),
                     label: Text(
                       _busy
-                          ? (_isEditing ? '正在保存…' : '正在连接…')
-                          : (_isEditing ? '保存' : '连接'),
+                          ? (_isEditing ? '正在保存…' : '正在登录…')
+                          : (_isEditing ? '保存' : '登录'),
                     ),
                   ),
                   const SizedBox(height: 8),
                   TextButton(
-                    onPressed:
-                        _busy
-                            ? null
-                            : () => showMailSnackBar(context, '开发中'),
-                    child: const Text('注册指引'),
+                    onPressed: _busy ? null : _openRegistrationGuide,
+                    child: const Text('邮箱使用指引'),
                   ),
                   const SizedBox(height: 16),
                   Text(
