@@ -13,6 +13,7 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import moe.rinn.mychu.cmp.CmpNavigationCoordinator
 import moe.rinn.mychu.shared.SharedAppContainer
 import moe.rinn.mychu.typed.ProfileReadWorker
 import moe.rinn.mychu.typed.AndroidPublicHolidayIo
@@ -98,6 +99,9 @@ class AppContainer(
             write = publishDesktopWidgetSnapshot,
         )
 
+    /** Process-scoped session coordinator for Flutter <-> CMP hybrid navigation. */
+    val cmpNavigationCoordinator: CmpNavigationCoordinator = CmpNavigationCoordinator()
+
     private val closeLock = Any()
     private var closed = false
 
@@ -129,6 +133,7 @@ class AppContainer(
         profileWaiterScope.cancel()
         profileReadExecutor.shutdown()
         applicationScope.cancel()
+        cmpNavigationCoordinator.clear()
         sharedContainer.close()
         return true
     }

@@ -31,6 +31,21 @@ abstract final class TypedBridgeContract {
   /// A second read reused a request id that is still in flight.
   static const String codeProfileDuplicate = 'TYPED_PROFILE_DUPLICATE_REQUEST';
 
+  /// A CMP hybrid route is already open in this process.
+  static const String codeCmpNavBusy = 'CMP_NAV_BUSY';
+
+  /// A second CMP navigation call reused an active request id.
+  static const String codeCmpNavDuplicate = 'CMP_NAV_DUPLICATE_REQUEST';
+
+  /// Dart cancelled an in-flight CMP route wait.
+  static const String codeCmpNavCancelled = 'CMP_NAV_CANCELLED';
+
+  /// The Android host failed to start the CMP Activity.
+  static const String codeCmpNavLaunchFailed = 'CMP_NAV_LAUNCH_FAILED';
+
+  /// The caller passed invalid CMP route parameters.
+  static const String codeCmpNavInvalidRequest = 'CMP_NAV_INVALID_REQUEST';
+
   /// Pigeon's own code for "no handler registered on this channel".
   static const String codeChannelError = 'channel-error';
 

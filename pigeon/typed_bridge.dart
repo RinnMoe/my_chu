@@ -160,3 +160,74 @@ abstract class PublicHolidayFlutterApi {
   @asyncCallback
   void onPublicHolidayRevision(int revision);
 }
+
+/// Closed set of routes hosted by `:shared-ui` inside the Android CMP host.
+enum CmpRouteId { openSource }
+
+/// Effective Material 3 color palette resolved by the Flutter host.
+class CmpThemeSnapshotDto {
+  late bool isDark;
+  late bool pureBlackDark;
+  late int primary;
+  late int onPrimary;
+  late int primaryContainer;
+  late int onPrimaryContainer;
+  late int secondary;
+  late int onSecondary;
+  late int secondaryContainer;
+  late int onSecondaryContainer;
+  late int tertiary;
+  late int onTertiary;
+  late int tertiaryContainer;
+  late int onTertiaryContainer;
+  late int error;
+  late int onError;
+  late int errorContainer;
+  late int onErrorContainer;
+  late int surface;
+  late int onSurface;
+  late int surfaceVariant;
+  late int onSurfaceVariant;
+  late int surfaceDim;
+  late int surfaceBright;
+  late int surfaceContainerLowest;
+  late int surfaceContainerLow;
+  late int surfaceContainer;
+  late int surfaceContainerHigh;
+  late int surfaceContainerHighest;
+  late int outline;
+  late int outlineVariant;
+  late int inverseSurface;
+  late int inverseOnSurface;
+  late int inversePrimary;
+  late int scrim;
+}
+
+class CmpOpenRouteRequestDto {
+  late int requestId;
+  late int protocolVersion;
+  late CmpRouteId route;
+  late CmpThemeSnapshotDto theme;
+}
+
+enum CmpRouteOutcome {
+  dismissed,
+  openExternalUrl,
+  openThirdPartyLicenses,
+  cancelled,
+}
+
+class CmpRouteResultDto {
+  late int requestId;
+  late CmpRouteOutcome outcome;
+  String? url;
+}
+
+/// Dart -> Kotlin: finite typed hybrid navigation bridge for CMP routes.
+@HostApi()
+abstract class CmpNavigationHostApi {
+  @asyncCallback
+  CmpRouteResultDto openRoute(CmpOpenRouteRequestDto request);
+
+  void cancelRoute(int requestId);
+}

@@ -154,6 +154,12 @@
                 android:name="flutter_deeplinking_enabled"
                 android:value="false" />
         </activity>
+        <activity
+            android:name=".cmp.CmpHostActivity"
+            android:exported="false"
+            android:theme="@style/NormalTheme"
+            android:hardwareAccelerated="true"
+            android:windowSoftInputMode="adjustResize" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

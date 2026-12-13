@@ -145,6 +145,18 @@ enum PublicHolidayQueryDto {
   offline;
 }
 
+/// Closed set of routes hosted by `:shared-ui` inside the Android CMP host.
+enum CmpRouteId {
+  openSource;
+}
+
+enum CmpRouteOutcome {
+  dismissed,
+  openExternalUrl,
+  openThirdPartyLicenses,
+  cancelled;
+}
+
 /// Read-only Android device profile as already sanitized by the host adapter.
 ///
 /// The six fields mirror [AndroidDeviceProfile] and reuse the existing
@@ -417,6 +429,337 @@ class PublicHolidayRangeDto {
   }
 }
 
+/// Effective Material 3 color palette resolved by the Flutter host.
+class CmpThemeSnapshotDto {
+  CmpThemeSnapshotDto({
+    required this.isDark,
+    required this.pureBlackDark,
+    required this.primary,
+    required this.onPrimary,
+    required this.primaryContainer,
+    required this.onPrimaryContainer,
+    required this.secondary,
+    required this.onSecondary,
+    required this.secondaryContainer,
+    required this.onSecondaryContainer,
+    required this.tertiary,
+    required this.onTertiary,
+    required this.tertiaryContainer,
+    required this.onTertiaryContainer,
+    required this.error,
+    required this.onError,
+    required this.errorContainer,
+    required this.onErrorContainer,
+    required this.surface,
+    required this.onSurface,
+    required this.surfaceVariant,
+    required this.onSurfaceVariant,
+    required this.surfaceDim,
+    required this.surfaceBright,
+    required this.surfaceContainerLowest,
+    required this.surfaceContainerLow,
+    required this.surfaceContainer,
+    required this.surfaceContainerHigh,
+    required this.surfaceContainerHighest,
+    required this.outline,
+    required this.outlineVariant,
+    required this.inverseSurface,
+    required this.inverseOnSurface,
+    required this.inversePrimary,
+    required this.scrim,
+  });
+
+  bool isDark;
+
+  bool pureBlackDark;
+
+  int primary;
+
+  int onPrimary;
+
+  int primaryContainer;
+
+  int onPrimaryContainer;
+
+  int secondary;
+
+  int onSecondary;
+
+  int secondaryContainer;
+
+  int onSecondaryContainer;
+
+  int tertiary;
+
+  int onTertiary;
+
+  int tertiaryContainer;
+
+  int onTertiaryContainer;
+
+  int error;
+
+  int onError;
+
+  int errorContainer;
+
+  int onErrorContainer;
+
+  int surface;
+
+  int onSurface;
+
+  int surfaceVariant;
+
+  int onSurfaceVariant;
+
+  int surfaceDim;
+
+  int surfaceBright;
+
+  int surfaceContainerLowest;
+
+  int surfaceContainerLow;
+
+  int surfaceContainer;
+
+  int surfaceContainerHigh;
+
+  int surfaceContainerHighest;
+
+  int outline;
+
+  int outlineVariant;
+
+  int inverseSurface;
+
+  int inverseOnSurface;
+
+  int inversePrimary;
+
+  int scrim;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      isDark,
+      pureBlackDark,
+      primary,
+      onPrimary,
+      primaryContainer,
+      onPrimaryContainer,
+      secondary,
+      onSecondary,
+      secondaryContainer,
+      onSecondaryContainer,
+      tertiary,
+      onTertiary,
+      tertiaryContainer,
+      onTertiaryContainer,
+      error,
+      onError,
+      errorContainer,
+      onErrorContainer,
+      surface,
+      onSurface,
+      surfaceVariant,
+      onSurfaceVariant,
+      surfaceDim,
+      surfaceBright,
+      surfaceContainerLowest,
+      surfaceContainerLow,
+      surfaceContainer,
+      surfaceContainerHigh,
+      surfaceContainerHighest,
+      outline,
+      outlineVariant,
+      inverseSurface,
+      inverseOnSurface,
+      inversePrimary,
+      scrim,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static CmpThemeSnapshotDto decode(Object result) {
+    result as List<Object?>;
+    return CmpThemeSnapshotDto(
+      isDark: result[0]! as bool,
+      pureBlackDark: result[1]! as bool,
+      primary: result[2]! as int,
+      onPrimary: result[3]! as int,
+      primaryContainer: result[4]! as int,
+      onPrimaryContainer: result[5]! as int,
+      secondary: result[6]! as int,
+      onSecondary: result[7]! as int,
+      secondaryContainer: result[8]! as int,
+      onSecondaryContainer: result[9]! as int,
+      tertiary: result[10]! as int,
+      onTertiary: result[11]! as int,
+      tertiaryContainer: result[12]! as int,
+      onTertiaryContainer: result[13]! as int,
+      error: result[14]! as int,
+      onError: result[15]! as int,
+      errorContainer: result[16]! as int,
+      onErrorContainer: result[17]! as int,
+      surface: result[18]! as int,
+      onSurface: result[19]! as int,
+      surfaceVariant: result[20]! as int,
+      onSurfaceVariant: result[21]! as int,
+      surfaceDim: result[22]! as int,
+      surfaceBright: result[23]! as int,
+      surfaceContainerLowest: result[24]! as int,
+      surfaceContainerLow: result[25]! as int,
+      surfaceContainer: result[26]! as int,
+      surfaceContainerHigh: result[27]! as int,
+      surfaceContainerHighest: result[28]! as int,
+      outline: result[29]! as int,
+      outlineVariant: result[30]! as int,
+      inverseSurface: result[31]! as int,
+      inverseOnSurface: result[32]! as int,
+      inversePrimary: result[33]! as int,
+      scrim: result[34]! as int,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! CmpThemeSnapshotDto || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(isDark, other.isDark) && _deepEquals(pureBlackDark, other.pureBlackDark) && _deepEquals(primary, other.primary) && _deepEquals(onPrimary, other.onPrimary) && _deepEquals(primaryContainer, other.primaryContainer) && _deepEquals(onPrimaryContainer, other.onPrimaryContainer) && _deepEquals(secondary, other.secondary) && _deepEquals(onSecondary, other.onSecondary) && _deepEquals(secondaryContainer, other.secondaryContainer) && _deepEquals(onSecondaryContainer, other.onSecondaryContainer) && _deepEquals(tertiary, other.tertiary) && _deepEquals(onTertiary, other.onTertiary) && _deepEquals(tertiaryContainer, other.tertiaryContainer) && _deepEquals(onTertiaryContainer, other.onTertiaryContainer) && _deepEquals(error, other.error) && _deepEquals(onError, other.onError) && _deepEquals(errorContainer, other.errorContainer) && _deepEquals(onErrorContainer, other.onErrorContainer) && _deepEquals(surface, other.surface) && _deepEquals(onSurface, other.onSurface) && _deepEquals(surfaceVariant, other.surfaceVariant) && _deepEquals(onSurfaceVariant, other.onSurfaceVariant) && _deepEquals(surfaceDim, other.surfaceDim) && _deepEquals(surfaceBright, other.surfaceBright) && _deepEquals(surfaceContainerLowest, other.surfaceContainerLowest) && _deepEquals(surfaceContainerLow, other.surfaceContainerLow) && _deepEquals(surfaceContainer, other.surfaceContainer) && _deepEquals(surfaceContainerHigh, other.surfaceContainerHigh) && _deepEquals(surfaceContainerHighest, other.surfaceContainerHighest) && _deepEquals(outline, other.outline) && _deepEquals(outlineVariant, other.outlineVariant) && _deepEquals(inverseSurface, other.inverseSurface) && _deepEquals(inverseOnSurface, other.inverseOnSurface) && _deepEquals(inversePrimary, other.inversePrimary) && _deepEquals(scrim, other.scrim);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'CmpThemeSnapshotDto(isDark: $isDark, pureBlackDark: $pureBlackDark, primary: $primary, onPrimary: $onPrimary, primaryContainer: $primaryContainer, onPrimaryContainer: $onPrimaryContainer, secondary: $secondary, onSecondary: $onSecondary, secondaryContainer: $secondaryContainer, onSecondaryContainer: $onSecondaryContainer, tertiary: $tertiary, onTertiary: $onTertiary, tertiaryContainer: $tertiaryContainer, onTertiaryContainer: $onTertiaryContainer, error: $error, onError: $onError, errorContainer: $errorContainer, onErrorContainer: $onErrorContainer, surface: $surface, onSurface: $onSurface, surfaceVariant: $surfaceVariant, onSurfaceVariant: $onSurfaceVariant, surfaceDim: $surfaceDim, surfaceBright: $surfaceBright, surfaceContainerLowest: $surfaceContainerLowest, surfaceContainerLow: $surfaceContainerLow, surfaceContainer: $surfaceContainer, surfaceContainerHigh: $surfaceContainerHigh, surfaceContainerHighest: $surfaceContainerHighest, outline: $outline, outlineVariant: $outlineVariant, inverseSurface: $inverseSurface, inverseOnSurface: $inverseOnSurface, inversePrimary: $inversePrimary, scrim: $scrim)';
+  }
+}
+
+class CmpOpenRouteRequestDto {
+  CmpOpenRouteRequestDto({
+    required this.requestId,
+    required this.protocolVersion,
+    required this.route,
+    required this.theme,
+  });
+
+  int requestId;
+
+  int protocolVersion;
+
+  CmpRouteId route;
+
+  CmpThemeSnapshotDto theme;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      requestId,
+      protocolVersion,
+      route,
+      theme,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static CmpOpenRouteRequestDto decode(Object result) {
+    result as List<Object?>;
+    return CmpOpenRouteRequestDto(
+      requestId: result[0]! as int,
+      protocolVersion: result[1]! as int,
+      route: result[2]! as CmpRouteId,
+      theme: result[3]! as CmpThemeSnapshotDto,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! CmpOpenRouteRequestDto || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(requestId, other.requestId) && _deepEquals(protocolVersion, other.protocolVersion) && _deepEquals(route, other.route) && _deepEquals(theme, other.theme);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'CmpOpenRouteRequestDto(requestId: $requestId, protocolVersion: $protocolVersion, route: $route, theme: $theme)';
+  }
+}
+
+class CmpRouteResultDto {
+  CmpRouteResultDto({
+    required this.requestId,
+    required this.outcome,
+    this.url,
+  });
+
+  int requestId;
+
+  CmpRouteOutcome outcome;
+
+  String? url;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      requestId,
+      outcome,
+      url,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static CmpRouteResultDto decode(Object result) {
+    result as List<Object?>;
+    return CmpRouteResultDto(
+      requestId: result[0]! as int,
+      outcome: result[1]! as CmpRouteOutcome,
+      url: result[2] as String?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! CmpRouteResultDto || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(requestId, other.requestId) && _deepEquals(outcome, other.outcome) && _deepEquals(url, other.url);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'CmpRouteResultDto(requestId: $requestId, outcome: $outcome, url: $url)';
+  }
+}
+
 
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
@@ -440,17 +783,32 @@ class _PigeonCodec extends StandardMessageCodec {
     }    else if (value is PublicHolidayQueryDto) {
       buffer.putUint8(133);
       writeValue(buffer, value.index);
-    }    else if (value is DeviceProfileDto) {
+    }    else if (value is CmpRouteId) {
       buffer.putUint8(134);
-      writeValue(buffer, value.encode());
-    }    else if (value is PublicHolidayDayDto) {
+      writeValue(buffer, value.index);
+    }    else if (value is CmpRouteOutcome) {
       buffer.putUint8(135);
-      writeValue(buffer, value.encode());
-    }    else if (value is PublicHolidayYearDto) {
+      writeValue(buffer, value.index);
+    }    else if (value is DeviceProfileDto) {
       buffer.putUint8(136);
       writeValue(buffer, value.encode());
-    }    else if (value is PublicHolidayRangeDto) {
+    }    else if (value is PublicHolidayDayDto) {
       buffer.putUint8(137);
+      writeValue(buffer, value.encode());
+    }    else if (value is PublicHolidayYearDto) {
+      buffer.putUint8(138);
+      writeValue(buffer, value.encode());
+    }    else if (value is PublicHolidayRangeDto) {
+      buffer.putUint8(139);
+      writeValue(buffer, value.encode());
+    }    else if (value is CmpThemeSnapshotDto) {
+      buffer.putUint8(140);
+      writeValue(buffer, value.encode());
+    }    else if (value is CmpOpenRouteRequestDto) {
+      buffer.putUint8(141);
+      writeValue(buffer, value.encode());
+    }    else if (value is CmpRouteResultDto) {
+      buffer.putUint8(142);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -476,13 +834,25 @@ class _PigeonCodec extends StandardMessageCodec {
         final value = readValue(buffer) as int?;
         return value == null ? null : PublicHolidayQueryDto.values[value];
       case 134:
-        return DeviceProfileDto.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : CmpRouteId.values[value];
       case 135:
-        return PublicHolidayDayDto.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : CmpRouteOutcome.values[value];
       case 136:
-        return PublicHolidayYearDto.decode(readValue(buffer)!);
+        return DeviceProfileDto.decode(readValue(buffer)!);
       case 137:
+        return PublicHolidayDayDto.decode(readValue(buffer)!);
+      case 138:
+        return PublicHolidayYearDto.decode(readValue(buffer)!);
+      case 139:
         return PublicHolidayRangeDto.decode(readValue(buffer)!);
+      case 140:
+        return CmpThemeSnapshotDto.decode(readValue(buffer)!);
+      case 141:
+        return CmpOpenRouteRequestDto.decode(readValue(buffer)!);
+      case 142:
+        return CmpRouteResultDto.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -763,5 +1133,59 @@ abstract class PublicHolidayFlutterApi {
         });
       }
     }
+  }
+}
+
+/// Dart -> Kotlin: finite typed hybrid navigation bridge for CMP routes.
+class CmpNavigationHostApi {
+  /// Constructor for [CmpNavigationHostApi]. The [binaryMessenger] named argument is
+  /// available for dependency injection. If it is left null, the default
+  /// BinaryMessenger will be used which routes to the host platform.
+  CmpNavigationHostApi({
+      BinaryMessenger? binaryMessenger,
+      String messageChannelSuffix = '',
+      })
+      : pigeonVar_binaryMessenger = binaryMessenger,
+        pigeonVar_messageChannelSuffix = messageChannelSuffix.isNotEmpty ? '.$messageChannelSuffix' : '';
+
+  final BinaryMessenger? pigeonVar_binaryMessenger;
+  static const MessageCodec<Object?> pigeonChannelCodec = _PigeonCodec();
+
+  final String pigeonVar_messageChannelSuffix;
+
+
+  Future<CmpRouteResultDto> openRoute(CmpOpenRouteRequestDto request) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.mychu.CmpNavigationHostApi.openRoute$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[request]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as CmpRouteResultDto;
+  }
+
+  Future<void> cancelRoute(int requestId) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.mychu.CmpNavigationHostApi.cancelRoute$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[requestId]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
   }
 }

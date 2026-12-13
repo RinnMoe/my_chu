@@ -12,6 +12,11 @@ enum TypedBridgeMode { legacy, typed }
 const bool useKotlinPublicHolidays =
     kDebugMode && bool.fromEnvironment('MYCHU_KOTLIN_PUBLIC_HOLIDAYS');
 
+/// Hybrid Flutter <-> CMP navigation switches on only in an explicitly opted-in
+/// Debug build. Profile and Release always stay on pure Flutter navigation.
+const bool useCmpHybridNavigation =
+    kDebugMode && bool.fromEnvironment('MYCHU_CMP_HYBRID_NAV');
+
 /// `--dart-define=MYCHU_BRIDGE_DEVICE_PROFILE=legacy|typed`
 const String _deviceProfileSetting =
     String.fromEnvironment('MYCHU_BRIDGE_DEVICE_PROFILE');

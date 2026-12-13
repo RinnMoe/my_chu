@@ -182,6 +182,10 @@ android {
             "boolean", "MYCHU_KOTLIN_PUBLIC_HOLIDAYS",
             (readDartDefine("MYCHU_KOTLIN_PUBLIC_HOLIDAYS") == "true").toString(),
         )
+        buildConfigField(
+            "boolean", "MYCHU_CMP_HYBRID_NAV",
+            (readDartDefine("MYCHU_CMP_HYBRID_NAV") == "true").toString(),
+        )
         resValue("string", "app_name", "MyCHU")
         if (releaseBuildRequested && !splitPerAbi) {
             ndk {
@@ -252,6 +256,9 @@ flutter {
 dependencies {
     // RIN-23 M0.1: the shared KMP module; Android target only.
     implementation(project(":shared"))
+    // RIN-29 T1: Compose Multiplatform shared UI module + Activity Compose host glue.
+    implementation(project(":shared-ui"))
+    implementation("androidx.activity:activity-compose:1.10.1")
     // Glance 等原生依赖使用 core library desugaring。
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
     // Android 设备品牌、厂商系统与市场机型名识别。

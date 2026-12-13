@@ -19,10 +19,16 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import moe.rinn.mychu.cmp.CmpHostActivity
+import moe.rinn.mychu.cmp.CmpHostLaunchContract
+import moe.rinn.mychu.cmp.CmpNavigationCoordinator
+import moe.rinn.mychu.typed.CmpNavigationHostApi
+import moe.rinn.mychu.typed.CmpNavigationTypedAdapter
 import moe.rinn.mychu.typed.DeviceCompatibilityTypedAdapter
 import moe.rinn.mychu.typed.PublicHolidayFlutterApi
 import moe.rinn.mychu.typed.PublicHolidayHostApi
 import moe.rinn.mychu.typed.PublicHolidayTypedAdapter
+import moe.rinn.mychu.typed.TypedBridgeBuildGate
 
 class MainActivity : FlutterActivity() {
     private var nativeErrorNotification: (() -> Unit)? = null
@@ -43,6 +49,7 @@ class MainActivity : FlutterActivity() {
     private var mapboxLogMessenger: MapboxLogMessenger? = null
     private var mapboxPluginRegistered = false
     private var appUpdateChannel: AppUpdateChannel? = null
+    private var cmpNavigationAdapter: CmpNavigationTypedAdapter? = null
     private var engineBinding: HostEngineLifecycle.Binding? = null
     private var pendingReplies: PendingReplyRegistry? = null
     private val engineChannelTeardowns = mutableListOf<() -> Unit>()
@@ -55,6 +62,12 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState != null) {
+            appContainer.cmpNavigationCoordinator.restoreSavedInstanceState(
+                savedProcessInstanceId = savedInstanceState.getString(KEY_CMP_PROCESS_INSTANCE_ID),
+                savedRequestCodes = savedInstanceState.getIntArray(KEY_CMP_OUTSTANDING_REQUEST_CODES),
+            )
+        }
         // FlutterActivity.onCreate 会重置 SYSTEM_UI_FLAG_LIGHT_STATUS_BAR，
         // 在首帧 Flutter AnnotatedRegion 生效前按系统明暗恢复状态栏/导航栏图标外观。
         val isNightMode =
@@ -126,6 +139,30 @@ class MainActivity : FlutterActivity() {
                 PublicHolidayHostApi.setUp(messenger, null)
             }
             PublicHolidayHostApi.setUp(messenger, adapter)
+        }
+        if (TypedBridgeBuildGate.isEnabled && BuildConfig.MYCHU_CMP_HYBRID_NAV) {
+            val messenger = flutterEngine.dartExecutor.binaryMessenger
+            val adapter = CmpNavigationTypedAdapter(
+                coordinator = appContainer.cmpNavigationCoordinator,
+                hostEngineLifecycle = appContainer.hostEngineLifecycle,
+                binding = activeBinding,
+                replies = replies,
+                launchActivity = { payload ->
+                    val launchIntent = CmpHostLaunchContract.writeToIntent(
+                        Intent(this, CmpHostActivity::class.java),
+                        payload,
+                    )
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(launchIntent, payload.activityRequestCode)
+                    true
+                },
+            )
+            cmpNavigationAdapter = adapter
+            engineChannelTeardowns.add {
+                adapter.dispose()
+                CmpNavigationHostApi.setUp(messenger, null)
+            }
+            CmpNavigationHostApi.setUp(messenger, adapter)
         }
         engineChannelTeardowns.add(TimeReminderEngine.register(this, flutterEngine))
         val diagnostics = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mychu/diagnostics")
@@ -463,6 +500,25 @@ class MainActivity : FlutterActivity() {
             }
     }
 
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (CmpNavigationCoordinator.isCmpRouteRequestCode(requestCode)) {
+            val adapter = cmpNavigationAdapter
+            if (adapter != null) {
+                adapter.onActivityResult(requestCode, resultCode, data)
+            } else {
+                val identity = CmpHostLaunchContract.extractResultIdentity(data)
+                appContainer.cmpNavigationCoordinator.onOrphanedResult(
+                    processInstanceId = identity.processInstanceId,
+                    sessionToken = identity.sessionToken,
+                    activityRequestCode = requestCode,
+                )
+            }
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -476,6 +532,16 @@ class MainActivity : FlutterActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         detachEngineBindings()
         super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        val coordinator = appContainer.cmpNavigationCoordinator
+        val outstandingCodes = coordinator.snapshotOutstandingRequestCodes()
+        if (outstandingCodes.isNotEmpty()) {
+            outState.putString(KEY_CMP_PROCESS_INSTANCE_ID, coordinator.processInstanceId)
+            outState.putIntArray(KEY_CMP_OUTSTANDING_REQUEST_CODES, outstandingCodes)
+        }
     }
 
     override fun onDestroy() {
@@ -517,6 +583,7 @@ class MainActivity : FlutterActivity() {
         mapboxPluginRegistered = false
         appUpdateChannel?.dispose()
         appUpdateChannel = null
+        cmpNavigationAdapter = null
         temporalChangeChannel?.dispose()
         temporalChangeChannel = null
         courseLiveChannel?.dispose()
@@ -749,6 +816,8 @@ class MainActivity : FlutterActivity() {
         const val EXTRA_COURSE_LIVE_EVENT = "courseLiveEvent"
         const val EXTRA_COURSE_LIVE_START = "courseLiveStart"
         const val EXTRA_COURSE_LIVE_GENERATION = "courseLiveGeneration"
+        private const val KEY_CMP_PROCESS_INSTANCE_ID = "mychu.cmp.saved_process_instance_id"
+        private const val KEY_CMP_OUTSTANDING_REQUEST_CODES = "mychu.cmp.saved_outstanding_request_codes"
         private const val WAKE_UP_PACKAGE = "com.suda.yzune.wakeupschedule"
 
         @Volatile

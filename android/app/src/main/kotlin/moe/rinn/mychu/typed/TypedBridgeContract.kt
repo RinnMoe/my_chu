@@ -46,6 +46,21 @@ object TypedBridgeContract {
     /** A second read reused a request id that is still in flight. */
     const val CODE_PROFILE_DUPLICATE = "TYPED_PROFILE_DUPLICATE_REQUEST"
 
+    /** A CMP hybrid navigation route is already active in this process. */
+    const val CODE_CMP_NAV_BUSY = "CMP_NAV_BUSY"
+
+    /** A second CMP navigation call reused an active request id. */
+    const val CODE_CMP_NAV_DUPLICATE = "CMP_NAV_DUPLICATE_REQUEST"
+
+    /** Dart cancelled an in-flight CMP route wait. */
+    const val CODE_CMP_NAV_CANCELLED = "CMP_NAV_CANCELLED"
+
+    /** Host failed to launch the CMP Activity. */
+    const val CODE_CMP_NAV_LAUNCH_FAILED = "CMP_NAV_LAUNCH_FAILED"
+
+    /** Caller passed malformed navigation parameters. */
+    const val CODE_CMP_NAV_INVALID_REQUEST = "CMP_NAV_INVALID_REQUEST"
+
     /** Pigeon's own code for "no handler registered on this channel". */
     const val CODE_CHANNEL_ERROR = "channel-error"
 
@@ -56,6 +71,11 @@ object TypedBridgeContract {
     const val MESSAGE_PROFILE_UNAVAILABLE = "设备兼容性读取失败"
     const val MESSAGE_PROFILE_BUSY = "设备兼容性读取通道繁忙"
     const val MESSAGE_PROFILE_DUPLICATE = "重复的设备兼容性请求"
+    const val MESSAGE_CMP_NAV_BUSY = "已有原生页面正在展示"
+    const val MESSAGE_CMP_NAV_DUPLICATE = "重复的页面导航请求"
+    const val MESSAGE_CMP_NAV_CANCELLED = "页面导航已取消"
+    const val MESSAGE_CMP_NAV_LAUNCH_FAILED = "无法打开页面"
+    const val MESSAGE_CMP_NAV_INVALID_REQUEST = "页面导航参数无效"
 
     /**
      * Upper bound on one profile read, measured from the moment the request was

@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import '../widgets/adaptive_settings.dart';
 import 'package:flutter/material.dart';
 
 import '../capabilities/dev_visibility.dart';
 import '../capabilities/qq_group_join_capability.dart';
+import '../capabilities/typed/cmp_navigation_bridge.dart';
 import '../services/app_remote_services_service.dart';
 import 'app_update_dialog.dart' show showAppRemoteServicesDisabledMessage;
 import 'appreciation_page.dart';
@@ -30,15 +33,30 @@ Widget _aboutArtwork({required double width, required double height}) {
 
 /// 关于页：项目交流、赞赏、诊断、协议与开源信息。
 class AboutPage extends StatefulWidget {
-  const AboutPage({super.key, this.qqGroup = const QqGroupJoinCapability()});
+  const AboutPage({
+    super.key,
+    this.qqGroup = const QqGroupJoinCapability(),
+    this.cmpNavigation,
+  });
 
   final QqGroupJoinCapability qqGroup;
+  final CmpHybridNavigation? cmpNavigation;
 
   @override
   State<AboutPage> createState() => _AboutPageState();
 }
 
 class _AboutPageState extends State<AboutPage> {
+  final Object _cmpNavigationOwner = Object();
+
+  @override
+  void dispose() {
+    (widget.cmpNavigation ?? CmpHybridNavigation.instance).cancelForOwner(
+      _cmpNavigationOwner,
+    );
+    super.dispose();
+  }
+
   Future<void> _openFeedback() async {
     if (!await AppRemoteServicesService.isEnabled()) {
       if (mounted) showAppRemoteServicesDisabledMessage(context);
@@ -65,6 +83,17 @@ class _AboutPageState extends State<AboutPage> {
 
   void _pushPage(WidgetBuilder builder) {
     Navigator.push<void>(context, MaterialPageRoute<void>(builder: builder));
+  }
+
+  void _openOpenSource() {
+    final navigation = widget.cmpNavigation ?? CmpHybridNavigation.instance;
+    unawaited(
+      navigation.openOpenSource(
+        context,
+        owner: _cmpNavigationOwner,
+        openFlutterFallback: () => _pushPage((_) => const OpenSourcePage()),
+      ),
+    );
   }
 
   @override
@@ -152,7 +181,7 @@ class _AboutPageState extends State<AboutPage> {
             title: const Text('开源信息'),
             subtitle: const Text('本项目基于MPL v2开源'),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () => _pushPage((_) => const OpenSourcePage()),
+            onTap: _openOpenSource,
           ),
         ]),
         _section(context, '修复', [

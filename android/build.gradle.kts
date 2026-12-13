@@ -35,10 +35,10 @@ subprojects {
     }
 }
 subprojects {
-    // :app depends on :shared, so neither may evaluate :app first: that would
-    // close an evaluation cycle. Flutter plugin subprojects keep the ordering
-    // they had before :shared existed.
-    if (project.path != ":app" && project.path != ":shared") {
+    // :app depends on :shared and :shared-ui, so none of them may evaluate :app
+    // first: that would close an evaluation cycle. Flutter plugin subprojects
+    // keep the ordering they had before KMP modules existed.
+    if (project.path != ":app" && project.path != ":shared" && project.path != ":shared-ui") {
         project.evaluationDependsOn(":app")
     }
     plugins.withId("com.android.library") {

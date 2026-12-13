@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="open_source_title">开源信息</string>
+    <string name="open_source_navigate_back">返回</string>
+    <string name="open_source_section_license">开源许可</string>
+    <string name="open_source_license_summary">本应用依照 Mozilla Public License 2.0 协议开源。</string>
+    <string name="open_source_view_repository">查看开源仓库</string>
+    <string name="open_source_section_acknowledgements">特别鸣谢</string>
+    <string name="open_source_ack_prefix">本项目开发中受到了</string>
+    <string name="open_source_ack_separator">、</string>
+    <string name="open_source_ack_suffix">等项目的灵感启发，以及许多同学的建言献策。在此向他们表示感谢。</string>
+    <string name="open_source_section_dependencies">主要依赖</string>
+    <string name="open_source_view_third_party_licenses">查看第三方依赖许可证</string>
+</resources>
