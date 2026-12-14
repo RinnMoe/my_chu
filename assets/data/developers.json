@@ -1,0 +1,27 @@
+{
+  "developers": [
+    {
+      "name": "Rinn",
+      "github": "RinnMoe",
+      "githubId": 61534814,
+      "email": "mychu@rinn.moe"
+    }
+  ],
+  "contributors": [
+    {
+      "name": "znm2500",
+      "github": "znm2500",
+      "githubId": 89569855
+    },
+    {
+      "name": "Qishihe",
+      "github": "Qishihe",
+      "githubId": 146552275
+    },
+    {
+      "name": "lzy718cr-code",
+      "github": "lzy718cr-code",
+      "githubId": 310474762
+    }
+  ]
+}

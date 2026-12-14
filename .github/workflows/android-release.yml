@@ -83,6 +83,9 @@ jobs:
       - name: Resolve locked Flutter dependencies
         run: flutter pub get --enforce-lockfile
 
+      - name: Validate developers catalog
+        run: dart run scripts/validate_developers_catalog.dart assets/data/developers.json
+
       - name: Configure Android release signing
         shell: bash
         env:

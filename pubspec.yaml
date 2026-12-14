@@ -115,6 +115,7 @@ flutter:
     - assets/dorm_electricity/changan_tree.json
     - assets/dorm_electricity/changan.json
     - assets/dorm_electricity/LICENSE
+    - assets/data/developers.json
     - assets/data/open_source/catalog.json
     - assets/data/open_source/cmp_apache_2_0.LICENSE
     # chat-demo 静态产物；版本与哈希由 assets/chat_demo/build-info.json、

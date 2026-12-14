@@ -135,6 +135,9 @@ try {
     }
 
     if (-not $SkipBuild) {
+        $developersValidator = Join-Path $PSScriptRoot 'validate_developers_catalog.dart'
+        & dart run $developersValidator (Join-Path $repoRoot 'assets/data/developers.json')
+        if ($LASTEXITCODE -ne 0) { throw 'Developers catalog validation failed.' }
         if ($Channel -eq 'official') {
             & dart run mychu:release_notes "--check-version=$versionName"
             if ($LASTEXITCODE -ne 0) { throw "Missing release notes for $versionName." }
