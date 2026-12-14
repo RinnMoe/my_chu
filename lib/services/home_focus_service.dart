@@ -14,8 +14,6 @@ import '../capabilities/account_scoped_cache.dart';
 import '../capabilities/east8_time.dart';
 import '../capabilities/public_holidays/public_holidays.dart';
 import '../capabilities/text_utils.dart';
-import 'app_content/app_announcement.dart';
-import 'app_content/app_content_service.dart';
 import 'demo_data_service.dart';
 import 'logging/logger.dart';
 import 'auth_service.dart';
@@ -38,7 +36,6 @@ enum HomeFocusKind {
   rollcall,
   todo,
   campusNotice,
-  appAnnouncement,
   exam,
   dataChange,
   serviceAlert,
@@ -67,13 +64,6 @@ class HomeFocusAppDestination extends HomeFocusDestination {
 /// 学校公告的 Focus 点击目标：打开校园公告列表，不直达单条详情。
 class HomeFocusNoticeDestination extends HomeFocusDestination {
   const HomeFocusNoticeDestination();
-}
-
-/// 当前 MyCHU 公告的正文，只能从对应的 Focus 行打开。
-class HomeFocusAnnouncementDestination extends HomeFocusDestination {
-  final String content;
-
-  const HomeFocusAnnouncementDestination(this.content);
 }
 
 class HomeFocusItem {
@@ -175,7 +165,6 @@ class HomeFocusService {
     )?
     alertEvaluator,
     Future<List<PortalNotice>> Function()? noticesLoader,
-    Future<List<AppAnnouncement>> Function(bool force)? announcementsLoader,
     Future<MailFocusCandidate?> Function()? mailLoader,
     bool Function()? mailVisible,
     PublicHolidayProvider? publicHolidayProvider,
@@ -193,10 +182,6 @@ class HomeFocusService {
        _alertEvaluator = alertEvaluator ?? _evaluateSourceAlerts,
        _noticesLoader =
            noticesLoader ?? (() => MobileCampusNoticeService().fetchNotices()),
-       _announcementsLoader =
-           announcementsLoader ??
-           ((force) =>
-               AppContentService.shared.loadAnnouncements(force: force)),
        _mailLoader = mailLoader ?? MailFocusSource.instance.load,
        _mailVisible =
            mailVisible ??
@@ -216,7 +201,6 @@ class HomeFocusService {
   final _ScheduleLoader _scheduleLoader;
   final _SourceAlertEvaluator _alertEvaluator;
   final Future<List<PortalNotice>> Function() _noticesLoader;
-  final Future<List<AppAnnouncement>> Function(bool force) _announcementsLoader;
   final Future<MailFocusCandidate?> Function() _mailLoader;
   final bool Function() _mailVisible;
   final PublicHolidayProvider? _publicHolidayProvider;
@@ -259,11 +243,6 @@ class HomeFocusService {
         code: 'home.focus.public_holidays.failed',
         message: '首页公共节假日焦点加载失败',
       ),
-      _capture(
-        () => _announcementsLoader(force),
-        code: 'home.focus.app_announcements.failed',
-        message: '首页应用公告焦点加载失败',
-      ),
       _capture<MailFocusCandidate?>(
         _mailVisible() ? _mailLoader : () async => null,
         code: 'home.focus.mail.failed',
@@ -273,15 +252,12 @@ class HomeFocusService {
     final focus = results[0] as _FocusLoadResult<_FocusSourceSnapshot>;
     final notices = results[1] as _FocusLoadResult<List<PortalNotice>>;
     final publicHolidays = results[2] as _FocusLoadResult<List<HomeFocusItem>>;
-    final announcements = results[3] as _FocusLoadResult<List<AppAnnouncement>>;
-    final mail = results[4] as _FocusLoadResult<MailFocusCandidate?>;
+    final mail = results[3] as _FocusLoadResult<MailFocusCandidate?>;
     final mailItem = mail.value == null ? null : _fromMail(mail.value!, now);
     final items = <HomeFocusItem>[
       if (focus.value != null) ...focus.value!.candidates,
       if (notices.value != null) ..._fromNotices(notices.value!, now),
       if (publicHolidays.value != null) ...publicHolidays.value!,
-      if (announcements.value != null)
-        ..._fromAppAnnouncements(announcements.value!, now),
       if (mailItem != null) mailItem,
     ];
     final unique = _deduplicate(items);
@@ -293,7 +269,6 @@ class HomeFocusService {
       hasError:
           focus.error != null ||
           notices.error != null ||
-          announcements.error != null ||
           focus.value?.hasError == true,
       nextRefreshAt: earlyClassTiming.nextRefreshAt,
     );
@@ -756,26 +731,6 @@ class HomeFocusService {
     );
   }
 
-  List<HomeFocusItem> _fromAppAnnouncements(
-    List<AppAnnouncement> announcements,
-    DateTime now,
-  ) => [
-    for (final announcement in announcements)
-      HomeFocusItem(
-        id: 'app-announcement:${announcement.id}',
-        kind: HomeFocusKind.appAnnouncement,
-        title: announcement.title,
-        subtitle:
-            announcement.content.trim().isEmpty
-                ? 'MyCHU 应用公告'
-                : announcement.content.trim().replaceAll(RegExp(r'\s+'), ' '),
-        priority: HomeFocusPriority.p3,
-        createdAt: now,
-        source: 'MyCHU',
-        destination: HomeFocusAnnouncementDestination(announcement.content),
-      ),
-  ];
-
   List<HomeFocusItem> _deduplicate(List<HomeFocusItem> items) {
     final result = <HomeFocusItem>[];
     final seenIds = <String>{};
@@ -791,10 +746,9 @@ class HomeFocusService {
     return result;
   }
 
-  /// 普通学校公告和应用公告各最多 1 条，配额先于 Top 3 执行。
+  /// 普通学校公告和邮件各最多 1 条，配额先于 Top 3 执行。
   static const _typeCaps = <HomeFocusKind, int>{
     HomeFocusKind.campusNotice: 1,
-    HomeFocusKind.appAnnouncement: 1,
     HomeFocusKind.mail: 1,
   };
 

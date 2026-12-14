@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 
 /// 应用公告的统一领域模型。
 ///
-/// Supabase 数据源收敛到该模型，首页 Focus 聚合与公告展示只依赖它，
+/// Supabase 数据源收敛到该模型，焦点页与未读角标只依赖它，
 /// 不感知后端字段名或传输格式。
 @immutable
 class AppAnnouncement {
@@ -12,12 +12,13 @@ class AppAnnouncement {
     required this.content,
     this.priority = 0,
     this.publishedAt,
+    this.expiresAt,
     this.platforms = const <String>{},
     this.minAppVersionCode,
     this.maxAppVersionCode,
   });
 
-  /// 跨版本稳定的公告 ID；用于 Focus 去重与展示状态。
+  /// 跨版本稳定的公告 ID；用于 去重与已读状态。
   final String id;
   final String title;
   final String content;
@@ -25,6 +26,7 @@ class AppAnnouncement {
   /// 越大越靠前；数据源没有该字段时统一为 0。
   final int priority;
   final DateTime? publishedAt;
+  final DateTime? expiresAt;
 
   /// 目标平台集合（`HostPlatform.name`）；空集合表示不限制平台。
   final Set<String> platforms;

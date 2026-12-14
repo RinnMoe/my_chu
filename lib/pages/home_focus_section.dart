@@ -23,24 +23,10 @@ class HomeFocusSection extends StatelessWidget {
     this.onRetry,
   });
 
-  Route<void> _notificationsRoute(BuildContext context, Widget page) {
-    return MaterialPageRoute<void>(builder: (_) => page);
-  }
-
   Future<void> _openItem(BuildContext context, HomeFocusItem item) async {
     final destination = item.destination;
     if (destination is HomeFocusRollcallDestination) {
       await openTargetId(context, tronclassRollcallAppId);
-      return;
-    }
-    if (destination is HomeFocusAnnouncementDestination) {
-      await Navigator.push(
-        context,
-        _notificationsRoute(
-          context,
-          _AppAnnouncementPage(title: item.title, content: destination.content),
-        ),
-      );
       return;
     }
     if (destination is HomeFocusAppDestination) {
@@ -156,33 +142,6 @@ class HomeFocusSection extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _AppAnnouncementPage extends StatelessWidget {
-  final String title;
-  final String content;
-
-  const _AppAnnouncementPage({required this.title, required this.content});
-
-  @override
-  Widget build(BuildContext context) {
-    final body = SafeArea(
-      top: false,
-      child: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          Text(title, style: Theme.of(context).textTheme.headlineSmall),
-          const SizedBox(height: 16),
-          SelectableText(content.trim().isEmpty ? '暂无内容' : content),
-        ],
-      ),
-    );
-
-    return Scaffold(
-      appBar: AppBar(title: const Text('应用公告')),
-      body: body,
     );
   }
 }
@@ -421,7 +380,6 @@ class _FocusRow extends StatelessWidget {
       HomeFocusKind.todo => Icons.assignment_outlined,
       HomeFocusKind.exam => Icons.event_available_outlined,
       HomeFocusKind.campusNotice => Icons.campaign_outlined,
-      HomeFocusKind.appAnnouncement => Icons.campaign_outlined,
       HomeFocusKind.dataChange => Icons.sync_alt_outlined,
       HomeFocusKind.serviceAlert => Icons.warning_amber_outlined,
       HomeFocusKind.importantReminder => Icons.notifications_active_outlined,

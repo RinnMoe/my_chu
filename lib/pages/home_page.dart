@@ -14,7 +14,6 @@ import '../apps/app_service.dart';
 import '../apps/information_portal/information_portal_service.dart';
 import '../apps/portal_notices/mobile_campus_notice_service.dart';
 import '../services/portal_identity_service.dart';
-import '../services/app_remote_services_service.dart';
 import '../services/auth_service.dart';
 import '../services/credential_sync_service.dart';
 import '../services/home_layout_service.dart';
@@ -36,6 +35,8 @@ import '../capabilities/academic_schedule/academic_schedule_store.dart';
 import '../capabilities/desktop_widgets/desktop_widget_bridge.dart';
 import '../capabilities/public_holidays/public_holidays.dart';
 import '../capabilities/skeleton_block.dart';
+import '../services/focus_sources.dart';
+import 'focus_page.dart';
 import 'home_focus_section.dart';
 import 'app_sheet.dart';
 import 'quick_apps_editor_sheet.dart';
@@ -107,6 +108,7 @@ class _HomePageState extends State<HomePage> with CampusAuthRefresh<HomePage> {
   @override
   void initState() {
     super.initState();
+    unawaited(focusInbox.refresh());
     _publicHolidayProvider =
         widget.publicHolidayProvider ?? PublicHolidayCapability();
     final revisionSource = _publicHolidayProvider;
@@ -123,7 +125,6 @@ class _HomePageState extends State<HomePage> with CampusAuthRefresh<HomePage> {
     CredentialSyncService.statusNotifier.addListener(_onCredentialSyncChanged);
     MobileCampusNoticeService.noticesRevision.addListener(_onHomeFocusRevision);
     MailSession.instance.revision.addListener(_onHomeFocusRevision);
-    AppRemoteServicesService.revision.addListener(_onHomeFocusRevision);
     CampusSettingsService.revision.addListener(_onCampusSettingsChanged);
     TemporalChangeService.revision.addListener(_onTemporalChange);
     RecentScheduleRepository.instance.revision.addListener(
@@ -157,7 +158,6 @@ class _HomePageState extends State<HomePage> with CampusAuthRefresh<HomePage> {
       _onHomeFocusRevision,
     );
     MailSession.instance.revision.removeListener(_onHomeFocusRevision);
-    AppRemoteServicesService.revision.removeListener(_onHomeFocusRevision);
     CampusSettingsService.revision.removeListener(_onCampusSettingsChanged);
     TemporalChangeService.revision.removeListener(_onTemporalChange);
     RecentScheduleRepository.instance.revision.removeListener(
@@ -409,6 +409,7 @@ class _HomePageState extends State<HomePage> with CampusAuthRefresh<HomePage> {
   Future<void> _refreshAll() async {
     await RecentScheduleRepository.instance.refresh();
     await Future.wait<void>([
+      focusInbox.refresh(force: true),
       TronclassRollcallStore.instance.refresh(),
       _loadHomeFocus(force: true),
       _refreshTeachingWeek(),
@@ -956,12 +957,7 @@ class _GreetingHeader extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 8),
-        IconButton(
-          key: const ValueKey('home-campus-notices'),
-          tooltip: '通知公告',
-          icon: const Icon(Icons.notifications_outlined),
-          onPressed: () => openTargetId(context, 'feature.portal.notices'),
-        ),
+        FocusBell(inbox: focusInbox),
       ],
     );
 

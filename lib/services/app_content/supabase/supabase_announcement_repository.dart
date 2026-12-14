@@ -27,14 +27,31 @@ class SupabaseAnnouncementRepository implements AnnouncementRepository {
       'min_app_version_code,max_app_version_code';
 
   @override
-  Future<List<AppAnnouncement>> fetchAnnouncements() async {
+  Future<List<AppAnnouncement>> fetchAnnouncements({
+    Future<bool> Function()? canLoadMore,
+  }) async {
+    final items = <String, AppAnnouncement>{};
+    for (var offset = 0; ; offset += fetchLimit) {
+      final rows = await _fetchPage(offset);
+      for (final entry in rows) {
+        final item = _parseRow(entry);
+        if (item != null) items[item.id] = item;
+      }
+      if (rows.length < fetchLimit) break;
+      if (canLoadMore != null && !await canLoadMore()) return const [];
+    }
+    return items.values.toList()..sort(_compare);
+  }
+
+  Future<List<dynamic>> _fetchPage(int offset) async {
     final response = await _http.get(
       config.restUri(
         table,
         query: {
           'select': _select,
           'status': 'eq.published',
-          'order': 'priority.desc,published_at.desc',
+          'order': 'priority.desc,published_at.desc,id.asc',
+          'offset': '$offset',
           'limit': '$fetchLimit',
         },
       ),
@@ -53,14 +70,7 @@ class SupabaseAnnouncementRepository implements AnnouncementRepository {
     if (decoded is! List) {
       throw const FormatException('Supabase 公告返回结构异常');
     }
-    final items = <AppAnnouncement>[];
-    for (final entry in decoded) {
-      final parsed = _parseRow(entry);
-      // 单条畸形公告跳过，不阻塞整批。
-      if (parsed != null) items.add(parsed);
-    }
-    items.sort(_compare);
-    return items;
+    return decoded;
   }
 
   static AppAnnouncement? _parseRow(Object? row) {
@@ -80,6 +90,7 @@ class SupabaseAnnouncementRepository implements AnnouncementRepository {
       title: title,
       content: body is String ? body : '',
       priority: priority is num ? priority.toInt() : 0,
+      expiresAt: _parseTimestamp(row['expires_at']),
       publishedAt: _parseTimestamp(row['published_at']),
       platforms: {
         if (platforms is List)

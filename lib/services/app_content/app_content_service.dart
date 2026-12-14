@@ -6,6 +6,7 @@ import '../app_remote_services_service.dart';
 import '../host_platform.dart';
 import '../host_version.dart';
 import '../logging/logger.dart';
+import '../privacy_agreement_service.dart';
 import '../public_http_client.dart';
 import '../supabase/supabase_privacy_gate.dart';
 import 'announcement_repository.dart';
@@ -15,6 +16,18 @@ import 'app_feedback.dart';
 import 'feedback_repository.dart';
 import 'supabase/supabase_announcement_repository.dart';
 import 'supabase/supabase_feedback_repository.dart';
+
+typedef _AccessRevision = ({int remote, int consent});
+
+enum AnnouncementStatus { ready, disabled, failed }
+
+typedef AnnouncementResult =
+    ({List<AppAnnouncement> items, AnnouncementStatus status});
+
+const _disabled = (
+  items: <AppAnnouncement>[],
+  status: AnnouncementStatus.disabled,
+);
 
 /// 应用公告与用户反馈的统一入口。
 ///
@@ -94,7 +107,7 @@ class AppContentService {
     );
   }
 
-  /// 进程内共享实例；首页 Focus 与反馈页共用同一份缓存与幂等状态。
+  /// 进程内共享实例；焦点页与反馈页共用同一份缓存与幂等状态。
   static final AppContentService shared = AppContentService.fromConfig(
     AppContentBackendConfig.shared,
   );
@@ -109,6 +122,17 @@ class AppContentService {
   Future<bool> _canRequest() async =>
       await _consentCheck() && await _isEnabled();
   final ValueListenable<int> _revision;
+
+  late final Listenable announcementRevision = Listenable.merge([
+    _revision,
+    PrivacyAgreementService.authorizationRevision,
+  ]);
+
+  _AccessRevision get _accessRevision => (
+    remote: _revision.value,
+    consent: PrivacyAgreementService.authorizationRevision.value,
+  );
+
   final Future<int> Function() _appVersionCode;
   final String Function() _platformName;
   final DateTime Function() _clock;
@@ -116,25 +140,35 @@ class AppContentService {
 
   List<AppAnnouncement>? _cachedAnnouncements;
   DateTime? _announcementsFetchedAt;
-  int? _announcementsCacheRevision;
-  Future<List<AppAnnouncement>>? _inFlightAnnouncements;
-  int? _inFlightAnnouncementsRevision;
+  _AccessRevision? _announcementsCacheRevision;
+  Future<AnnouncementResult>? _inFlightAnnouncements;
+  _AccessRevision? _inFlightAnnouncementsRevision;
 
   bool _feedbackInFlight = false;
   _PendingFeedbackRequest? _pendingFeedbackRequest;
 
-  /// 首页 Focus 使用当前公告；短时缓存避免其他 Focus 来源刷新时重复请求。
-  Future<List<AppAnnouncement>> loadAnnouncements({bool force = false}) async {
-    final revision = _revision.value;
-    if (!await _canRequest()) {
+  Future<List<AppAnnouncement>> loadAnnouncements({bool force = false}) async =>
+      (await loadAnnouncementResult(force: force)).items;
+
+  Future<AnnouncementResult> loadAnnouncementResult({
+    bool force = false,
+  }) async {
+    final revision = _accessRevision;
+    final allowed = await _canRequest();
+    if (_accessRevision != revision) return _disabled;
+    if (!allowed) {
       _resetAnnouncementCache();
-      return const [];
+      return _disabled;
     }
     final repository = _announcementRepository;
     if (repository == null) {
       // 本次构建没有远程内容服务：清掉可能残留的缓存，保持“没有公告”的一致状态。
       _resetAnnouncementCache();
-      return const [];
+      return _disabled;
+    }
+    final running = _inFlightAnnouncements;
+    if (running != null && _inFlightAnnouncementsRevision == revision) {
+      return running;
     }
     final fetchedAt = _announcementsFetchedAt;
     final cached = _cachedAnnouncements;
@@ -143,11 +177,7 @@ class AppContentService {
         cached != null &&
         fetchedAt != null &&
         _clock().difference(fetchedAt) < announcementTtl) {
-      return cached;
-    }
-    final running = _inFlightAnnouncements;
-    if (running != null && _inFlightAnnouncementsRevision == revision) {
-      return running;
+      return (items: cached, status: AnnouncementStatus.ready);
     }
     final future = _fetchAnnouncements(repository, revision);
     _inFlightAnnouncements = future;
@@ -162,20 +192,26 @@ class AppContentService {
     }
   }
 
-  Future<List<AppAnnouncement>> _fetchAnnouncements(
+  Future<AnnouncementResult> _fetchAnnouncements(
     AnnouncementRepository repository,
-    int revision,
+    _AccessRevision revision,
   ) async {
     try {
-      final items = await repository.fetchAnnouncements();
-      return _commitAnnouncements(items, revision);
+      final items = await repository.fetchAnnouncements(
+        canLoadMore:
+            () async => await _canRequest() && _accessRevision == revision,
+      );
+      return await _commitAnnouncements(items, revision);
     } catch (error, diagnosticStack) {
       AppLogger.error(
         error,
         stackTrace: diagnosticStack,
         context: '应用公告读取失败（已忽略：${_describe(error)}）',
       );
-      return const [];
+      return (
+        items: const <AppAnnouncement>[],
+        status: AnnouncementStatus.failed,
+      );
     }
   }
 
@@ -190,17 +226,18 @@ class AppContentService {
     return '${error.runtimeType}';
   }
 
-  Future<List<AppAnnouncement>> _commitAnnouncements(
+  Future<AnnouncementResult> _commitAnnouncements(
     List<AppAnnouncement> items,
-    int revision,
+    _AccessRevision revision,
   ) async {
     // 请求期间开关被关闭或状态被修改时丢弃结果，避免过期公告进入首页。
-    if (!await _canRequest() || _revision.value != revision) return const [];
+    if (!await _canRequest() || _accessRevision != revision) return _disabled;
     final filtered = await _applyTargeting(items);
+    if (_accessRevision != revision) return _disabled;
     _cachedAnnouncements = filtered;
     _announcementsFetchedAt = _clock();
     _announcementsCacheRevision = revision;
-    return filtered;
+    return (items: filtered, status: AnnouncementStatus.ready);
   }
 
   Future<List<AppAnnouncement>> _applyTargeting(

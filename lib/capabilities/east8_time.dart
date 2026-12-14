@@ -4,10 +4,11 @@ const Duration east8Offset = Duration(hours: 8);
 ///
 /// 返回值按墙钟字段读取，不依赖设备时区；不要依赖 [DateTime.toUtc] 或
 /// [DateTime.isUtc] 解释这些值的绝对时刻。
-DateTime east8Now() {
-  final shifted = DateTime.now().toUtc().add(east8Offset);
-  return _wallClock(shifted);
-}
+DateTime east8Now() => east8WallClock(DateTime.now());
+
+/// 将绝对时刻转换为应用展示用的东八区墙钟。
+DateTime east8WallClock(DateTime instant) =>
+    _wallClock(instant.toUtc().add(east8Offset));
 
 /// Converts a DateTime whose fields represent an East-8 wall-clock value to
 /// the corresponding absolute UTC instant.
@@ -39,7 +40,7 @@ DateTime? parseEast8(String? value) {
   if (text.endsWith('Z') ||
       text.endsWith('z') ||
       RegExp(r'[+-]\d{2}:?\d{2}$').hasMatch(text)) {
-    return _wallClock(parsed.toUtc().add(east8Offset));
+    return east8WallClock(parsed);
   }
   return _wallClock(parsed);
 }
