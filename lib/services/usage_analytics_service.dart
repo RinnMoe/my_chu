@@ -30,7 +30,7 @@ class UsageAnalyticsService {
   static final _http = PublicHttpClient();
   static final _recentFaults = <String, DateTime>{};
   static final _retryJitter = Random();
-  static Future<void> _storage = Future.value();
+  static Future<void>? _storage;
   static Future<void>? _initializing;
   static int? _initializingGeneration;
   static Timer? _timer;
@@ -144,7 +144,7 @@ class UsageAnalyticsService {
   static Future<void> _withPreferences(
     Future<void> Function(SharedPreferences) work,
   ) {
-    final task = _storage.then(
+    final task = (_storage ?? Future<void>.value()).then(
       (_) async => work(await SharedPreferences.getInstance()),
     );
     _storage = task.then<void>((_) {}, onError: (Object _, StackTrace _) {});
@@ -329,6 +329,8 @@ class UsageAnalyticsService {
     Future<String?> Function(String?)? token,
     Future<int> Function(Uri, String, Object)? send,
   }) {
+    // Create the next queue inside the next widget test's FakeAsync zone.
+    _storage = null;
     _generation++;
     _timer?.cancel();
     _timer = null;
@@ -353,7 +355,7 @@ class UsageAnalyticsService {
   static Future<void> flushForTest() => _flush();
 
   @visibleForTesting
-  static Future<void> drainStorageForTest() => _storage;
+  static Future<void> drainStorageForTest() => _storage ?? Future<void>.value();
 
   static AnalyticsOperation beginOperation(UserOperationId operation) =>
       AnalyticsOperation(operation);
