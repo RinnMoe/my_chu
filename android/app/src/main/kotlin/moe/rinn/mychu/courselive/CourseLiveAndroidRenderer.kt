@@ -220,10 +220,9 @@ class CourseLiveAndroidRenderer(private val context: Context) {
      *
      * API 36.1 opens the current path: an explicit promoted-ongoing request plus
      * `POST_PROMOTED_NOTIFICATIONS`, and no colorized request. The call is made
-     * reflectively because the project compiles against the 36.1 platform jar
-     * while devices may only have the older minor release; on those the request
-     * silently falls back to the colorized characteristics path. Promotion stays
-     * the system's decision, and [promoted] reports the real outcome.
+     * reflectively because devices may only have the older minor release.
+     * If the method is unavailable, we fall back to the colorized path.
+     * The system decides promotion, and [promoted] reports the real outcome.
      */
     private fun requestPromotion(
         builder: Notification.Builder,

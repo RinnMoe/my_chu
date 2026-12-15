@@ -145,12 +145,12 @@ val releaseStoreFile =
 
 android {
     namespace = "moe.rinn.mychu"
-    compileSdk = 36
-    compileSdkMinor = 1
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     buildFeatures {
         buildConfig = true
+        resValues = true
         compose = true
     }
 

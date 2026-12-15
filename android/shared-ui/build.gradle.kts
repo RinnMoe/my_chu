@@ -94,7 +94,7 @@ val generateOpenSourceCatalog by tasks.registering {
 kotlin {
     androidLibrary {
         namespace = "moe.rinn.mychu.sharedui"
-        compileSdk = 36
+        compileSdk = 37
         minSdk = 24
         androidResources.enable = true
 
@@ -107,11 +107,11 @@ kotlin {
             kotlin.srcDir(generateOpenSourceCatalog)
             dependencies {
                 implementation(project(":shared"))
-                api("org.jetbrains.compose.runtime:runtime:1.11.1")
-                api("org.jetbrains.compose.foundation:foundation:1.11.1")
-                api("org.jetbrains.compose.ui:ui:1.11.1")
+                api("org.jetbrains.compose.runtime:runtime:1.12.2")
+                api("org.jetbrains.compose.foundation:foundation:1.12.2")
+                api("org.jetbrains.compose.ui:ui:1.12.2")
                 api("org.jetbrains.compose.material3:material3:1.9.0")
-                implementation("org.jetbrains.compose.components:components-resources:1.11.1")
+                implementation("org.jetbrains.compose.components:components-resources:1.12.2")
             }
         }
         commonTest.dependencies {

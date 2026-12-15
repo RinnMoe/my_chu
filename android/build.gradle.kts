@@ -46,6 +46,16 @@ subprojects {
             compileSdk = projectCompileSdk
         }
         extensions.configure<LibraryAndroidComponentsExtension> {
+            // Mapbox 2.28.3 skips KGP on AGP 9 even when built-in Kotlin is off.
+            // Remove when upstream checks the flag or we enable built-in Kotlin.
+            if (project.path == ":mapbox_maps_flutter" &&
+                pluginVersion.major == 9 &&
+                project.providers.gradleProperty("android.builtInKotlin").orNull == "false" &&
+                !project.pluginManager.hasPlugin("org.jetbrains.kotlin.android") &&
+                !project.pluginManager.hasPlugin("kotlin-android")
+            ) {
+                project.pluginManager.apply("org.jetbrains.kotlin.android")
+            }
             finalizeDsl { dsl ->
                 dsl.compileSdk = projectCompileSdk
                 dsl.compileOptions {
