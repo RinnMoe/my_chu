@@ -7,6 +7,10 @@
 # 禁止 Git 在检出时做行尾转换，保证资产字节级一致（否则 style/manifest 校验会失败）。
 assets/maps/** -text
 
+# Preserve the published plugin sources byte-for-byte, including upstream whitespace.
+third_party/flutter_inappwebview_android/lib/** -text -whitespace
+third_party/flutter_inappwebview_android/android/src/** -text -whitespace
+
 # 随包聊天前端按构建清单验证 SHA-256，保留产物原始字节。
 assets/chat_demo/** -text whitespace=cr-at-eol
 # 独立 HTML 模板包含第三方着色器源码，按构建产物校验。

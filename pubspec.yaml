@@ -57,6 +57,11 @@ dependencies:
   video_player: 2.11.1
   wakelock_plus: 1.5.2
 
+dependency_overrides:
+  # AGP 9 ProGuard backport. See third_party/flutter_inappwebview_android/UPSTREAM.md.
+  flutter_inappwebview_android:
+    path: third_party/flutter_inappwebview_android
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

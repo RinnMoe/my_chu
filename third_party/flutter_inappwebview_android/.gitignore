@@ -1,0 +1,3 @@
+# The public repository ignores *.gradle by default.
+!/android/build.gradle
+!/android/settings.gradle
