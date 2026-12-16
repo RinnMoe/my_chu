@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'auth_service.dart';
 import 'campus_session_store.dart';
+import 'read_cancellation.dart';
 import 'scoped_cookie_jar.dart';
 import 'session_artifact_store.dart';
 import 'session_materialization.dart';
@@ -59,7 +60,9 @@ class FederatedSession {
     required SessionRuntimeFence fence,
     Uri? startUri,
     String? label,
+    ReadCancellation? cancellation,
   }) async {
+    cancellation?.check();
     final effectiveStartUri = startUri ?? definition.startUri;
     if (!definition.allowsExchangeStartUri(effectiveStartUri)) {
       throw ArgumentError.value(
@@ -82,12 +85,15 @@ class FederatedSession {
       throw StateError('Federated exchange fence 未覆盖所有声明的 service scope');
     }
     final identityCookieHeader = await store.rootCookieHeader();
+    cancellation?.check();
     final result = await exchange(
       startUri: effectiveStartUri,
       identityCookieHeader: identityCookieHeader,
       label: label ?? definition.id.value,
       definition: definition,
+      cancellation: cancellation,
     );
+    cancellation?.check();
     final committed = await _persistResult(store, definition, result, fence);
     return FederatedExchangeResult(
       jar: result.jar,
@@ -104,8 +110,14 @@ class FederatedSession {
     required String label,
     CampusServiceDefinition? definition,
     bool Function(Uri)? stopAtRedirect,
+    ReadCancellation? cancellation,
   }) async {
+    cancellation?.check();
     final client = _newClient();
+    var closed = false;
+    cancellation?.whenCancelled.then((_) {
+      if (!closed) client.close(force: true);
+    }).ignore();
     final jar =
         ScopedCookieJar()
           ..seed(CampusServiceEndpoints.idsAuthUri, identityCookieHeader)
@@ -119,6 +131,7 @@ class FederatedSession {
       final visitedStates = <String>{};
       var reachedRedirectLimit = true;
       for (var redirect = 0; redirect < maxRedirects; redirect++) {
+        cancellation?.check();
         final cookies = jar.headerFor(uri);
         if (!registerRedirectState(visitedStates, uri, cookies)) {
           endedAtIdentityLogin = isIdentityLoginUri(
@@ -129,6 +142,7 @@ class FederatedSession {
           break;
         }
         final request = await client.getUrl(uri).timeout(connectionTimeout);
+        cancellation?.check();
         if (cookies.isNotEmpty) {
           request.headers.set(HttpHeaders.cookieHeader, cookies);
         }
@@ -138,6 +152,7 @@ class FederatedSession {
         _setBrowserHeaders(request);
         request.followRedirects = false;
         final response = await request.close().timeout(requestTimeout);
+        cancellation?.check();
         jar.collect(uri, response);
         final setCookieValues = response.headers[HttpHeaders.setCookieHeader];
         if (setCookieValues != null && setCookieValues.isNotEmpty) {
@@ -156,7 +171,8 @@ class FederatedSession {
             isRedirect
                 ? response.headers.value(HttpHeaders.locationHeader)
                 : null;
-        await _drain(response);
+        await _drain(response, cancellation: cancellation);
+        cancellation?.check();
         if (!isRedirect || location == null || location.isEmpty) {
           endedAtIdentityLogin = isIdentityLoginUri(
             uri,
@@ -178,11 +194,15 @@ class FederatedSession {
           provider: identityProvider,
         );
       }
+    } on ReadCancelled {
+      rethrow;
     } catch (diagnosticError, diagnosticStack) {
+      if (cancellation?.isCancelled == true) throw const ReadCancelled();
       AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       // The caller decides whether a transport failure is retryable. Cookies
       // collected before the failure remain available in the result.
     } finally {
+      closed = true;
       client.close(force: true);
     }
     return FederatedExchangeResult(
@@ -429,16 +449,25 @@ class FederatedSession {
     request.headers.set('Accept-Language', 'zh-CN,zh;q=0.9');
   }
 
-  static Future<void> _drain(HttpClientResponse response) async {
+  static Future<void> _drain(
+    HttpClientResponse response, {
+    ReadCancellation? cancellation,
+  }) async {
     try {
       await response.drain<void>().timeout(requestTimeout);
+      cancellation?.check();
+    } on ReadCancelled {
+      rethrow;
     } on HttpException catch (diagnosticError, diagnosticStack) {
+      if (cancellation?.isCancelled == true) throw const ReadCancelled();
       AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       // Redirect exchange only needs headers; an early body close is safe.
     } on SocketException catch (diagnosticError, diagnosticStack) {
+      if (cancellation?.isCancelled == true) throw const ReadCancelled();
       AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       // Same as above for a server that closes after Set-Cookie/Location.
     } on TimeoutException catch (diagnosticError, diagnosticStack) {
+      if (cancellation?.isCancelled == true) throw const ReadCancelled();
       AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       // The next validation/request will decide whether the session is usable.
     }

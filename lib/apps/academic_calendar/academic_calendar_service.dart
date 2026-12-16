@@ -3,6 +3,7 @@ import 'dart:io';
 
 import '../../capabilities/east8_time.dart';
 import '../../capabilities/persistent_summary_cache.dart';
+import '../../services/read_cancellation.dart';
 import '../../services/account_network_session_service.dart';
 import '../../services/auth_service.dart';
 import '../../services/campus_session.dart';
@@ -81,6 +82,7 @@ class AcademicCalendarService {
   final AcademicCalendarCredentialRefresher _credentialRefresher;
   final DateTime Function() _clock;
   final bool _useCache;
+  final ReadCancellation? cancellation;
 
   AcademicCalendarService({
     AcademicCalendarRequestLoader? requestLoader,
@@ -88,13 +90,15 @@ class AcademicCalendarService {
     AcademicCalendarCredentialRefresher? credentialRefresher,
     DateTime Function()? clock,
     bool useCache = true,
+    this.cancellation,
   }) : _requestLoader = requestLoader,
        _accountKeyLoader =
            accountKeyLoader ??
            (() async => (await AuthService.getCurrentAccount())?.accountKey),
-       _credentialRefresher = credentialRefresher ?? _client.refresh,
+       _credentialRefresher =
+           credentialRefresher ?? _client.forRead(cancellation).refresh,
        _clock = clock ?? east8Now,
-       _useCache = useCache;
+       _useCache = useCache && cancellation == null;
 
   Future<List<AcademicCalendarTerm>> fetchTerms({bool force = false}) async {
     final accountKey = await _accountKey();
@@ -127,6 +131,7 @@ class AcademicCalendarService {
     String accountKey,
     String semesterLabel,
   ) async {
+    cancellation?.check();
     final current =
         _calendarCache.peek(accountKey, _currentResourceKey) ??
         await _calendarCache.readFromDisk(accountKey, _currentResourceKey);
@@ -135,6 +140,7 @@ class AcademicCalendarService {
       return current;
     }
 
+    cancellation?.check();
     final terms =
         _termsCache.peek(accountKey, _termsResourceKey) ??
         await _termsCache.readFromDisk(accountKey, _termsResourceKey);
@@ -147,6 +153,7 @@ class AcademicCalendarService {
       }
     }
     if (selectedTerm == null) return null;
+    cancellation?.check();
     final resourceKey = _termResourceKey(selectedTerm);
     return _calendarCache.peek(accountKey, resourceKey) ??
         await _calendarCache.readFromDisk(accountKey, resourceKey);
@@ -164,6 +171,7 @@ class AcademicCalendarService {
     );
     if (calendar?.term.startDate != null) return calendar!.term.startDate;
 
+    cancellation?.check();
     final terms =
         _termsCache.peek(accountKey, _termsResourceKey) ??
         await _termsCache.readFromDisk(accountKey, _termsResourceKey);
@@ -315,7 +323,9 @@ class AcademicCalendarService {
   }
 
   Future<String> _accountKey() async {
+    cancellation?.check();
     final accountKey = await _accountKeyLoader();
+    cancellation?.check();
     if (accountKey == null || accountKey.trim().isEmpty) {
       // Injected loaders are test seams and do not have access to the host
       // account store. Production requests always go through CampusSession
@@ -353,7 +363,9 @@ class AcademicCalendarService {
       diagnosticStack
     ) {
       AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
+      cancellation?.check();
       final refreshed = await _credentialRefresher();
+      cancellation?.check();
       if (!refreshed) rethrow;
       return _postOnce(uri, param);
     }
@@ -363,12 +375,13 @@ class AcademicCalendarService {
     Uri uri,
     Map<String, Object?> param,
   ) async {
+    cancellation?.check();
     final loader = _requestLoader;
     if (loader != null) {
       return AcademicCalendarParser.validateEnvelope(await loader(uri, param));
     }
 
-    final response = await _client.request(
+    final response = await _client.forRead(cancellation).request(
       'POST',
       uri.toString(),
       body: MobileCampusRequestSigner.signedBody(param),

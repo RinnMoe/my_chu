@@ -1,3 +1,4 @@
+import '../../services/read_cancellation.dart';
 import '../../services/failure_details.dart';
 import 'dart:async';
 import 'dart:io';
@@ -82,7 +83,10 @@ class AcademicAffairsService {
   final Future<String?> Function()? _currentTermLabelLoader;
   final DateTime Function() _clock;
 
+  final ReadCancellation? cancellation;
+
   AcademicAffairsService({
+    this.cancellation,
     AcademicAffairsDocumentLoader? documentLoader,
     AcademicAffairsBackend? backendOverride,
     Future<String?> Function()? currentTermLabelLoader,
@@ -98,6 +102,7 @@ class AcademicAffairsService {
   Future<AcademicAffairsBackend> _resolveBackend() async {
     // Existing parser tests use an injected document loader without account
     // storage. Preserve that seam as the undergraduate adapter.
+    cancellation?.check();
     final override = _backendOverride;
     if (override != null) return override;
     if (_documentLoader != null) return AcademicAffairsBackend.undergraduate;
@@ -170,7 +175,8 @@ class AcademicAffairsService {
   Future<List<AcademicSemesterOption>>
   _fetchUndergraduateSemesterCatalog() async {
     final owner = await _tryCurrentAccountKey();
-    if (owner == null) {
+    cancellation?.check();
+    if (owner == null || cancellation != null) {
       return _loadUndergraduateSemesterCatalogFromNetwork();
     }
     return _undergraduateSemesterCache.load(
@@ -586,6 +592,7 @@ class AcademicAffairsService {
                   semesterId: semesterId,
                   batchId: batchId ?? '0',
                 );
+        cancellation?.check();
         if (owner != null &&
             (revision != AuthService.sessionRevision ||
                 owner != await _tryCurrentAccountKey())) {
@@ -594,7 +601,7 @@ class AcademicAffairsService {
         return List.unmodifiable(result);
       }
 
-      return owner == null
+      return owner == null || cancellation != null
           ? await load()
           : await _examCache.load(
             '$owner:$revision:${backend.name}:${semesterId?.trim() ?? ''}:${batchId ?? '0'}',
@@ -611,6 +618,7 @@ class AcademicAffairsService {
         diagnosticStack
       ) {
         AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
+        cancellation?.check();
         final currentOwner = await _tryCurrentAccountKey();
         final nextRevision = AuthService.sessionRevision;
         if (owner == null ||
@@ -695,6 +703,8 @@ class AcademicAffairsService {
     Document overview;
     try {
       overview = await _loadDocument(_withCacheBuster(_examUri));
+    } on ReadCancelled {
+      rethrow;
     } catch (overviewError, diagnosticStack) {
       AppLogger.error(overviewError, stackTrace: diagnosticStack);
       // A stale root session will fail the detail request on the same fence;
@@ -731,6 +741,8 @@ class AcademicAffairsService {
       if (AcademicAffairsHtmlParser.hasExams(detail)) {
         return AcademicAffairsHtmlParser.parseExams(detail);
       }
+    } on ReadCancelled {
+      rethrow;
     } catch (error, diagnosticStack) {
       AppLogger.error(error, stackTrace: diagnosticStack);
       // 明细接口不可用时，回退解析查询页自带的表格，避免整个考试分区报错。
@@ -770,13 +782,16 @@ class AcademicAffairsService {
       );
       if (!AcademicAffairsHtmlParser.hasExams(detail)) return null;
       return AcademicAffairsHtmlParser.parseExams(detail);
+    } on ReadCancelled {
+      rethrow;
     } catch (diagnosticError, diagnosticStack) {
       AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       return null;
     }
   }
 
-  static Future<String?> _tryCurrentAccountKey() async {
+  Future<String?> _tryCurrentAccountKey() async {
+    cancellation?.check();
     final override = debugAccountKeyProvider;
     if (override != null) return override();
     try {
@@ -809,14 +824,16 @@ class AcademicAffairsService {
     String method = 'GET',
     String? body,
     Map<String, String>? extraHeaders,
-  }) =>
-      _documentLoader?.call(uri, method: method, body: body) ??
+  }) {
+    cancellation?.check();
+    return _documentLoader?.call(uri, method: method, body: body) ??
       _requestDocument(
         uri,
         method: method,
         body: body,
         extraHeaders: extraHeaders,
       );
+  }
 
   Future<Document> _requestDocument(
     Uri uri, {
@@ -825,7 +842,7 @@ class AcademicAffairsService {
     Map<String, String>? extraHeaders,
   }) async {
     try {
-      final response = await _client.request(
+      final response = await _client.forRead(cancellation).request(
         method,
         uri.toString(),
         body: body,
@@ -885,12 +902,13 @@ class AcademicAffairsService {
     String method = 'GET',
     String? body,
   }) async {
+    cancellation?.check();
     final loader = _documentLoader;
     if (loader != null) {
       return loader(uri, method: method, body: body);
     }
     try {
-      final response = await _graduateClient.request(
+      final response = await _graduateClient.forRead(cancellation).request(
         method,
         uri.toString(),
         body: body,

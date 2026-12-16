@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'federated_session.dart';
 import 'logging/logger.dart';
+import 'read_cancellation.dart';
 import 'scoped_cookie_jar.dart';
 import 'service_endpoints.dart';
 
@@ -30,24 +31,34 @@ class JsonTokenSession {
     TokenFromJson policy,
     String rootCookies, {
     String serviceCookies = '',
+    ReadCancellation? cancellation,
   }) async {
+    cancellation?.check();
     if (!definition.allowsUri(policy.tokenUri) ||
         policy.tokenUri.scheme != definition.seedUri.scheme) {
       throw StateError('令牌端点不属于声明的服务范围');
     }
     if (serviceCookies.isNotEmpty) {
       final jar = ScopedCookieJar()..seed(policy.tokenUri, serviceCookies);
-      final cached = await _readToken(policy, jar);
+      final cached = await _readToken(
+        policy,
+        jar,
+        cancellation: cancellation,
+      );
+      cancellation?.check();
       if (cached.result.token != null || !cached.rejected) {
         return cached.result;
       }
     }
+    cancellation?.check();
     final exchange = await FederatedSession.exchange(
       startUri: definition.startUri,
       identityCookieHeader: rootCookies,
       label: definition.id.value,
       definition: definition,
+      cancellation: cancellation,
     );
+    cancellation?.check();
     if (exchange.endedAtIdentityLogin) {
       return const JsonTokenSessionResult(authExpired: true);
     }
@@ -55,6 +66,7 @@ class JsonTokenSession {
       policy,
       exchange.jar,
       cookieEvents: exchange.cookieEvents,
+      cancellation: cancellation,
     )).result;
   }
 
@@ -62,22 +74,30 @@ class JsonTokenSession {
     TokenFromJson policy,
     ScopedCookieJar jar, {
     List<FederatedSetCookieEvent> cookieEvents = const [],
+    ReadCancellation? cancellation,
   }) async {
+    cancellation?.check();
     const empty = JsonTokenSessionResult();
     final cookies = jar.headerFor(policy.tokenUri);
     if (cookies.isEmpty) return (result: empty, rejected: true);
     final client =
         HttpClient()..connectionTimeout = FederatedSession.connectionTimeout;
+    var closed = false;
+    cancellation?.whenCancelled.then((_) {
+      if (!closed) client.close(force: true);
+    }).ignore();
     try {
       final request = await client
           .getUrl(policy.tokenUri)
           .timeout(FederatedSession.connectionTimeout);
+      cancellation?.check();
       request.followRedirects = false;
       request.headers.set(HttpHeaders.cookieHeader, cookies);
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       final response = await request.close().timeout(
         FederatedSession.requestTimeout,
       );
+      cancellation?.check();
       jar.collect(policy.tokenUri, response);
       final setCookies = response.headers[HttpHeaders.setCookieHeader];
       final location = response.headers.value(HttpHeaders.locationHeader);
@@ -88,12 +108,14 @@ class JsonTokenSession {
           );
       final bytes = await response
           .fold<List<int>>([], (all, part) {
+            cancellation?.check();
             if (all.length + part.length > 1024 * 1024) {
               throw const FormatException('认证响应过大');
             }
             return all..addAll(part);
           })
           .timeout(FederatedSession.requestTimeout);
+      cancellation?.check();
       if (identityRedirect) {
         // A service redirect is retried through the declared authorization
         // entry; only that exchange may classify the root identity as expired.
@@ -145,7 +167,10 @@ class JsonTokenSession {
         ),
         rejected: false,
       );
+    } on ReadCancelled {
+      rethrow;
     } catch (error, stackTrace) {
+      if (cancellation?.isCancelled == true) throw const ReadCancelled();
       // Transport and malformed responses remain local service failures. They
       // must not trigger a root login or expose raw responses in diagnostics.
       AppLogger.error(
@@ -155,6 +180,7 @@ class JsonTokenSession {
       );
       return (result: empty, rejected: false);
     } finally {
+      closed = true;
       client.close(force: true);
     }
   }

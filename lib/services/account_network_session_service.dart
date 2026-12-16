@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../models/account.dart';
+import 'read_cancellation.dart';
 import 'campus_session_store.dart';
 import 'scoped_cookie_jar.dart';
 import 'service_endpoints.dart';
@@ -119,6 +120,7 @@ class AccountNetworkSession {
     bool followRedirects = false,
     String? cookieHeader,
     String? serializationKey,
+    ReadCancellation? cancellation,
   }) => _send(
     method,
     uri,
@@ -131,6 +133,7 @@ class AccountNetworkSession {
     followRedirects: followRedirects,
     cookieHeader: cookieHeader,
     serializationKey: serializationKey,
+    cancellation: cancellation,
   );
 
   /// Sends a request and streams the response into [destination].
@@ -181,6 +184,7 @@ class AccountNetworkSession {
     bool followRedirects = false,
     String? cookieHeader,
     String? serializationKey,
+    ReadCancellation? cancellation,
     File? destination,
     void Function(int receivedBytes, int? totalBytes)? onProgress,
   }) {
@@ -188,7 +192,10 @@ class AccountNetworkSession {
       if (_closed) {
         throw StateError('账号网络会话已经关闭');
       }
-      await _loadPersistentSession();
+      cancellation?.check();
+      await (cancellation?.race(_loadPersistentSession()) ??
+          _loadPersistentSession());
+      cancellation?.check();
       if (body != null && bodyBytes != null) {
         throw ArgumentError('body 与 bodyBytes 不能同时设置');
       }
@@ -197,7 +204,42 @@ class AccountNetworkSession {
       }
 
       final timeout = requestTimeout ?? _requestTimeout;
-      final request = await _client.openUrl(method, uri).timeout(timeout);
+      final openTask = _client.openUrl(method, uri).timeout(timeout);
+      var handedOff = false;
+      void abortLateRequest() {
+        unawaited(
+          openTask.then((req) {
+            if (!handedOff) {
+              req.done.ignore();
+              req.abort();
+            }
+          }).catchError((Object _) {}),
+        );
+      }
+
+      if (cancellation != null) {
+        unawaited(
+          openTask.then((req) {
+            if (!handedOff && cancellation.isCancelled) {
+              req.done.ignore();
+              req.abort();
+            }
+          }).catchError((Object _) {}),
+        );
+      }
+      final HttpClientRequest request;
+      try {
+        request = await (cancellation?.race(openTask) ?? openTask);
+      } on ReadCancelled {
+        abortLateRequest();
+        rethrow;
+      }
+      handedOff = true;
+      if (cancellation?.isCancelled == true) {
+        request.done.ignore();
+        request.abort();
+        throw const ReadCancelled();
+      }
       request.followRedirects = followRedirects;
       headers.forEach((name, value) {
         if (name.toLowerCase() != HttpHeaders.cookieHeader) {
@@ -215,7 +257,16 @@ class AccountNetworkSession {
         request.add(bodyBytes);
       }
 
-      final response = await request.close().timeout(timeout);
+      var waiting = true;
+      cancellation?.whenCancelled.then((_) {
+        if (waiting) request.abort(const ReadCancelled());
+      }).ignore();
+      final HttpClientResponse response;
+      try {
+        response = await request.close().timeout(timeout);
+      } finally {
+        waiting = false;
+      }
       _cookies.collect(uri, response);
       final bytes = <int>[];
       final previewBytes = destination == null ? bytes : <int>[];
@@ -228,9 +279,8 @@ class AccountNetworkSession {
           sink = destination.openWrite(mode: FileMode.write);
           onProgress?.call(0, totalBytes);
         }
-        await for (final chunk in response.timeout(
-          responseTimeout ?? _requestTimeout,
-        )) {
+        final chunks = response.timeout(responseTimeout ?? _requestTimeout);
+        await for (final chunk in cancellation?.bind(chunks) ?? chunks) {
           if (sink == null) {
             bytes.addAll(chunk);
           } else {
@@ -267,29 +317,48 @@ class AccountNetworkSession {
     }
 
     if (serializationKey == null || serializationKey.isEmpty) {
-      return _withRequestSlot(perform);
+      return _withRequestSlot(perform, cancellation: cancellation);
     }
-    return _runSerial(serializationKey, () => _withRequestSlot(perform));
+    return _runSerial(
+      serializationKey,
+      () => _withRequestSlot(perform, cancellation: cancellation),
+      cancellation: cancellation,
+    );
   }
 
   // A slot covers one physical send/response only. Service acquisition and
   // authentication recovery happen outside it, so nested recovery cannot
   // wait for a slot held by the request it is recovering.
-  Future<T> _withRequestSlot<T>(Future<T> Function() send) async {
+  Future<T> _withRequestSlot<T>(
+    Future<T> Function() send, {
+    ReadCancellation? cancellation,
+  }) async {
+    cancellation?.check();
+    var acquired = false;
     if (_activeRequests >= _maxConcurrentRequests) {
       final ready = Completer<void>();
       _waitingRequests.add(ready);
+      cancellation?.whenCancelled.then((_) {
+        if (!ready.isCompleted && _waitingRequests.remove(ready)) {
+          ready.completeError(const ReadCancelled(), StackTrace.current);
+        }
+      }).ignore();
       await ready.future;
+      acquired = true;
     } else {
       _activeRequests++;
+      acquired = true;
     }
     try {
+      cancellation?.check();
       return await send();
     } finally {
-      if (_waitingRequests.isEmpty) {
-        _activeRequests--;
-      } else {
-        _waitingRequests.removeFirst().complete();
+      if (acquired) {
+        if (_waitingRequests.isEmpty) {
+          _activeRequests--;
+        } else {
+          _waitingRequests.removeFirst().complete();
+        }
       }
     }
   }
@@ -370,17 +439,35 @@ class AccountNetworkSession {
 
   /// Runs requests which mutate a server-side session one at a time, without
   /// blocking unrelated services in the same account session.
-  Future<T> _runSerial<T>(String key, Future<T> Function() operation) async {
+  Future<T> _runSerial<T>(
+    String key,
+    Future<T> Function() operation, {
+    ReadCancellation? cancellation,
+  }) async {
+    cancellation?.check();
     final previous = _serialTails[key];
     final release = Completer<void>();
     _serialTails[key] = release.future;
-    if (previous != null) await previous;
-    try {
-      return await operation();
-    } finally {
-      release.complete();
+    var previousDone = previous == null;
+    void finishBarrier() {
+      if (!release.isCompleted) release.complete();
       if (identical(_serialTails[key], release.future)) {
         _serialTails.remove(key);
+      }
+    }
+
+    try {
+      if (previous != null) {
+        await (cancellation?.race(previous) ?? previous);
+        previousDone = true;
+      }
+      cancellation?.check();
+      return await operation();
+    } finally {
+      if (previousDone || previous == null) {
+        finishBarrier();
+      } else {
+        previous.whenComplete(finishBarrier).ignore();
       }
     }
   }

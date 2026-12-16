@@ -9,8 +9,9 @@ import '../../services/deepseek_speech_service.dart';
 import '../../services/file_save_service.dart';
 
 import '../../services/logging/logger.dart';
+import '../yui_query/runner.dart';
 import 'chat_demo_feedback_tool.dart';
-import 'chat_demo_page.dart';
+import 'chat_demo_protocol.dart';
 
 /// Android 原生 WebMessageListener 的最小宿主桥。
 ///
@@ -22,6 +23,8 @@ class ChatDemoBridge {
     required this.onClose,
     required this.onOpenSettings,
     this.feedbackToolHandler,
+    this.queries,
+    this.onOpenSchedule,
   });
 
   final InAppWebViewController controller;
@@ -29,6 +32,8 @@ class ChatDemoBridge {
   final Future<bool> Function() onClose;
   final bool Function() onOpenSettings;
   final ChatDemoFeedbackToolHandler? feedbackToolHandler;
+  final YuiQueryRunner? queries;
+  final bool Function()? onOpenSchedule;
 
   WebMessageListener? _listener;
 
@@ -85,7 +90,7 @@ class ChatDemoBridge {
       return;
     }
 
-    unawaited(_dispatch(id, method, request['params'], replyProxy));
+    unawaited(_dispatch(id, method, request['params'], replyProxy, request['deadline']));
   }
 
   Future<void> _dispatch(
@@ -93,6 +98,7 @@ class ChatDemoBridge {
     String method,
     Object? params,
     dynamic replyProxy,
+    Object? deadline,
   ) async {
     try {
       switch (method) {
@@ -121,6 +127,27 @@ class ChatDemoBridge {
           return;
         case 'speech.transcribe':
           await _transcribe(id, params, replyProxy);
+          return;
+        case 'host.openSchedule':
+          _reply(replyProxy, onOpenSchedule?.call() ?? false, id: id);
+          return;
+        case 'tool.query.cancel':
+          if (params is Map && params['requestId'] is String) {
+            queries?.cancel(params['requestId'] as String);
+          }
+          return;
+        case 'tool.query':
+          final runner = queries;
+          if (runner == null) {
+            _reply(replyProxy, null, id: id, error: 'unsupported_method');
+            return;
+          }
+          if (deadline is! int || id.isEmpty) {
+            _reply(replyProxy, null, id: id, error: 'invalid_message');
+            return;
+          }
+          final result = await runner.dispatch(params, requestId: id, deadline: deadline);
+          if (_listener != null) _reply(replyProxy, result, id: id);
           return;
         case 'tool.feedback.list':
           final listHandler = feedbackToolHandler;
@@ -235,5 +262,6 @@ class ChatDemoBridge {
     _listener?.dispose();
     _listener = null;
     feedbackToolHandler?.dispose();
+    queries?.dispose();
   }
 }

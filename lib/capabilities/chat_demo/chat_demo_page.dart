@@ -15,26 +15,29 @@ import '../../widgets/adaptive_feedback.dart';
 import '../../pages/deepseek_api_settings_page.dart';
 import '../../services/host_permission_service.dart';
 import '../../theme/system_ui_style.dart';
+import '../academic_schedule/academic_schedule_navigation.dart';
+import '../yui_query/registry.dart';
+import '../yui_query/permission_widgets.dart';
+import '../yui_query/runner.dart';
 import 'chat_demo_brand.dart';
 import 'chat_demo_bridge.dart';
 import 'chat_demo_feedback_tool.dart';
 import 'chat_demo_host_identity.dart';
+import 'chat_demo_onboarding.dart';
+import 'chat_demo_protocol.dart';
 import 'chat_demo_storage.dart';
 import 'chat_demo_theme.dart';
 
 const String aiAssistantFeatureId = 'feature.ai.assistant';
-const String chatDemoAssetOrigin = 'https://appassets.androidplatform.net';
-const String chatDemoAssetPath =
-    '/assets/flutter_assets/assets/chat_demo/index.html';
-const String chatDemoAssetUrl = '$chatDemoAssetOrigin$chatDemoAssetPath';
-const int chatDemoBridgeProtocol = 1;
 const EventChannel _keyboardInsetsChannel = EventChannel(
   'mychu/keyboard_insets',
 );
 
 /// 仅承载 chat-demo 静态 Web 应用；Key、校园工具和文件桥由宿主提供。
 class ChatDemoPage extends StatefulWidget {
-  const ChatDemoPage({super.key});
+  const ChatDemoPage({required this.queries, super.key});
+
+  final YuiQueryRegistry queries;
 
   @override
   State<ChatDemoPage> createState() => _ChatDemoPageState();
@@ -48,6 +51,7 @@ class _ChatDemoPageState extends State<ChatDemoPage> {
   String _bridgeMode = 'degraded';
   ChatDemoBridge? _bridge;
   InAppWebViewController? _controller;
+  bool _showOnboarding = true;
   bool _loadingKey = true;
   bool _pageLoading = true;
   bool _disposed = false;
@@ -78,7 +82,7 @@ class _ChatDemoPageState extends State<ChatDemoPage> {
             },
           );
     }
-    _initialize();
+    unawaited(_enter());
   }
 
   void _onKeyboardInsetEvent(dynamic event) {
@@ -131,7 +135,7 @@ class _ChatDemoPageState extends State<ChatDemoPage> {
     _lastColorScheme = colorScheme;
     if ((previousBrightness != null && previousBrightness != brightness) ||
         (previousScheme != null && previousScheme != colorScheme)) {
-      if (_apiKey != null) {
+      if (_apiKey != null || (_showOnboarding && !_loadingKey)) {
         unawaited(_syncThemeToWebView(colorScheme));
       }
     }
@@ -194,7 +198,7 @@ return true;
   }
 
   void _onHostIdentityRevision() {
-    if (_disposed) return;
+    if (_disposed || _showOnboarding) return;
     unawaited(_syncHostIdentityToWebView());
   }
 
@@ -223,6 +227,23 @@ return true;
     );
   }
 
+  Future<void> _enter() async {
+    final show = await ChatDemoOnboarding.shouldShow();
+    if (!mounted) return;
+    if (show) {
+      setState(() => _loadingKey = false);
+      return;
+    }
+    await _initialize();
+  }
+
+  Future<void> _finishOnboarding() async {
+    _controller = null;
+    setState(() => _loadingKey = true);
+    await ChatDemoOnboarding.complete();
+    if (mounted) await _initialize();
+  }
+
   Future<void> _initialize() async {
     final mode = await _detectBridgeMode();
     String? key;
@@ -235,6 +256,7 @@ return true;
     final conversationTitles = await _settingsService.readConversationTitles();
     if (!mounted) return;
     setState(() {
+      _showOnboarding = false;
       _conversationTitles = conversationTitles;
       _bridgeMode = mode;
       _apiKey = key;
@@ -284,12 +306,12 @@ return true;
   }
 
   void _onKeyRevision() {
-    if (_disposed) return;
+    if (_disposed || _showOnboarding) return;
     unawaited(_loadKey());
   }
 
   void _onConversationTitlesChanged() {
-    if (_disposed) return;
+    if (_disposed || _showOnboarding) return;
     _conversationTitles = _settingsService.conversationTitles.value ?? true;
     _pushConversationTitles();
   }
@@ -321,6 +343,7 @@ return true;
       MaterialPageRoute<void>(
         builder:
             (_) => DeepSeekApiSettingsPage(
+              queries: widget.queries,
               onReadUserIdentity: _readLoadedUserIdentity,
             ),
       ),
@@ -331,21 +354,23 @@ return true;
 
   String _hostConfigScript({required bool showBack}) {
     final theme = Theme.of(context);
+    final toolsEnabled = !_showOnboarding && _bridgeMode == 'full';
     final config = <String, Object?>{
       'embedded': true,
-      'bridgeMode': _bridgeMode,
+      'bridgeMode': _showOnboarding ? 'none' : _bridgeMode,
       'bridgeProtocol': chatDemoBridgeProtocol,
-      'apiKey': _apiKey,
+      if (!_showOnboarding) 'apiKey': _apiKey,
       'conversationTitles': _conversationTitles,
       'showBack': showBack,
       'platform': Platform.isAndroid ? 'android' : 'other',
       'theme': theme.brightness == Brightness.dark ? 'dark' : 'light',
       'themeCss': buildChatDemoThemeCss(theme.colorScheme),
-      'userIdentity': _hostIdentity.toJson(),
+      if (!_showOnboarding) 'userIdentity': _hostIdentity.toJson(),
       'hostTools':
-          _bridgeMode == 'full'
+          toolsEnabled
               ? const ['feedback.list', 'feedback.submit']
               : const <String>[],
+      if (toolsEnabled) 'queries': widget.queries.descriptors,
     };
     return 'window.__MYCHU__ = ${jsonEncode(config)};';
   }
@@ -377,13 +402,15 @@ return true;
   }
 
   Future<void> _bootstrap(InAppWebViewController controller) async {
-    if (_bridgeMode == 'full') {
+    if (!_showOnboarding && _bridgeMode == 'full') {
       await _attachBridge(controller);
     }
-    if (!mounted || _disposed) return;
-    await controller.loadUrl(
-      urlRequest: URLRequest(url: WebUri(chatDemoAssetUrl)),
-    );
+    if (!mounted || _disposed || !identical(controller, _controller)) return;
+    final url =
+        _showOnboarding
+            ? '$chatDemoAssetUrl${ChatDemoOnboarding.view}'
+            : chatDemoAssetUrl;
+    await controller.loadUrl(urlRequest: URLRequest(url: WebUri(url)));
   }
 
   Future<void> _attachBridge(InAppWebViewController controller) async {
@@ -394,12 +421,30 @@ return true;
         return showAgentFeedbackConfirmSheet(context, draft);
       },
     );
+    bool active() =>
+        mounted &&
+        !_disposed &&
+        identical(_controller, controller) &&
+        ModalRoute.of(context)?.isCurrent == true;
     final bridge = ChatDemoBridge(
       controller: controller,
       origin: chatDemoAssetOrigin,
       onClose: _closePage,
       onOpenSettings: _openSettingsFromBridge,
       feedbackToolHandler: feedbackHandler,
+      queries: YuiQueryRunner(
+        registry: widget.queries,
+        identityRevision: ChatDemoHostIdentity.readIdentityRevision,
+        identityChanges: ChatDemoHostIdentity.identityChanges,
+        isActive: active,
+        confirm: (query, detail, token) => confirmYuiQuery(context, query, detail, cancellation: token),
+      ),
+      onOpenSchedule: () {
+        if (!active()) return false;
+        _bridge?.queries?.cancelCurrent();
+        unawaited(openAcademicSchedule(context));
+        return true;
+      },
     );
     final attached = await bridge.attach();
     if (!mounted || _disposed) {
@@ -417,18 +462,21 @@ return true;
 
   Future<bool> _closePage() async {
     final navigator = Navigator.of(context);
-    if (!navigator.canPop()) return false;
+    if (!navigator.canPop() || ModalRoute.of(context)?.isCurrent != true) return false;
+    _bridge?.queries?.cancelCurrent();
     navigator.pop();
     return true;
   }
 
   bool _openSettingsFromBridge() {
     if (!mounted || ModalRoute.of(context)?.isCurrent != true) return false;
+    _bridge?.queries?.cancelCurrent();
     unawaited(
       Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
           builder:
               (_) => DeepSeekApiSettingsPage(
+                queries: widget.queries,
                 onClearHistory: _clearLoadedHistory,
                 onExportHistory: _exportLoadedHistory,
                 onReadUserIdentity: _readLoadedUserIdentity,
@@ -520,6 +568,21 @@ return await window.__MYCHU_SETTINGS__?.clearHistory();
     final url = action.request.url;
     if (url == null) return NavigationActionPolicy.CANCEL;
     final value = url.toString();
+    if (!mounted || !identical(controller, _controller)) {
+      return NavigationActionPolicy.CANCEL;
+    }
+    if (_showOnboarding) {
+      if (ChatDemoOnboarding.isCompletion(
+        entry: chatDemoAssetUrl,
+        target: value,
+        isMainFrame: action.isForMainFrame,
+      )) {
+        unawaited(_finishOnboarding());
+      }
+      return value == '$chatDemoAssetUrl${ChatDemoOnboarding.view}'
+          ? NavigationActionPolicy.ALLOW
+          : NavigationActionPolicy.CANCEL;
+    }
     if (value.startsWith('$chatDemoAssetOrigin$chatDemoAssetPath')) {
       return NavigationActionPolicy.ALLOW;
     }
@@ -546,7 +609,7 @@ return await window.__MYCHU_SETTINGS__?.clearHistory();
         ),
       );
     }
-    if (_apiKey == null) {
+    if (!_showOnboarding && _apiKey == null) {
       return _systemUi(_MissingKeyView(onOpenSettings: _openSettings));
     }
 
@@ -579,7 +642,8 @@ return await window.__MYCHU_SETTINGS__?.clearHistory();
                       RegExp(r'/$'),
                       '',
                     );
-                    if (source != chatDemoAssetOrigin ||
+                    if (_showOnboarding ||
+                        source != chatDemoAssetOrigin ||
                         !request.resources.contains(
                           PermissionResourceType.MICROPHONE,
                         )) {
@@ -604,12 +668,14 @@ return await window.__MYCHU_SETTINGS__?.clearHistory();
                   },
                   onLoadStart: (controller, url) {
                     if (!_disposed && identical(_controller, controller)) {
+                      _bridge?.queries?.cancelCurrent();
                       setState(() => _pageLoading = true);
                     }
                   },
                   onLoadStop: (controller, url) {
                     if (!_disposed && identical(_controller, controller)) {
                       setState(() => _pageLoading = false);
+                      if (_showOnboarding) return;
                       _pushKeyboardInset(force: true);
                       _pushHostIdentity();
                       _pushConversationTitles();
@@ -617,6 +683,7 @@ return await window.__MYCHU_SETTINGS__?.clearHistory();
                   },
                   onReceivedError: (controller, request, error) {
                     if (request.isForMainFrame == true && mounted) {
+                      _bridge?.queries?.cancelCurrent();
                       setState(() {
                         _pageLoading = false;
                         _loadError = '页面加载失败，请重试';
@@ -625,6 +692,7 @@ return await window.__MYCHU_SETTINGS__?.clearHistory();
                   },
                   onReceivedHttpError: (controller, request, response) {
                     if (request.isForMainFrame == true && mounted) {
+                      _bridge?.queries?.cancelCurrent();
                       setState(() {
                         _pageLoading = false;
                         _loadError = '页面加载失败，请重试';

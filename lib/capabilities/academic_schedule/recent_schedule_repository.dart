@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../persistent_summary_cache.dart';
 import '../east8_time.dart';
+import '../../services/read_cancellation.dart';
 import '../../services/auth_service.dart';
 import '../../services/host_auth_state.dart';
 import '../../services/privacy_agreement_service.dart';
@@ -48,15 +49,27 @@ class RecentScheduleRepository {
 
   ValueNotifier<int> get revision => _cache.revision;
 
-  Future<RecentScheduleWindow?> read(String accountKey) async {
+  Future<RecentScheduleWindow?> read(String accountKey) =>
+      readCancellable(accountKey, null);
+
+  Future<RecentScheduleWindow?> readCancellable(
+    String accountKey,
+    ReadCancellation? cancellation,
+  ) async {
+    cancellation?.check();
     final generation = _generation;
     final revision = AuthService.sessionRevision;
-    if (!await _consent() || await _account() != accountKey) return null;
+    if (!await _consent()) return null;
+    cancellation?.check();
+    if (await _account() != accountKey) return null;
+    cancellation?.check();
     final value =
         _cache.peek(accountKey, 'week') ??
         await _cache.readFromDisk(accountKey, 'week');
-    if (!await _consent() ||
-        await _account() != accountKey ||
+    cancellation?.check();
+    if (!await _consent()) return null;
+    cancellation?.check();
+    if (await _account() != accountKey ||
         generation != _generation ||
         revision != AuthService.sessionRevision) {
       return null;

@@ -1,3 +1,4 @@
+import '../../services/read_cancellation.dart';
 import '../../apps/academic_affairs/academic_affairs_models.dart';
 import '../../apps/academic_calendar/academic_calendar_models.dart';
 import '../../apps/academic_calendar/academic_calendar_service.dart';
@@ -25,13 +26,18 @@ Future<List<RecentScheduleDay>> loadRecentScheduleDays(
   Future<PublicHolidaySnapshot?> Function(DateTime start, DateTime end)?
   readPublicHolidays,
   RecentScheduleRepository? repository,
+  ReadCancellation? readCancellation,
   void Function(Object)? onAcademicFailure,
 }) async {
   final auth = HostAuthState.snapshot;
   final owner = auth.value;
   final store = repository ?? RecentScheduleRepository.instance;
-  final window = await store.read(accountKey);
-  final scheduleStore = AcademicScheduleStore();
+  readCancellation?.check();
+  final window = readCancellation == null
+      ? await store.read(accountKey)
+      : await store.readCancellable(accountKey, readCancellation);
+  readCancellation?.check();
+  final scheduleStore = AcademicScheduleStore(readCancellation: readCancellation);
   AcademicPersonalSchedule? academic;
   CurrentTeachingWeek? week;
   TeachingSchedule? teaching;
@@ -51,6 +57,7 @@ Future<List<RecentScheduleDay>> loadRecentScheduleDays(
       if (normalized.isAfter(maxDate)) maxDate = normalized;
     }
     final cancellation = PublicHolidayReadCancellation();
+    readCancellation?.whenCancelled.then((_) => cancellation.cancel());
     void invalidateOnIdentityChange() {
       if ((owner.accountKey != null && owner.accountKey != accountKey) ||
           auth.value.accountKey != owner.accountKey ||
@@ -74,6 +81,8 @@ Future<List<RecentScheduleDay>> loadRecentScheduleDays(
       );
     } on PublicHolidayReadInterrupted {
       rethrow;
+    } on ReadCancelled {
+      rethrow;
     } catch (error, diagnosticStack) {
       AppLogger.error(error, stackTrace: diagnosticStack);
       // Public holiday unavailability must not block or hide schedule layers.
@@ -81,8 +90,10 @@ Future<List<RecentScheduleDay>> loadRecentScheduleDays(
       auth.removeListener(invalidateOnIdentityChange);
     }
     try {
+      readCancellation?.check();
       academic = await (readSchedule ??
           scheduleStore.readCachedCurrentSchedule)(accountKey);
+      readCancellation?.check();
       if (academic != null) {
         if (readUserEdits != null) {
           userEdits = await readUserEdits(accountKey, academic.semesterId);
@@ -92,27 +103,32 @@ Future<List<RecentScheduleDay>> loadRecentScheduleDays(
             academic.semesterId,
           );
         }
+        readCancellation?.check();
         final hasUncoveredDate = dates.any(
           (date) => window?.covers(date) != true,
         );
         if (hasUncoveredDate && readTeachingWeek != null) {
           week = await readTeachingWeek(accountKey);
         } else {
-          final calendarService = AcademicCalendarService();
+          final calendarService = AcademicCalendarService(cancellation: readCancellation);
           if (hasUncoveredDate) {
             final calendar = await calendarService.fetchCurrentCalendarState();
             week = calendar.teachingWeek;
           }
           try {
+            readCancellation?.check();
             cachedCalendar = await calendarService
                 .readCachedCalendarForSemester(
                   accountKey,
                   academic.semesterLabel,
                 );
+          } on ReadCancelled {
+            rethrow;
           } catch (diagnosticError, diagnosticStack) {
             AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
             // A missing local calendar must not discard a valid dated window.
           }
+          readCancellation?.check();
           if (!hasUncoveredDate) {
             final termStart =
                 cachedCalendar?.term.startDate ??
@@ -130,18 +146,22 @@ Future<List<RecentScheduleDay>> loadRecentScheduleDays(
             }
           }
         }
+        readCancellation?.check();
         teaching = teachingScheduleFor(
           await (readMode ?? (_) => campusSettingsService.scheduleModeFor())(
             accountKey,
           ),
         );
       }
+    } on ReadCancelled {
+      rethrow;
     } catch (error, diagnosticStack) {
       AppLogger.error(error, stackTrace: diagnosticStack);
       onAcademicFailure?.call(error);
       // An unavailable academic fallback must not hide covered ROOMIS days.
     }
   }
+  readCancellation?.check();
   return [
     for (final date in dates)
       resolveRecentScheduleDay(

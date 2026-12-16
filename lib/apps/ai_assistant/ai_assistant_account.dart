@@ -2,18 +2,22 @@ import 'package:flutter/material.dart';
 
 import '../../capabilities/accounts/account_provider.dart';
 import '../../capabilities/chat_demo/chat_demo_brand.dart';
+import '../../capabilities/yui_query/registry.dart';
 import '../../pages/deepseek_api_settings_page.dart';
 import '../../services/deepseek_api_settings_service.dart';
 
 /// 注册到统一账号管理页的 DeepSeek API 账号项。
 class DeepSeekAccountProvider implements AccountProvider {
-  DeepSeekAccountProvider({DeepSeekApiSettingsService? service})
-    : _serviceOverride = service;
+  DeepSeekAccountProvider({
+    required this.queries,
+    DeepSeekApiSettingsService? service,
+  }) : _serviceOverride = service;
 
   static const String providerId = 'account.deepseek';
   static const String logoutConfirmationMessage =
       '退出后会删除本机保存的 DeepSeek API Key，需重新填写才能继续使用「$askYuiName」，对话记录不受影响。';
 
+  final YuiQueryRegistry queries;
   final DeepSeekApiSettingsService? _serviceOverride;
 
   DeepSeekApiSettingsService get _service =>
@@ -57,7 +61,8 @@ class DeepSeekAccountProvider implements AccountProvider {
   Future<void> open(BuildContext context) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
-        builder: (_) => DeepSeekApiSettingsPage(service: _service),
+        builder:
+            (_) => DeepSeekApiSettingsPage(queries: queries, service: _service),
       ),
     );
   }

@@ -13,6 +13,7 @@ import 'campus_session_store.dart';
 import 'identity_login_encryptor.dart';
 import 'logging/logger.dart';
 import 'failure_classifier.dart';
+import 'read_cancellation.dart';
 import 'saved_login_credential_service.dart';
 import 'scoped_cookie_jar.dart';
 import 'service_endpoints.dart';
@@ -55,6 +56,14 @@ class IdentitySilentLoginResult {
 /// 统一会话探针判定结果。
 enum IdentityProbeStatus { authenticated, unauthenticated, indeterminate }
 
+class _IdentityRecoveryFlight {
+  _IdentityRecoveryFlight({required void Function() onCancel})
+    : cancellation = FlightCancellation(onCancel: onCancel);
+
+  final FlightCancellation cancellation;
+  late final Future<IdentitySilentLoginResult> future;
+}
+
 /// 统一身份静默重登：凭证过期时用已保存的账号密码在后台重新完成 CAS 登录。
 ///
 /// 流程与 CHUAuthSDK 的账密登录一致：
@@ -74,7 +83,7 @@ class IdentitySilentLoginService {
   static const _failureCooldown = Duration(minutes: 2);
   static const _maxRedirects = 12;
 
-  static final Map<String, Future<IdentitySilentLoginResult>> _active = {};
+  static final Map<String, _IdentityRecoveryFlight> _active = {};
   static DateTime? _cooldownUntil;
 
   /// 测试钩子：替换真实 HTTP 登录流程，用于验证状态机。
@@ -91,18 +100,32 @@ class IdentitySilentLoginService {
   /// 尝试静默恢复统一身份会话；并发调用共享同一次尝试。
   static Future<IdentitySilentLoginResult> tryRecover({
     String? accountKey,
+    ReadCancellation? cancellation,
   }) async {
+    cancellation?.check();
     final activeKey = accountKey ?? '';
     final active = _active[activeKey];
-    if (active != null) return active;
-    final future = _recover(accountKey: accountKey);
-    _active[activeKey] = future;
-    try {
-      final result = await future;
-      return result;
-    } finally {
-      if (identical(_active[activeKey], future)) _active.remove(activeKey);
+    if (active != null && !active.cancellation.isCancelled) {
+      return active.cancellation.join(cancellation, active.future);
     }
+    late final _IdentityRecoveryFlight flight;
+    flight = _IdentityRecoveryFlight(
+      onCancel: () {
+        if (identical(_active[activeKey], flight)) _active.remove(activeKey);
+      },
+    );
+    final attachment = flight.cancellation.attach(cancellation);
+    flight.future = _recover(
+      accountKey: accountKey,
+      cancellation: flight.cancellation.token,
+    );
+    flight.future.ignore();
+    _active[activeKey] = flight;
+    flight.future.whenComplete(() {
+      flight.cancellation.complete();
+      if (identical(_active[activeKey], flight)) _active.remove(activeKey);
+    }).ignore();
+    return attachment.awaitResult(flight.future);
   }
 
   /// 测试辅助：重置静态状态。
@@ -179,8 +202,11 @@ class IdentitySilentLoginService {
 
   static Future<IdentitySilentLoginResult> _recover({
     String? accountKey,
+    ReadCancellation? cancellation,
   }) async {
+    cancellation?.check();
     final credential = await SavedLoginCredentialService.read();
+    cancellation?.check();
     if (credential == null) {
       return const IdentitySilentLoginResult(
         IdentityRecoveryOutcome.noSavedCredential,
@@ -196,11 +222,21 @@ class IdentitySilentLoginService {
     IdentitySilentLoginResult result;
     try {
       final runner = debugRunner;
-      result =
-          runner != null
-              ? await runner(credential)
-              : await _runHttpRecovery(credential, accountKey: accountKey);
+      if (runner != null) {
+        final task = runner(credential);
+        result = await (cancellation?.race(task) ?? task);
+      } else {
+        result = await _runHttpRecovery(
+          credential,
+          accountKey: accountKey,
+          cancellation: cancellation,
+        );
+      }
+      cancellation?.check();
+    } on ReadCancelled {
+      rethrow;
     } catch (error, diagnosticStack) {
+      if (cancellation?.isCancelled == true) throw const ReadCancelled();
       AppLogger.error(error, stackTrace: diagnosticStack);
       result = IdentitySilentLoginResult(
         IdentityRecoveryOutcome.networkError,
@@ -285,8 +321,14 @@ class IdentitySilentLoginService {
   static Future<IdentitySilentLoginResult> _runHttpRecovery(
     SavedLoginCredential credential, {
     String? accountKey,
+    ReadCancellation? cancellation,
   }) async {
+    cancellation?.check();
     final client = _newClient();
+    var closed = false;
+    cancellation?.whenCancelled.then((_) {
+      if (!closed) client.close(force: true);
+    }).ignore();
     final jar = ScopedCookieJar();
     final loginUri = Uri.parse(
       '${CampusServiceEndpoints.idsAuthBase}/authserver/login',
@@ -298,8 +340,10 @@ class IdentitySilentLoginService {
         client,
         loginUri,
         jar,
+        cancellation: cancellation,
         onFailure: (reason) => requestFailure = reason,
       );
+      cancellation?.check();
       if (page == null) {
         return IdentitySilentLoginResult(
           IdentityRecoveryOutcome.networkError,
@@ -317,11 +361,17 @@ class IdentitySilentLoginService {
       }
 
       // 2. 验证码预判：需要验证码时静默登录无法完成。
-      if (await _needsCaptcha(client, jar, credential.username)) {
+      if (await _needsCaptcha(
+        client,
+        jar,
+        credential.username,
+        cancellation: cancellation,
+      )) {
         return const IdentitySilentLoginResult(
           IdentityRecoveryOutcome.captchaRequired,
         );
       }
+      cancellation?.check();
 
       // 3. 加密密码并提交账密登录表单。
       final encrypted = IdentityLoginEncryptor.encryptPassword(
@@ -343,8 +393,10 @@ class IdentitySilentLoginService {
         loginUri,
         jar,
         body: body,
+        cancellation: cancellation,
         onFailure: (reason) => requestFailure = reason,
       );
+      cancellation?.check();
       if (postResult == null) {
         return IdentitySilentLoginResult(
           IdentityRecoveryOutcome.networkError,
@@ -376,7 +428,12 @@ class IdentitySilentLoginService {
       }
 
       // 4. 探针确认统一会话有效。
-      final probe = await _probeUnifiedSession(client, jar);
+      final probe = await _probeUnifiedSession(
+        client,
+        jar,
+        cancellation: cancellation,
+      );
+      cancellation?.check();
       if (probe != IdentityProbeStatus.authenticated) {
         return IdentitySilentLoginResult(
           probe == IdentityProbeStatus.unauthenticated
@@ -399,6 +456,7 @@ class IdentitySilentLoginService {
         );
       }
       final account = await AuthService.getCurrentAccount();
+      cancellation?.check();
       if (account == null ||
           (accountKey != null && account.accountKey != accountKey)) {
         return const IdentitySilentLoginResult(
@@ -411,6 +469,7 @@ class IdentitySilentLoginService {
         account.accountKey,
         authCookies,
       );
+      cancellation?.check();
       if (updated == null) {
         return const IdentitySilentLoginResult(
           IdentityRecoveryOutcome.networkError,
@@ -420,6 +479,7 @@ class IdentitySilentLoginService {
       }
       return const IdentitySilentLoginResult(IdentityRecoveryOutcome.success);
     } finally {
+      closed = true;
       client.close(force: true);
     }
   }
@@ -428,10 +488,13 @@ class IdentitySilentLoginService {
     HttpClient client,
     Uri uri,
     ScopedCookieJar jar, {
+    ReadCancellation? cancellation,
     void Function(FailureReason)? onFailure,
   }) async {
     try {
+      cancellation?.check();
       final request = await client.getUrl(uri).timeout(_connectionTimeout);
+      cancellation?.check();
       final cookies = jar.headerFor(uri);
       if (cookies.isNotEmpty) {
         request.headers.set(HttpHeaders.cookieHeader, cookies);
@@ -439,8 +502,10 @@ class IdentitySilentLoginService {
       _setBrowserHeaders(request);
       request.followRedirects = false;
       final response = await request.close().timeout(_requestTimeout);
+      cancellation?.check();
       jar.collect(uri, response);
-      final body = await _readBody(response);
+      final body = await _readBody(response, cancellation: cancellation);
+      cancellation?.check();
       if (response.statusCode != HttpStatus.ok) {
         onFailure?.call(
           classifyHttpFailure(response.statusCode) ??
@@ -449,7 +514,10 @@ class IdentitySilentLoginService {
         return null;
       }
       return body;
+    } on ReadCancelled {
+      rethrow;
     } catch (error, diagnosticStack) {
+      if (cancellation?.isCancelled == true) throw const ReadCancelled();
       AppLogger.error(error, stackTrace: diagnosticStack);
       onFailure?.call(classifyFailure(error));
       return null;
@@ -459,8 +527,10 @@ class IdentitySilentLoginService {
   static Future<bool> _needsCaptcha(
     HttpClient client,
     ScopedCookieJar jar,
-    String username,
-  ) async {
+    String username, {
+    ReadCancellation? cancellation,
+  }) async {
+    cancellation?.check();
     final uri = Uri.parse(
       '${CampusServiceEndpoints.idsAuthBase}/authserver/checkNeedCaptcha.htl',
     ).replace(
@@ -471,6 +541,7 @@ class IdentitySilentLoginService {
     );
     try {
       final request = await client.getUrl(uri).timeout(_connectionTimeout);
+      cancellation?.check();
       final cookies = jar.headerFor(uri);
       if (cookies.isNotEmpty) {
         request.headers.set(HttpHeaders.cookieHeader, cookies);
@@ -478,12 +549,17 @@ class IdentitySilentLoginService {
       _setBrowserHeaders(request);
       request.followRedirects = false;
       final response = await request.close().timeout(_requestTimeout);
+      cancellation?.check();
       jar.collect(uri, response);
-      final body = await _readBody(response);
+      final body = await _readBody(response, cancellation: cancellation);
+      cancellation?.check();
       if (response.statusCode != HttpStatus.ok) return false;
       final decoded = jsonDecode(body);
       return decoded is Map && decoded['isNeed'] == true;
+    } on ReadCancelled {
+      rethrow;
     } catch (diagnosticError, diagnosticStack) {
+      if (cancellation?.isCancelled == true) throw const ReadCancelled();
       AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       // 预判失败不阻断登录尝试，与参考实现一致。
       return false;
@@ -499,12 +575,15 @@ class IdentitySilentLoginService {
     Uri loginUri,
     ScopedCookieJar jar, {
     required String body,
+    ReadCancellation? cancellation,
     void Function(FailureReason)? onFailure,
   }) async {
     try {
+      cancellation?.check();
       final request = await client
           .postUrl(loginUri)
           .timeout(_connectionTimeout);
+      cancellation?.check();
       final cookies = jar.headerFor(loginUri);
       if (cookies.isNotEmpty) {
         request.headers.set(HttpHeaders.cookieHeader, cookies);
@@ -522,9 +601,11 @@ class IdentitySilentLoginService {
 
       var uri = loginUri;
       var response = await request.close().timeout(_requestTimeout);
+      cancellation?.check();
       jar.collect(uri, response);
 
       for (var hop = 0; hop < _maxRedirects; hop++) {
+        cancellation?.check();
         final isRedirect =
             response.statusCode >= HttpStatus.movedPermanently &&
             response.statusCode < HttpStatus.badRequest;
@@ -532,7 +613,8 @@ class IdentitySilentLoginService {
             isRedirect
                 ? response.headers.value(HttpHeaders.locationHeader)
                 : null;
-        final text = await _readBody(response);
+        final text = await _readBody(response, cancellation: cancellation);
+        cancellation?.check();
         final httpFailure = classifyHttpFailure(response.statusCode);
         if (httpFailure != null) onFailure?.call(httpFailure);
         if (!isRedirect || location == null || location.isEmpty) {
@@ -549,7 +631,9 @@ class IdentitySilentLoginService {
           );
         }
         uri = uri.resolve(location);
+        cancellation?.check();
         final next = await client.getUrl(uri).timeout(_connectionTimeout);
+        cancellation?.check();
         final nextCookies = jar.headerFor(uri);
         if (nextCookies.isNotEmpty) {
           next.headers.set(HttpHeaders.cookieHeader, nextCookies);
@@ -557,6 +641,7 @@ class IdentitySilentLoginService {
         _setBrowserHeaders(next);
         next.followRedirects = false;
         response = await next.close().timeout(_requestTimeout);
+        cancellation?.check();
         jar.collect(uri, response);
       }
       final stillLogin = _isIdsLoginPage(uri);
@@ -565,7 +650,10 @@ class IdentitySilentLoginService {
         finalUri: uri,
         failure: stillLogin ? IdentityRecoveryOutcome.networkError : null,
       );
+    } on ReadCancelled {
+      rethrow;
     } catch (error, diagnosticStack) {
+      if (cancellation?.isCancelled == true) throw const ReadCancelled();
       AppLogger.error(error, stackTrace: diagnosticStack);
       onFailure?.call(classifyFailure(error));
       return null;
@@ -577,10 +665,13 @@ class IdentitySilentLoginService {
     HttpClient client,
     ScopedCookieJar jar, {
     void Function(String)? onUid,
+    ReadCancellation? cancellation,
   }) async {
+    cancellation?.check();
     final uri = _probeUri;
     try {
       final request = await client.getUrl(uri).timeout(_connectionTimeout);
+      cancellation?.check();
       final cookies = jar.headerFor(uri);
       if (cookies.isNotEmpty) {
         request.headers.set(HttpHeaders.cookieHeader, cookies);
@@ -588,8 +679,10 @@ class IdentitySilentLoginService {
       _setBrowserHeaders(request);
       request.followRedirects = false;
       final response = await request.close().timeout(_requestTimeout);
+      cancellation?.check();
       jar.collect(uri, response);
-      final body = await _readBody(response);
+      final body = await _readBody(response, cancellation: cancellation);
+      cancellation?.check();
       final probe = classifyProbeResponse(
         statusCode: response.statusCode,
         location: response.headers.value(HttpHeaders.locationHeader),
@@ -614,7 +707,13 @@ class IdentitySilentLoginService {
       // present in a freshly collected CAS cookie set. The authserver index
       // probe validates the same root identity session without depending on
       // that path-specific application session.
-      final secondary = await _probeAuthServerIndex(client, jar);
+      cancellation?.check();
+      final secondary = await _probeAuthServerIndex(
+        client,
+        jar,
+        cancellation: cancellation,
+      );
+      cancellation?.check();
       AppLogger.info(
         <Object?>[
           'identity.silent_login.probe_index',
@@ -623,7 +722,10 @@ class IdentitySilentLoginService {
         ].join(' | '),
       );
       return combineProbeStatuses(primary: probe, secondary: secondary);
+    } on ReadCancelled {
+      rethrow;
     } catch (diagnosticError, diagnosticStack) {
+      if (cancellation?.isCancelled == true) throw const ReadCancelled();
       AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       return IdentityProbeStatus.indeterminate;
     }
@@ -640,11 +742,14 @@ class IdentitySilentLoginService {
   /// 二级探针：统一身份根会话有效时，`index.do` 会跳转到个人中心。
   static Future<IdentityProbeStatus> _probeAuthServerIndex(
     HttpClient client,
-    ScopedCookieJar jar,
-  ) async {
+    ScopedCookieJar jar, {
+    ReadCancellation? cancellation,
+  }) async {
+    cancellation?.check();
     final uri = _authServerIndexUri;
     try {
       final request = await client.getUrl(uri).timeout(_connectionTimeout);
+      cancellation?.check();
       final cookies = jar.headerFor(uri);
       if (cookies.isNotEmpty) {
         request.headers.set(HttpHeaders.cookieHeader, cookies);
@@ -652,9 +757,11 @@ class IdentitySilentLoginService {
       _setBrowserHeaders(request);
       request.followRedirects = false;
       final response = await request.close().timeout(_requestTimeout);
+      cancellation?.check();
       jar.collect(uri, response);
       final location = response.headers.value(HttpHeaders.locationHeader);
       await response.drain<void>();
+      cancellation?.check();
       AppLogger.info(
         <Object?>[
           'identity.silent_login.probe_index_response',
@@ -670,7 +777,10 @@ class IdentitySilentLoginService {
         statusCode: response.statusCode,
         location: location,
       );
+    } on ReadCancelled {
+      rethrow;
     } catch (diagnosticError, diagnosticStack) {
+      if (cancellation?.isCancelled == true) throw const ReadCancelled();
       AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       return IdentityProbeStatus.indeterminate;
     }
@@ -867,17 +977,27 @@ class IdentitySilentLoginService {
         .join('&');
   }
 
-  static Future<String> _readBody(HttpClientResponse response) async {
+  static Future<String> _readBody(
+    HttpClientResponse response, {
+    ReadCancellation? cancellation,
+  }) async {
     try {
-      return await response
+      cancellation?.check();
+      final body = await response
           .transform(utf8.decoder)
           .join()
           .timeout(_requestTimeout);
+      cancellation?.check();
+      return body;
+    } on ReadCancelled {
+      rethrow;
     } on HttpException catch (diagnosticError, diagnosticStack) {
+      if (cancellation?.isCancelled == true) throw const ReadCancelled();
       AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       // 部分校园服务会提前关闭响应体；已收集的 Cookie 仍然有效。
       return '';
     } on TimeoutException catch (diagnosticError, diagnosticStack) {
+      if (cancellation?.isCancelled == true) throw const ReadCancelled();
       AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       return '';
     }

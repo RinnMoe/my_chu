@@ -20,6 +20,7 @@ import 'oidc_code_session.dart';
 import 'json_token_session.dart';
 import 'network_self_service_auth_service.dart';
 import 'persistent_campus_cookie_jar.dart';
+import 'read_cancellation.dart';
 import 'scoped_cookie_jar.dart';
 import 'session_artifact_store.dart';
 import 'session_materialization.dart';
@@ -116,8 +117,20 @@ class _CredentialPersistenceResult {
 /// so a late waiter of an older flight can never corrupt a newer flight that
 /// happens to reuse the same key.
 class _ServiceRefreshFlight {
+  _ServiceRefreshFlight({required void Function() onCancel})
+    : cancellation = FlightCancellation(onCancel: onCancel);
+
+  final FlightCancellation cancellation;
   late final Future<CampusServiceSession?> future;
   int waiters = 0;
+}
+
+class _ServiceUrlRefreshFlight {
+  _ServiceUrlRefreshFlight({required void Function() onCancel})
+    : cancellation = FlightCancellation(onCancel: onCancel);
+
+  final FlightCancellation cancellation;
+  late final Future<CampusServiceSession?> future;
 }
 
 /// Signals that a service generation changed while a WebView lease was being
@@ -151,8 +164,7 @@ class CampusSessionService {
   static const _serviceExchangeCooldown = Duration(minutes: 2);
 
   static final Map<String, _ServiceRefreshFlight> _refreshes = {};
-  static final Map<String, Future<(CampusServiceSession?, bool)>>
-  _serviceRefreshes = {};
+  static final Map<String, _ServiceUrlRefreshFlight> _serviceRefreshes = {};
 
   /// Test seam for exercising guarded service persistence and exact WebView
   /// exchange paths without depending on a live campus endpoint. The returned
@@ -262,9 +274,12 @@ class CampusSessionService {
     CampusServiceId serviceId, {
     bool forceRefresh = false,
     Account? forAccount,
+    ReadCancellation? cancellation,
   }) async {
+    cancellation?.check();
     HostAuthState.requireRequestsAllowed();
     final account = forAccount ?? await AuthService.getCurrentAccount();
+    cancellation?.check();
     if (account == null) return null;
     var sessionRevision = AuthService.sessionRevision;
     // Cache reuse is keyed on the identity generation instead of the runtime
@@ -275,6 +290,7 @@ class CampusSessionService {
     final definition = CampusServiceEndpoints.definitionFor(serviceId);
     if (definition == null) return null;
     var store = await CampusSessionStore.open(accountKey: account.accountKey);
+    cancellation?.check();
     var fence = _captureServiceFence(
       store: store,
       definition: definition,
@@ -284,8 +300,12 @@ class CampusSessionService {
     final usesSavedIdentityPassword =
         definition.authentication is SavedIdentityPasswordAuthentication;
     final beforeCacheRead = beforeCacheReadOverride;
-    if (beforeCacheRead != null) await beforeCacheRead();
+    if (beforeCacheRead != null) {
+      await (cancellation?.race(beforeCacheRead()) ?? beforeCacheRead());
+      cancellation?.check();
+    }
     final cached = await _cachedFromSessionStore(account.accountKey, serviceId);
+    cancellation?.check();
     final storeCached = cached.session;
     // 刷新窗口优先按本进程的换票时间计算；冷启动没有这条内存记录，改用持久
     // 会话的物化时间，仍在窗口内的会话可以直接复用。取不到任何时间时不判定
@@ -298,13 +318,17 @@ class CampusSessionService {
           materializedAt: cached.materializedAt,
           now: DateTime.now(),
         );
-    Future<CampusServiceSession?> cachedPolicyFallback() async {
+    Future<CampusServiceSession?> cachedPolicyFallback({
+      ReadCancellation? token,
+    }) async {
+      token?.check();
       if (!policyRefreshDue ||
           storeCached == null ||
           AuthService.identityRevision != identityRevision) {
         return null;
       }
       final latest = await AuthService.getCurrentAccount();
+      token?.check();
       if (latest == null ||
           latest.accountKey != account.accountKey ||
           !fence.identityIsCurrent(currentAccountKey: latest.accountKey)) {
@@ -323,53 +347,74 @@ class CampusSessionService {
     }
     if (serviceId == CampusServices.unifiedIdentity) {
       if (storeCached != null) return storeCached;
-      if (!await _recoverIdentitySession(account.accountKey)) return null;
+      if (!await _recoverIdentitySession(
+        account.accountKey,
+        cancellation: cancellation,
+      )) {
+        return null;
+      }
+      cancellation?.check();
       final recoveredAccount = await AuthService.getCurrentAccount();
+      cancellation?.check();
       if (recoveredAccount == null ||
           recoveredAccount.accountKey != account.accountKey) {
         return null;
       }
-      return (await _cachedFromSessionStore(
-        recoveredAccount.accountKey,
-        serviceId,
-      )).session;
+      final recoveredSession =
+          (await _cachedFromSessionStore(
+            recoveredAccount.accountKey,
+            serviceId,
+          )).session;
+      cancellation?.check();
+      return recoveredSession;
     }
 
     final flightKey = '$key:${fence.identityFingerprint(identityRevision)}';
     if (!forceRefresh &&
         !usesSavedIdentityPassword &&
         _exchangeCooldowns.isBlocked(key)) {
-      return cachedPolicyFallback();
+      return cachedPolicyFallback(token: cancellation);
     }
     final pending = _refreshes[flightKey];
-    if (pending != null) {
+    if (pending != null && !pending.cancellation.isCancelled) {
+      cancellation?.check();
       // A waiter that arrives after the shared flight already decided whether
       // to retry can still inherit its null; the next request starts a fresh
       // flight under the current revision.
       pending.waiters++;
       try {
-        return await pending.future;
+        return await pending.cancellation.join(cancellation, pending.future);
       } finally {
         pending.waiters--;
       }
     }
 
     Future<CampusServiceSession?> recover(_ServiceRefreshFlight flight) async {
+      final token = flight.cancellation.token;
+      token.check();
       var (credential, authExpired) = await _refresh(
         account,
         serviceId,
         fence: fence,
+        cancellation: token,
       );
+      token.check();
       // 换票失败且统一身份会话已过期：优先用已保存账号密码静默重登，
       // 成功后重跑一次目标服务换票；失败由宿主引导手动重新登录。
       if (credential == null && authExpired) {
-        if (await _recoverIdentitySession(account.accountKey)) {
+        if (await _recoverIdentitySession(
+          account.accountKey,
+          cancellation: token,
+        )) {
+          token.check();
           sessionRevision = AuthService.sessionRevision;
           final recovered = await AuthService.getCurrentAccount();
+          token.check();
           if (recovered != null && recovered.accountKey == account.accountKey) {
             store = await CampusSessionStore.open(
               accountKey: recovered.accountKey,
             );
+            token.check();
             fence = _captureServiceFence(
               store: store,
               definition: definition,
@@ -379,7 +424,9 @@ class CampusSessionService {
               recovered,
               serviceId,
               fence: fence,
+              cancellation: token,
             );
+            token.check();
           }
         }
       }
@@ -398,12 +445,15 @@ class CampusSessionService {
             currentAccountKey: account.accountKey,
             currentSessionRevision: AuthService.sessionRevision,
           )) {
+        token.check();
         final latest = await AuthService.getCurrentAccount();
+        token.check();
         if (latest != null &&
             latest.accountKey == account.accountKey &&
             AuthService.identityRevision == identityRevision) {
           sessionRevision = AuthService.sessionRevision;
           store = await CampusSessionStore.open(accountKey: account.accountKey);
+          token.check();
           fence = _captureServiceFence(
             store: store,
             definition: definition,
@@ -413,13 +463,16 @@ class CampusSessionService {
             account,
             serviceId,
             fence: fence,
+            cancellation: token,
           );
+          token.check();
         }
       }
       if (credential != null) {
         _exchangeCooldowns.clear(key);
         _lastExchangeAt[key] = DateTime.now();
         final latest = await AuthService.getCurrentAccount();
+        token.check();
         if (latest == null ||
             latest.accountKey != account.accountKey ||
             !fence.isCurrent(
@@ -430,6 +483,7 @@ class CampusSessionService {
         }
       } else if (!usesSavedIdentityPassword && !authExpired) {
         final latest = await AuthService.getCurrentAccount();
+        token.check();
         if (latest != null &&
             latest.accountKey == account.accountKey &&
             fence.isCurrent(
@@ -440,7 +494,7 @@ class CampusSessionService {
         }
       }
       if (credential == null && !authExpired) {
-        final fallback = await cachedPolicyFallback();
+        final fallback = await cachedPolicyFallback(token: token);
         if (fallback == null) return null;
         // A scheduled refresh is best-effort. Keep the prior materialization
         // available for its normal auth-failure handling when the refresh
@@ -451,17 +505,26 @@ class CampusSessionService {
     }
 
     // Share the complete exchange + root recovery + guarded commit transaction.
-    final flight = _ServiceRefreshFlight();
+    late final _ServiceRefreshFlight flight;
+    flight = _ServiceRefreshFlight(
+      onCancel: () {
+        if (identical(_refreshes[flightKey], flight)) {
+          _refreshes.remove(flightKey);
+        }
+      },
+    );
+    final attachment = flight.cancellation.attach(cancellation);
     final refresh = recover(flight);
+    refresh.ignore();
     flight.future = refresh;
     _refreshes[flightKey] = flight;
-    try {
-      return await refresh;
-    } finally {
+    refresh.whenComplete(() {
+      flight.cancellation.complete();
       if (identical(_refreshes[flightKey], flight)) {
         _refreshes.remove(flightKey);
       }
-    }
+    }).ignore();
+    return attachment.awaitResult(refresh);
   }
 
   /// 最近一次成功换取目标服务凭证的时间；未换过或换票失败时返回 null。
@@ -883,16 +946,21 @@ class CampusSessionService {
     Account account,
     CampusServiceId serviceId, {
     required SessionRuntimeFence fence,
+    ReadCancellation? cancellation,
   }) async {
+    cancellation?.check();
     final store = await CampusSessionStore.open(accountKey: account.accountKey);
+    cancellation?.check();
     final definition = CampusServiceEndpoints.definitionFor(serviceId);
     if (definition == null) return (null, false);
 
     if (definition.authentication case SavedIdentityPasswordAuthentication()) {
-      final local = await NetworkSelfServiceAuthService.acquire(
+      final localTask = NetworkSelfServiceAuthService.acquire(
         account,
         fence: fence,
       );
+      final local = await (cancellation?.race(localTask) ?? localTask);
+      cancellation?.check();
       if (local == null || !_credentialFenceIsCurrent(fence, store)) {
         return (null, false);
       }
@@ -903,6 +971,7 @@ class CampusSessionService {
         session: session,
         fence: fence,
       );
+      cancellation?.check();
       if (!committed.committed) return (null, false);
       AppLogger.info('${serviceId.value} 本地服务会话已建立并保存');
       return (
@@ -914,14 +983,26 @@ class CampusSessionService {
     }
 
     final storedAuthCookies = await store.rootCookieHeader();
+    cancellation?.check();
     final authCookies = storedAuthCookies;
     if (authCookies.isEmpty) return (null, true);
     final materializer = definition.sessionMaterializer;
     if (materializer case CustomPostSsoBootstrap()) {
+      Future<(CampusServiceSession?, bool)> runExchange() {
+        final override = exchangeOverride;
+        return override != null
+            ? override(account, definition, authCookies)
+            : _exchangeMobileCampusCredential(
+              account,
+              fence: fence,
+              cancellation: cancellation,
+            );
+      }
+
+      final exchangeTask = runExchange();
       final (CampusServiceSession? credential, bool authExpired) =
-          exchangeOverride != null
-              ? await exchangeOverride!(account, definition, authCookies)
-              : await _exchangeMobileCampusCredential(account, fence: fence);
+          await (cancellation?.race(exchangeTask) ?? exchangeTask);
+      cancellation?.check();
       if (credential == null) return (null, authExpired);
       final token = credential.headers['token'];
       if (token == null || token.isEmpty) return (null, false);
@@ -934,6 +1015,7 @@ class CampusSessionService {
         session: credential,
         fence: fence,
       );
+      cancellation?.check();
       if (!committed.committed) return (null, false);
       AppLogger.info('移动校园 token 已换取并保存');
       return (
@@ -944,20 +1026,44 @@ class CampusSessionService {
       );
     }
 
+    Future<(CampusServiceSession?, bool)> runServiceExchange() {
+      final override = exchangeOverride;
+      if (override != null) {
+        return override(account, definition, authCookies);
+      }
+      if (materializer is OidcCodeMaterializer) {
+        return _exchangeOidcCodeSession(
+          definition,
+          materializer,
+          authCookies,
+          cancellation: cancellation,
+        );
+      }
+      if (materializer.tokenMaterializer is TokenFromJson) {
+        return _exchangeJsonTokenSession(
+          definition,
+          store,
+          authCookies,
+          cancellation: cancellation,
+        );
+      }
+      if (materializer.containsWebViewSessionMaterializer) {
+        return _exchangeQualityAssuranceSession(
+          authCookies,
+          cancellation: cancellation,
+        );
+      }
+      return _exchangeFederatedSessionWithState(
+        definition,
+        authCookies,
+        cancellation: cancellation,
+      );
+    }
+
+    final exchangeTask = runServiceExchange();
     final (CampusServiceSession? session, bool authExpired) =
-        exchangeOverride != null
-            ? await exchangeOverride!(account, definition, authCookies)
-            : materializer is OidcCodeMaterializer
-            ? await _exchangeOidcCodeSession(
-              definition,
-              materializer,
-              authCookies,
-            )
-            : materializer.tokenMaterializer is TokenFromJson
-            ? await _exchangeJsonTokenSession(definition, store, authCookies)
-            : materializer.containsWebViewSessionMaterializer
-            ? await _exchangeQualityAssuranceSession(authCookies)
-            : await _exchangeFederatedSessionWithState(definition, authCookies);
+        await (cancellation?.race(exchangeTask) ?? exchangeTask);
+    cancellation?.check();
     if (session == null) return (null, authExpired);
 
     if (materializer.containsWebViewSessionMaterializer) {
@@ -1017,9 +1123,16 @@ class CampusSessionService {
   static Future<(CampusServiceSession?, bool)> _exchangeOidcCodeSession(
     CampusServiceDefinition definition,
     OidcCodeMaterializer policy,
-    String cookies,
-  ) async {
-    final result = await OidcCodeSession.acquire(definition, policy, cookies);
+    String cookies, {
+    ReadCancellation? cancellation,
+  }) async {
+    final result = await OidcCodeSession.acquire(
+      definition,
+      policy,
+      cookies,
+      cancellation: cancellation,
+    );
+    cancellation?.check();
     return (
       result.token == null
           ? null
@@ -1034,8 +1147,10 @@ class CampusSessionService {
   static Future<(CampusServiceSession?, bool)> _exchangeJsonTokenSession(
     CampusServiceDefinition definition,
     CampusSessionStore store,
-    String rootCookies,
-  ) async {
+    String rootCookies, {
+    ReadCancellation? cancellation,
+  }) async {
+    cancellation?.check();
     final policy =
         definition.sessionMaterializer.tokenMaterializer as TokenFromJson;
     final cookies = await store
@@ -1044,12 +1159,15 @@ class CampusSessionService {
           scope: definition.scopeFor(definition.seedUri),
         )
         .headerFor(policy.tokenUri);
+    cancellation?.check();
     final result = await JsonTokenSession.acquire(
       definition,
       policy,
       rootCookies,
       serviceCookies: cookies,
+      cancellation: cancellation,
     );
+    cancellation?.check();
     return (
       result.token == null
           ? null
@@ -1250,14 +1368,17 @@ class CampusSessionService {
   static Future<(CampusServiceSession?, bool)>
   _exchangeFederatedSessionWithState(
     CampusServiceDefinition definition,
-    String authCookies,
-  ) async {
+    String authCookies, {
+    ReadCancellation? cancellation,
+  }) async {
     final result = await _exchangeRedirects(
       definition.startUri,
       authCookies,
       CampusServiceEndpoints.labelFor(definition.id),
       definition: definition,
+      cancellation: cancellation,
     );
+    cancellation?.check();
     // A service can issue a preliminary session cookie before redirecting to
     // CAS. It is not an authenticated credential when the chain ultimately
     // stops at the unified-identity login page.
@@ -1294,10 +1415,12 @@ class CampusSessionService {
       result.jar,
       cookies,
       headers: headers,
+      cancellation: cancellation,
     )) {
       _recordExchangeFailure(definition, 'validation_failed');
       return (null, false);
     }
+    cancellation?.check();
     return (session, false);
   }
 
@@ -1315,8 +1438,9 @@ class CampusSessionService {
   /// userToken 由服务端签发，底层只跟随重定向并捕获最终 URL（含 fragment）
   /// 交给认证 WebView；SPA 再用 userToken 调 `cas/doLogin` 完成登录。
   static Future<(CampusServiceSession?, bool)> _exchangeQualityAssuranceSession(
-    String authCookies,
-  ) async {
+    String authCookies, {
+    ReadCancellation? cancellation,
+  }) async {
     final definition = CampusServiceEndpoints.definitionFor(
       CampusServices.qualityAssurance,
     );
@@ -1326,7 +1450,9 @@ class CampusSessionService {
       authCookies,
       CampusServiceEndpoints.labelFor(definition.id),
       definition: definition,
+      cancellation: cancellation,
     );
+    cancellation?.check();
     final finalUri = result.finalUri;
     final url = finalUri?.toString() ?? '';
     if (!url.contains('caslogin') || !url.contains('userToken')) {
@@ -1347,9 +1473,13 @@ class CampusSessionService {
   static Future<(CampusServiceSession?, bool)> _exchangeMobileCampusCredential(
     Account account, {
     required SessionRuntimeFence fence,
+    ReadCancellation? cancellation,
   }) async {
+    cancellation?.check();
     final store = await CampusSessionStore.open(accountKey: account.accountKey);
+    cancellation?.check();
     final storedAuthCookies = await store.rootCookieHeader();
+    cancellation?.check();
     final authCookies = storedAuthCookies;
     if (authCookies.isEmpty) return (null, false);
     final redirectResult = await _exchangeRedirects(
@@ -1357,7 +1487,9 @@ class CampusSessionService {
       authCookies,
       '移动校园移动授权',
       definition: null,
+      cancellation: cancellation,
     );
+    cancellation?.check();
     if (redirectResult.endedAtIdsLogin) return (null, true);
     final mobileCode = mobileCampusCodeFrom(redirectResult.finalUri);
     if (mobileCode == null || mobileCode.isEmpty) {
@@ -1366,13 +1498,20 @@ class CampusSessionService {
     }
 
     final client = _newClient();
+    var closed = false;
+    cancellation?.whenCancelled.then((_) {
+      if (!closed) client.close(force: true);
+    }).ignore();
     try {
+      cancellation?.check();
       final wmaResponse = await _postMobileCampusForm(
         client,
         CampusServiceEndpoints.mobileCampusWmaLoginUri,
         {'mobileCode': mobileCode},
         '移动校园 WMA 登录',
+        cancellation: cancellation,
       );
+      cancellation?.check();
       if (wmaResponse == null) return (null, false);
       final appToken = wmaResponse['appToken'];
       if (appToken is! List || appToken.length != 2) {
@@ -1380,6 +1519,7 @@ class CampusSessionService {
         return (null, false);
       }
       final wmaToken = mobileCampusTokenFromParts(appToken);
+      cancellation?.check();
       final verifyResponse = await _postMobileCampusJson(
         client,
         CampusServiceEndpoints.mobileCampusVerifyUri,
@@ -1393,14 +1533,21 @@ class CampusSessionService {
           'openId': null,
         }),
         label: '移动校园 SDK 校验',
+        cancellation: cancellation,
       );
+      cancellation?.check();
       if (verifyResponse == null ||
           verifyResponse['isValid'] != true ||
           verifyResponse['msgState'] != 1) {
         AppLogger.warn('移动校园 SDK 校验未通过');
         return (null, false);
       }
-      final uuId = await _mobileCampusUuId(account, fence: fence);
+      final uuId = await _mobileCampusUuId(
+        account,
+        fence: fence,
+        cancellation: cancellation,
+      );
+      cancellation?.check();
       if (uuId == null) return (null, false);
 
       final skipLoginBody = MobileCampusRequestSigner.signedBody({
@@ -1410,13 +1557,16 @@ class CampusSessionService {
         'client': null,
         'openId': null,
       });
+      cancellation?.check();
       final skipLoginResponse = await _postMobileCampusJson(
         client,
         CampusServiceEndpoints.mobileCampusSkipLoginUri,
         skipLoginBody,
         headers: {'token': wmaToken},
         label: '移动校园 skipLogin',
+        cancellation: cancellation,
       );
+      cancellation?.check();
       if (skipLoginResponse == null) return (null, false);
       final token = skipLoginResponse['token'];
       if (token is! List || token.length != 2) {
@@ -1427,11 +1577,13 @@ class CampusSessionService {
       if (joinedToken.isEmpty) return (null, false);
       final mobileUserId = mobileCampusUserIdFrom(skipLoginResponse);
       if (mobileUserId != null) {
+        cancellation?.check();
         final updated = await AuthService.patchAccount(
           account.accountKey,
           (latest) => latest.copyWith(mobileCampusUserId: mobileUserId),
           expectedRevision: fence.sessionRevision,
         );
+        cancellation?.check();
         if (updated == null) {
           AppLogger.warn('移动校园 userId 保存失败，用户资料接口将回退门户');
         }
@@ -1441,6 +1593,7 @@ class CampusSessionService {
         false,
       );
     } finally {
+      closed = true;
       client.close(force: true);
     }
   }
@@ -1473,7 +1626,9 @@ class CampusSessionService {
   static Future<String?> _mobileCampusUuId(
     Account account, {
     required SessionRuntimeFence fence,
+    ReadCancellation? cancellation,
   }) async {
+    cancellation?.check();
     final existing = account.mobileCampusUuId;
     if (existing != null && RegExp(r'^[0-9a-fA-F]{16}$').hasMatch(existing)) {
       return existing;
@@ -1487,6 +1642,7 @@ class CampusSessionService {
       (latest) => latest.copyWith(mobileCampusUuId: generated),
       expectedRevision: fence.sessionRevision,
     );
+    cancellation?.check();
     if (updated == null) return null;
     if (!fence.isCurrent(
       currentAccountKey: account.accountKey,
@@ -1505,10 +1661,13 @@ class CampusSessionService {
     HttpClient client,
     Uri uri,
     Map<String, String> form,
-    String label,
-  ) async {
+    String label, {
+    ReadCancellation? cancellation,
+  }) async {
     try {
+      cancellation?.check();
       final request = await client.postUrl(uri).timeout(_connectionTimeout);
+      cancellation?.check();
       _setMobileCampusHeaders(request);
       request.headers.contentType = ContentType(
         'application',
@@ -1524,8 +1683,15 @@ class CampusSessionService {
             )
             .join('&'),
       );
-      return await _readMobileCampusJson(request, label);
+      return await _readMobileCampusJson(
+        request,
+        label,
+        cancellation: cancellation,
+      );
+    } on ReadCancelled {
+      rethrow;
     } catch (error, diagnosticStack) {
+      if (cancellation?.isCancelled == true) throw const ReadCancelled();
       AppLogger.error(
         error,
         stackTrace: diagnosticStack,
@@ -1541,9 +1707,12 @@ class CampusSessionService {
     Map<String, Object?> body, {
     Map<String, String>? headers,
     required String label,
+    ReadCancellation? cancellation,
   }) async {
     try {
+      cancellation?.check();
       final request = await client.postUrl(uri).timeout(_connectionTimeout);
+      cancellation?.check();
       _setMobileCampusHeaders(request);
       if (headers != null) {
         for (final entry in headers.entries) {
@@ -1552,8 +1721,15 @@ class CampusSessionService {
       }
       request.headers.contentType = ContentType.json;
       request.write(jsonEncode(body));
-      return await _readMobileCampusJson(request, label);
+      return await _readMobileCampusJson(
+        request,
+        label,
+        cancellation: cancellation,
+      );
+    } on ReadCancelled {
+      rethrow;
     } catch (error, diagnosticStack) {
+      if (cancellation?.isCancelled == true) throw const ReadCancelled();
       AppLogger.error(
         error,
         stackTrace: diagnosticStack,
@@ -1571,14 +1747,18 @@ class CampusSessionService {
 
   static Future<Map<String, dynamic>?> _readMobileCampusJson(
     HttpClientRequest request,
-    String label,
-  ) async {
+    String label, {
+    ReadCancellation? cancellation,
+  }) async {
     try {
+      cancellation?.check();
       final response = await request.close().timeout(_requestTimeout);
+      cancellation?.check();
       final body = await response
           .transform(utf8.decoder)
           .join()
           .timeout(_requestTimeout);
+      cancellation?.check();
       if (response.statusCode != HttpStatus.ok) {
         AppLogger.warn('$label 返回 HTTP ${response.statusCode}');
         return null;
@@ -1586,7 +1766,10 @@ class CampusSessionService {
       final decoded = jsonDecode(body);
       if (decoded is! Map) return null;
       return Map<String, dynamic>.from(decoded);
+    } on ReadCancelled {
+      rethrow;
     } on TimeoutException catch (diagnosticError, diagnosticStack) {
+      if (cancellation?.isCancelled == true) throw const ReadCancelled();
       AppLogger.error(
         diagnosticError,
         stackTrace: diagnosticStack,
@@ -1594,6 +1777,7 @@ class CampusSessionService {
       );
       return null;
     } on HttpException catch (diagnosticError, diagnosticStack) {
+      if (cancellation?.isCancelled == true) throw const ReadCancelled();
       AppLogger.error(
         diagnosticError,
         stackTrace: diagnosticStack,
@@ -1601,6 +1785,7 @@ class CampusSessionService {
       );
       return null;
     } on FormatException catch (diagnosticError, diagnosticStack) {
+      if (cancellation?.isCancelled == true) throw const ReadCancelled();
       AppLogger.error(
         diagnosticError,
         stackTrace: diagnosticStack,
@@ -1616,12 +1801,14 @@ class CampusSessionService {
     ScopedCookieJar jar,
     String cookies, {
     Map<String, String> headers = const <String, String>{},
+    ReadCancellation? cancellation,
   }) => _validatePolicy(
     definition.validationPolicy,
     definition,
     jar,
     cookies,
     headers: headers,
+    cancellation: cancellation,
   );
 
   static Future<bool> _validatePolicy(
@@ -1630,7 +1817,9 @@ class CampusSessionService {
     ScopedCookieJar jar,
     String cookies, {
     required Map<String, String> headers,
+    ReadCancellation? cancellation,
   }) async {
+    cancellation?.check();
     switch (policy) {
       case NoValidationPolicy():
         return true;
@@ -1638,11 +1827,16 @@ class CampusSessionService {
         final validationUri = definition.validationUri;
         return validationUri == null
             ? true
-            : _isGet200(validationUri, cookies, headers: headers);
+            : _isGet200(
+              validationUri,
+              cookies,
+              headers: headers,
+              cancellation: cancellation,
+            );
       case CampusHomeValidation():
         final session = jar.valueFor(definition.seedUri, 'JWSESSION');
         if (session == null || session.isEmpty) return false;
-        return _isCampusSessionValid(session);
+        return _isCampusSessionValid(session, cancellation: cancellation);
       case CompositeValidationPolicy(:final policies):
         for (final child in policies) {
           if (!await _validatePolicy(
@@ -1651,6 +1845,7 @@ class CampusSessionService {
             jar,
             cookies,
             headers: headers,
+            cancellation: cancellation,
           )) {
             return false;
           }
@@ -1705,10 +1900,12 @@ class CampusSessionService {
     Uri serviceUri, {
     required String label,
     bool forceRefresh = false,
+    ReadCancellation? cancellation,
   }) => _exchangeServiceSessionForDefinition(
     serviceUri,
     label: label,
     forceRefresh: forceRefresh,
+    cancellation: cancellation,
   );
 
   static Future<CampusServiceSession?> _exchangeServiceSessionForDefinition(
@@ -1716,22 +1913,36 @@ class CampusSessionService {
     required String label,
     bool forceRefresh = false,
     CampusServiceDefinition? definitionOverride,
+    ReadCancellation? cancellation,
   }) async {
+    cancellation?.check();
     var account = await AuthService.getCurrentAccount();
+    cancellation?.check();
     if (account == null) return null;
     var store = await CampusSessionStore.open(accountKey: account.accountKey);
+    cancellation?.check();
     var storedAuthCookies = await store.rootCookieHeader();
+    cancellation?.check();
     var authCookies = storedAuthCookies;
     if (authCookies.isEmpty) {
-      if (!await _recoverIdentitySession(account.accountKey)) return null;
+      if (!await _recoverIdentitySession(
+        account.accountKey,
+        cancellation: cancellation,
+      )) {
+        return null;
+      }
+      cancellation?.check();
       final recoveredAccount = await AuthService.getCurrentAccount();
+      cancellation?.check();
       if (recoveredAccount == null ||
           recoveredAccount.accountKey != account.accountKey) {
         return null;
       }
       account = recoveredAccount;
       store = await CampusSessionStore.open(accountKey: account.accountKey);
+      cancellation?.check();
       storedAuthCookies = await store.rootCookieHeader();
+      cancellation?.check();
       authCookies = storedAuthCookies;
       if (authCookies.isEmpty) return null;
     }
@@ -1760,80 +1971,118 @@ class CampusSessionService {
     final flightKey = '$key:${exchangeFence.fingerprint}';
     if (!forceRefresh && _serviceExchangeCooldowns.isBlocked(key)) return null;
     final pending = _serviceRefreshes[flightKey];
-    if (pending != null) return (await pending).$1;
+    if (pending != null && !pending.cancellation.isCancelled) {
+      return pending.cancellation.join(cancellation, pending.future);
+    }
 
-    final override = exchangeOverride;
-    final refresh =
-        override != null && definition != null
-            ? override(account, definition, authCookies)
-            : _exchangeServiceSession(
-              account,
-              authCookies,
-              serviceUri,
-              label,
-              store: exchangeStore,
-              fence: exchangeFence,
-              definition: definition,
-            );
-    _serviceRefreshes[flightKey] = refresh;
-    try {
-      var (session, authExpired) = await refresh;
-      // 精确服务换票失败且统一身份已过期：同样先静默重登再重跑一次。
-      if (session == null && authExpired) {
-        if (await _recoverIdentitySession(account.accountKey)) {
-          sessionRevision = AuthService.sessionRevision;
-          _serviceExchangeCooldowns.clear(key);
-          final recovered = await AuthService.getCurrentAccount();
-          if (recovered != null && recovered.accountKey == account.accountKey) {
-            final recoveredStore = await CampusSessionStore.open(
-              accountKey: recovered.accountKey,
-            );
-            final recoveredCookies = await recoveredStore.rootCookieHeader();
-            if (recoveredCookies.isNotEmpty) {
-              exchangeStore = recoveredStore;
-              exchangeFence = recoveredStore.captureFence(
-                serviceId: exchangeServiceId,
-                scopeKey: exchangeScopeKey,
-                sessionRevision: sessionRevision,
-                additionalScopeKeys: definition?.sessionScopeKeys ?? const [],
+    Future<CampusServiceSession?> runFlight(
+      _ServiceUrlRefreshFlight flight,
+    ) async {
+      final token = flight.cancellation.token;
+      token.check();
+      final override = exchangeOverride;
+      try {
+        Future<(CampusServiceSession?, bool)> runExchange() =>
+            override != null && definition != null
+                ? override(account!, definition, authCookies)
+                : _exchangeServiceSession(
+                  account!,
+                  authCookies,
+                  serviceUri,
+                  label,
+                  store: exchangeStore,
+                  fence: exchangeFence,
+                  definition: definition,
+                  cancellation: token,
+                );
+        final firstTask = runExchange();
+        var (session, authExpired) = await token.race(firstTask);
+        token.check();
+        // 精确服务换票失败且统一身份已过期：同样先静默重登再重跑一次。
+        if (session == null && authExpired) {
+          if (await _recoverIdentitySession(
+            account!.accountKey,
+            cancellation: token,
+          )) {
+            token.check();
+            sessionRevision = AuthService.sessionRevision;
+            _serviceExchangeCooldowns.clear(key);
+            final recovered = await AuthService.getCurrentAccount();
+            token.check();
+            if (recovered != null && recovered.accountKey == account.accountKey) {
+              final recoveredStore = await CampusSessionStore.open(
+                accountKey: recovered.accountKey,
               );
-              (session, _) = await _exchangeServiceSession(
-                recovered,
-                recoveredCookies,
-                serviceUri,
-                label,
-                store: exchangeStore,
-                fence: exchangeFence,
-                definition: definition,
-              );
+              token.check();
+              final recoveredCookies = await recoveredStore.rootCookieHeader();
+              token.check();
+              if (recoveredCookies.isNotEmpty) {
+                exchangeStore = recoveredStore;
+                exchangeFence = recoveredStore.captureFence(
+                  serviceId: exchangeServiceId,
+                  scopeKey: exchangeScopeKey,
+                  sessionRevision: sessionRevision,
+                  additionalScopeKeys: definition?.sessionScopeKeys ?? const [],
+                );
+                (session, _) = await _exchangeServiceSession(
+                  recovered,
+                  recoveredCookies,
+                  serviceUri,
+                  label,
+                  store: exchangeStore,
+                  fence: exchangeFence,
+                  definition: definition,
+                  cancellation: token,
+                );
+                token.check();
+              }
             }
           }
         }
-      }
-      if (session != null &&
-          exchangeFence.isCurrent(
-            currentAccountKey: account.accountKey,
-            currentSessionRevision: AuthService.sessionRevision,
-          )) {
-        if (effectiveServiceId != null) {
-          _lastExchangeAt['${account.accountKey}:${effectiveServiceId.value}'] =
-              DateTime.now();
+        if (session != null &&
+            exchangeFence.isCurrent(
+              currentAccountKey: account!.accountKey,
+              currentSessionRevision: AuthService.sessionRevision,
+            )) {
+          if (effectiveServiceId != null) {
+            _lastExchangeAt[
+                '${account.accountKey}:${effectiveServiceId.value}'] = DateTime.now();
+          }
+          _serviceExchangeCooldowns.clear(key);
+        } else {
+          session = null;
+          _serviceExchangeCooldowns.recordFailure(key);
         }
-        _serviceExchangeCooldowns.clear(key);
-      } else {
-        session = null;
+        return session;
+      } on ReadCancelled {
+        rethrow;
+      } catch (diagnosticError, diagnosticStack) {
+        if (token.isCancelled) throw const ReadCancelled();
+        AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
         _serviceExchangeCooldowns.recordFailure(key);
-      }
-      return session;
-    } catch (diagnosticError, diagnosticStack) {
-      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
-      _serviceExchangeCooldowns.recordFailure(key);
-      rethrow;
-    } finally {
-      if (identical(_serviceRefreshes[flightKey], refresh)) {
-        _serviceRefreshes.remove(flightKey);
+        rethrow;
       }
     }
+
+    late final _ServiceUrlRefreshFlight flight;
+    flight = _ServiceUrlRefreshFlight(
+      onCancel: () {
+        if (identical(_serviceRefreshes[flightKey], flight)) {
+          _serviceRefreshes.remove(flightKey);
+        }
+      },
+    );
+    final attachment = flight.cancellation.attach(cancellation);
+    flight.future = runFlight(flight);
+    flight.future.ignore();
+    _serviceRefreshes[flightKey] = flight;
+    flight.future.whenComplete(() {
+      flight.cancellation.complete();
+      if (identical(_serviceRefreshes[flightKey], flight)) {
+        _serviceRefreshes.remove(flightKey);
+      }
+    }).ignore();
+    return attachment.awaitResult(flight.future);
   }
 
   static Future<(CampusServiceSession?, bool)> _exchangeServiceSession(
@@ -1844,13 +2093,16 @@ class CampusSessionService {
     required CampusSessionStore store,
     required SessionRuntimeFence fence,
     required CampusServiceDefinition? definition,
+    ReadCancellation? cancellation,
   }) async {
     final result = await _exchangeRedirects(
       serviceUri,
       authCookies,
       label,
       definition: definition,
+      cancellation: cancellation,
     );
+    cancellation?.check();
     if (result.endedAtIdsLogin) return (null, true);
     final jar = result.jar;
     final cookies = jar.headerFor(serviceUri);
@@ -1930,12 +2182,14 @@ class CampusSessionService {
     String authCookies,
     String label, {
     CampusServiceDefinition? definition,
+    ReadCancellation? cancellation,
   }) async {
     final result = await FederatedSession.exchange(
       startUri: startUri,
       identityCookieHeader: authCookies,
       label: label,
       definition: definition,
+      cancellation: cancellation,
     );
     return (
       jar: result.jar,
@@ -1948,10 +2202,15 @@ class CampusSessionService {
   ///
   /// 需要用户操作的结果会通知宿主引导手动登录；网络错误和恢复冷却是
   /// 暂时性失败，留给当前请求所属的模块稍后重试。
-  static Future<bool> _recoverIdentitySession(String accountKey) async {
+  static Future<bool> _recoverIdentitySession(
+    String accountKey, {
+    ReadCancellation? cancellation,
+  }) async {
     final result = await IdentitySilentLoginService.tryRecover(
       accountKey: accountKey,
+      cancellation: cancellation,
     );
+    cancellation?.check();
     if (result.isSuccess) {
       _clearExchangeCooldownsFor(accountKey);
       return true;
@@ -1984,10 +2243,17 @@ class CampusSessionService {
     Uri uri,
     String cookies, {
     Map<String, String> headers = const {},
+    ReadCancellation? cancellation,
   }) async {
+    cancellation?.check();
     final client = _newClient();
+    var closed = false;
+    cancellation?.whenCancelled.then((_) {
+      if (!closed) client.close(force: true);
+    }).ignore();
     try {
       final request = await client.getUrl(uri).timeout(_connectionTimeout);
+      cancellation?.check();
       if (cookies.isNotEmpty) request.headers.set('Cookie', cookies);
       for (final entry in headers.entries) {
         request.headers.set(entry.key, entry.value);
@@ -1995,12 +2261,22 @@ class CampusSessionService {
       _setBrowserHeaders(request);
       request.followRedirects = false;
       final response = await request.close().timeout(_requestTimeout);
-      await _drainExchangeResponse(response, '会话校验');
+      cancellation?.check();
+      await _drainExchangeResponse(
+        response,
+        '会话校验',
+        cancellation: cancellation,
+      );
+      cancellation?.check();
       return response.statusCode == HttpStatus.ok;
+    } on ReadCancelled {
+      rethrow;
     } catch (diagnosticError, diagnosticStack) {
+      if (cancellation?.isCancelled == true) throw const ReadCancelled();
       AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       return false;
     } finally {
+      closed = true;
       client.close();
     }
   }
@@ -2011,17 +2287,23 @@ class CampusSessionService {
   /// request decide whether the resulting session is usable.
   static Future<void> _drainExchangeResponse(
     HttpClientResponse response,
-    String label,
-  ) async {
+    String label, {
+    ReadCancellation? cancellation,
+  }) async {
     try {
       await response.drain<void>().timeout(_requestTimeout);
+      cancellation?.check();
+    } on ReadCancelled {
+      rethrow;
     } on HttpException catch (error, diagnosticStack) {
+      if (cancellation?.isCancelled == true) throw const ReadCancelled();
       AppLogger.error(
         error,
         stackTrace: diagnosticStack,
         context: '$label SSO 响应提前关闭，继续使用已获取的会话信息 (${error.runtimeType})',
       );
     } on TimeoutException catch (diagnosticError, diagnosticStack) {
+      if (cancellation?.isCancelled == true) throw const ReadCancelled();
       AppLogger.error(
         diagnosticError,
         stackTrace: diagnosticStack,
@@ -2030,21 +2312,32 @@ class CampusSessionService {
     }
   }
 
-  static Future<bool> _isCampusSessionValid(String session) async {
+  static Future<bool> _isCampusSessionValid(
+    String session, {
+    ReadCancellation? cancellation,
+  }) async {
+    cancellation?.check();
     final client = _newClient();
+    var closed = false;
+    cancellation?.whenCancelled.then((_) {
+      if (!closed) client.close(force: true);
+    }).ignore();
     try {
       final request = await client.postUrl(
         CampusServiceEndpoints.campusHomeAppsUri,
       );
+      cancellation?.check();
       request.headers.set('Cookie', 'JWSESSION=$session');
       request.headers.set('JWSESSION', session);
       request.headers.contentType = ContentType.json;
       request.write('{}');
       final response = await request.close().timeout(_requestTimeout);
+      cancellation?.check();
       final body = await response
           .transform(utf8.decoder)
           .join()
           .timeout(_requestTimeout);
+      cancellation?.check();
       if (response.statusCode != HttpStatus.ok) return false;
       final json = jsonDecode(body);
       if (json is! Map) return false;
@@ -2056,10 +2349,14 @@ class CampusSessionService {
               ? data['home']
               : null;
       return json['code'] == 0 && home is List && home.isNotEmpty;
+    } on ReadCancelled {
+      rethrow;
     } catch (diagnosticError, diagnosticStack) {
+      if (cancellation?.isCancelled == true) throw const ReadCancelled();
       AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
       return false;
     } finally {
+      closed = true;
       client.close(force: true);
     }
   }

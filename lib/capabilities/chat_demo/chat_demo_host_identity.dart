@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import '../../services/auth_service.dart';
 import '../../services/campus_settings_service.dart';
 import '../../services/logging/logger.dart';
@@ -9,6 +11,10 @@ class ChatDemoHostIdentity {
   final String? campus;
 
   const ChatDemoHostIdentity({this.role, this.campus});
+
+  /// Host-only generation check. Never serialize this value into the WebView.
+  static Listenable get identityChanges => AuthService.identityRevisionNotifier;
+  static int readIdentityRevision() => AuthService.identityRevision;
 
   static String? normalizeRole(String? rawIdentity) {
     final route = PortalRoute.fromIdentity(rawIdentity);

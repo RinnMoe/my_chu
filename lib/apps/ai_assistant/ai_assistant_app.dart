@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app.dart';
+import '../yui_query_catalog.dart';
 import '../../capabilities/chat_demo/chat_demo_brand.dart';
 import '../../capabilities/chat_demo/chat_demo_page.dart';
 import 'ai_assistant_account.dart';
@@ -18,6 +19,6 @@ final AppDefinition aiAssistantApp = AppDefinition(
     BETA_DES: '问 Yui 是基于 Deepseek 开发的AI助手，目前还在早期开发阶段。',
     defaultPinned: false,
   ),
-  builder: (_) => const ChatDemoPage(),
-  account: DeepSeekAccountProvider(),
+  builder: (_) => ChatDemoPage(queries: builtInYuiQueries),
+  account: DeepSeekAccountProvider(queries: builtInYuiQueries),
 );

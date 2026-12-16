@@ -7,3 +7,10 @@
 -keepclassmembers class androidx.work.impl.WorkDatabase_Impl {
     public <init>();
 }
+
+# WorkManager recreates InputMerger implementations from the class name stored
+# in WorkSpec with Class.newInstance(); R8 strict full mode strips their
+# implicitly generated no-arg constructors unless kept explicitly.
+-keepclassmembers class * extends androidx.work.InputMerger {
+    public <init>();
+}

@@ -5,10 +5,12 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../models/account.dart';
 import 'account_network_session_service.dart';
+import 'read_cancellation.dart';
 import 'auth_service.dart';
 import 'campus_session_store.dart';
 import 'campus_service_session_service.dart';
@@ -39,6 +41,14 @@ class StaleSessionResultException implements Exception, ClassifiedFailure {
       'StaleSessionResultException(service: ${serviceId.value})';
 }
 
+class _RecoveryFlight {
+  _RecoveryFlight({required void Function() onCancel})
+    : cancellation = FlightCancellation(onCancel: onCancel);
+
+  final FlightCancellation cancellation;
+  late final Future<CampusServiceSession?> future;
+}
+
 /// Request-facing session facade and the only authenticated campus request
 /// entry point. It owns the account/session fence, service credential
 /// preparation, transport policy, retry and response-cookie coordination.
@@ -51,9 +61,12 @@ class CampusSession {
   static Future<CampusSession> open({
     String? accountKey,
     FlutterSecureStorage? storage,
+    ReadCancellation? cancellation,
   }) async {
+    cancellation?.check();
     HostAuthState.requireRequestsAllowed();
     final account = await AuthService.getCurrentAccount();
+    cancellation?.check();
     HostAuthState.requireRequestsAllowed();
     if (account == null) {
       throw const CampusAuthenticationRequired(HostAuthStatus.guest);
@@ -65,6 +78,7 @@ class CampusSession {
       accountKey: account.accountKey,
       storage: storage,
     );
+    cancellation?.check();
     return CampusSession._(store, account);
   }
 
@@ -104,6 +118,7 @@ class CampusSession {
     CampusServiceId serviceId,
     String method,
     String url, {
+    ReadCancellation? cancellation,
     Object? body,
     Map<String, String>? extraHeaders,
     ContentType? contentType,
@@ -116,6 +131,7 @@ class CampusSession {
     serviceId,
     method,
     url,
+    cancellation: cancellation,
     body: body,
     extraHeaders: extraHeaders,
     contentType: contentType,
@@ -164,10 +180,12 @@ class CampusSession {
     bool followRedirects = false,
     bool throwOnHttpError = true,
     bool autoExchangeService = true,
+    ReadCancellation? cancellation,
     File? responseFile,
     void Function(int receivedBytes, int? totalBytes, int attempt)?
     onDownloadProgress,
   }) async {
+    cancellation?.check();
     HostAuthState.requireRequestsAllowed();
     final definition = _requireDefinition(serviceId);
     final uri = Uri.parse(url);
@@ -179,7 +197,10 @@ class CampusSession {
       serviceSession = await CampusSessionService.get(
         serviceId,
         forAccount: _account,
+        cancellation: cancellation,
       );
+    } on ReadCancelled {
+      rethrow;
     } catch (error, diagnosticStack) {
       AppLogger.error(
         error,
@@ -188,11 +209,13 @@ class CampusSession {
       );
       rethrow;
     }
+    cancellation?.check();
     final account = _account ?? await AuthService.getCurrentAccount();
     if (account == null) {
       throw const CampusAuthenticationRequired(HostAuthStatus.guest);
     }
 
+    cancellation?.check();
     Future<AccountNetworkResponse> perform() async {
       final stopwatch = Stopwatch()..start();
       var attempt = 0;
@@ -210,7 +233,8 @@ class CampusSession {
                 postExchangeSettle - DateTime.now().difference(exchangedAt);
             if (remaining > Duration.zero) {
               AppLogger.info('教务换票后等待 ${remaining.inMilliseconds}ms 再发数据请求');
-              await Future<void>.delayed(remaining);
+              await (cancellation?.delay(remaining) ??
+                  Future<void>.delayed(remaining));
             }
           }
         }
@@ -257,6 +281,7 @@ class CampusSession {
 
         var staleFenceRefreshed = false;
         Future<AccountNetworkResponse> send() async {
+          cancellation?.check();
           try {
             await _assertCurrent(fence);
           } on StaleSessionResultException catch (
@@ -285,6 +310,7 @@ class CampusSession {
               throw StaleSessionResultException(serviceId);
             }
           }
+          cancellation?.check();
           attempt++;
           seedServiceSession();
           final progress =
@@ -302,6 +328,7 @@ class CampusSession {
                   ? await transport.send(
                     method,
                     uri,
+                    cancellation: cancellation,
                     headers: effectiveHeaders,
                     body:
                         body is String
@@ -339,6 +366,7 @@ class CampusSession {
                         definition.transportPolicy.serializationKey,
                     onProgress: progress,
                   );
+          cancellation?.check();
           await _commitResponseCookies(fence, definition, uri, response);
           return response;
         }
@@ -380,9 +408,11 @@ class CampusSession {
             }
             transientRetries++;
             AppLogger.warn('网络请求暂时失败 ${_serviceLabel(serviceId)}，准备重试');
-            await Future<void>.delayed(
-              Duration(milliseconds: 200 + Random().nextInt(201)),
+            final retryDelay = Duration(
+              milliseconds: 200 + Random().nextInt(201),
             );
+            await (cancellation?.delay(retryDelay) ??
+                Future<void>.delayed(retryDelay));
           }
         }
 
@@ -394,11 +424,14 @@ class CampusSession {
           if (!_runtimeFenceIsCurrent(fence)) {
             throw StaleSessionResultException(serviceId);
           }
+          cancellation?.check();
           final credential = await _recoverServiceSession(
             uri,
             serviceId: serviceId,
+            cancellation: cancellation,
             observedFence: fence,
           );
+          cancellation?.check();
           if (credential != null) {
             serviceSession = credential;
             rebuildHeaders();
@@ -445,7 +478,8 @@ class CampusSession {
       }
     }
 
-    if (responseFile == null && _canSingleFlight(method)) {
+    // A cancellable caller must never own another consumer’s in-flight GET.
+    if (cancellation == null && responseFile == null && _canSingleFlight(method)) {
       final key = _inFlightKey(
         account.accountKey,
         method,
@@ -555,12 +589,28 @@ class CampusSession {
     ].join('|');
   }
 
+  @visibleForTesting
+  static Future<CampusServiceSession?> recoverServiceSessionForTesting(
+    Uri uri, {
+    required CampusServiceId serviceId,
+    required SessionRuntimeFence observedFence,
+    ReadCancellation? cancellation,
+  }) => _recoverServiceSession(
+    uri,
+    serviceId: serviceId,
+    observedFence: observedFence,
+    cancellation: cancellation,
+  );
+
   static Future<CampusServiceSession?> _recoverServiceSession(
     Uri uri, {
     required CampusServiceId serviceId,
     required SessionRuntimeFence observedFence,
+    ReadCancellation? cancellation,
   }) async {
+    cancellation?.check();
     final account = await AuthService.getCurrentAccount();
+    cancellation?.check();
     if (account == null) return null;
     if (account.accountKey != observedFence.accountKey ||
         AuthService.sessionRevision != observedFence.sessionRevision) {
@@ -571,33 +621,49 @@ class CampusSession {
         (definition?.usesExactExchangeFor(uri) ?? false) ? uri.path : '';
     final key = '${observedFence.fingerprint}:$scope';
     final pending = _recoveries[key];
-    if (pending != null) return pending;
+    if (pending != null && !pending.cancellation.isCancelled) {
+      return pending.cancellation.join(cancellation, pending.future);
+    }
     if (!observedFence.isCurrent(
       currentAccountKey: account.accountKey,
       currentSessionRevision: AuthService.sessionRevision,
     )) {
-      return CampusSessionService.get(serviceId);
+      return CampusSessionService.get(
+        serviceId,
+        cancellation: cancellation,
+      );
     }
-    final future = _recoverInvalidatedService(
+    late final _RecoveryFlight flight;
+    flight = _RecoveryFlight(
+      onCancel: () {
+        if (identical(_recoveries[key], flight)) _recoveries.remove(key);
+      },
+    );
+    final attachment = flight.cancellation.attach(cancellation);
+    flight.future = _recoverInvalidatedService(
       uri,
       serviceId,
       account.accountKey,
+      cancellation: flight.cancellation.token,
     );
-    _recoveries[key] = future;
-    try {
-      return await future;
-    } finally {
-      if (identical(_recoveries[key], future)) _recoveries.remove(key);
-    }
+    flight.future.ignore();
+    _recoveries[key] = flight;
+    flight.future.whenComplete(() {
+      flight.cancellation.complete();
+      if (identical(_recoveries[key], flight)) _recoveries.remove(key);
+    }).ignore();
+    return attachment.awaitResult(flight.future);
   }
 
-  static final _recoveries = <String, Future<CampusServiceSession?>>{};
+  static final _recoveries = <String, _RecoveryFlight>{};
 
   static Future<CampusServiceSession?> _recoverInvalidatedService(
     Uri uri,
     CampusServiceId serviceId,
-    String accountKey,
-  ) async {
+    String accountKey, {
+    ReadCancellation? cancellation,
+  }) async {
+    cancellation?.check();
     final definition = CampusServiceEndpoints.definitionFor(serviceId);
     if (!(definition?.rootIdentity ?? false)) {
       await CampusSessionService.invalidate(
@@ -606,15 +672,22 @@ class CampusSession {
         serviceUri: uri,
         reason: SessionInvalidationReason.authFailure,
       );
+      cancellation?.check();
     }
     if (definition?.usesExactExchangeFor(uri) ?? false) {
       final serviceSession = await CampusSessionService.exchangeServiceSession(
         uri,
         label: _serviceLabel(serviceId),
+        cancellation: cancellation,
       );
+      cancellation?.check();
       if (serviceSession != null) return serviceSession;
     }
-    return CampusSessionService.get(serviceId, forceRefresh: true);
+    return CampusSessionService.get(
+      serviceId,
+      forceRefresh: true,
+      cancellation: cancellation,
+    );
   }
 
   static bool _canRetryTransientFailure(String method, int? statusCode) {
@@ -751,7 +824,11 @@ class CampusSession {
 /// Typed client bound to one declared service. It never exposes cookies,
 /// tokens, or the legacy credential model to callers.
 class CampusSessionClient {
-  CampusSessionClient._(this.serviceId);
+  CampusSessionClient._(this.serviceId, [this._cancellation]);
+  final ReadCancellation? _cancellation;
+
+  CampusSessionClient forRead(ReadCancellation? cancellation) =>
+      cancellation == null ? this : CampusSessionClient._(serviceId, cancellation);
 
   final CampusServiceId serviceId;
 
@@ -768,11 +845,13 @@ class CampusSessionClient {
     bool autoExchangeService = true,
   }) async {
     try {
-      final session = await CampusSession.open();
+      _cancellation?.check();
+      final session = await CampusSession.open(cancellation: _cancellation);
       return await session.request(
         serviceId,
         method,
         url,
+        cancellation: _cancellation,
         body: body,
         extraHeaders: extraHeaders,
         contentType: contentType,
@@ -782,6 +861,8 @@ class CampusSessionClient {
         throwOnHttpError: throwOnHttpError,
         autoExchangeService: autoExchangeService,
       );
+    } on ReadCancelled {
+      rethrow;
     } catch (error, stack) {
       AppLogger.error(error, stackTrace: stack);
       rethrow;
@@ -790,7 +871,12 @@ class CampusSessionClient {
 
   /// Rebuilds this declared service session without exposing its projection.
   Future<bool> refresh() async =>
-      await CampusSessionService.get(serviceId, forceRefresh: true) != null;
+      await CampusSessionService.get(
+        serviceId,
+        forceRefresh: true,
+        cancellation: _cancellation,
+      ) !=
+      null;
 
   Future<Map<String, dynamic>> get(
     String url, {

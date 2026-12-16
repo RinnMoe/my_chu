@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../persistent_summary_cache.dart';
+import '../../services/read_cancellation.dart';
 import '../../services/auth_service.dart';
 import '../../services/portal_route_service.dart';
 import '../../apps/academic_affairs/academic_affairs_models.dart';
@@ -253,7 +254,10 @@ class AcademicScheduleStore {
   _classSemesterCache;
   final PersistentSummaryCache<AcademicScheduleUserLayer> _userLayerCache;
 
+  final ReadCancellation? readCancellation;
+
   AcademicScheduleStore({
+    this.readCancellation,
     PersistentSummaryCache<AcademicPersonalSchedule>? scheduleCache,
     PersistentSummaryCache<AcademicScheduleSemesterCatalog>? semesterCache,
     PersistentSummaryCache<AcademicPersonalSchedule>? classScheduleCache,
@@ -284,7 +288,9 @@ class AcademicScheduleStore {
     String? semesterId, {
     AcademicScheduleScope scope = AcademicScheduleScope.personal,
   }) async {
+    readCancellation?.check();
     final routeScope = await _routeScopeFor(accountKey);
+    readCancellation?.check();
     final resourceKey = _scheduleResourceKey(semesterId, routeScope);
     final cache = _scheduleCacheFor(scope);
     final resolved =
@@ -308,6 +314,7 @@ class AcademicScheduleStore {
   ) async {
     final normalized = semesterId.trim();
     if (normalized.isEmpty) return const RecentScheduleUserEdits();
+    readCancellation?.check();
     final layer = await readUserLayer(accountKey, normalized);
     if (layer == null ||
         (layer.addedEntries.isEmpty &&
@@ -685,6 +692,7 @@ class AcademicScheduleStore {
         schedule.semesterId.trim().isEmpty) {
       return schedule;
     }
+    readCancellation?.check();
     final layer = await readUserLayer(accountKey, schedule.semesterId);
     if (layer == null) return schedule;
     final legacyKeyCounts = _legacyKeyCounts(schedule.entries);

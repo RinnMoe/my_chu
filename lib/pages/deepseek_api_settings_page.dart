@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import '../capabilities/chat_demo/chat_demo_brand.dart';
 import '../capabilities/chat_demo/chat_demo_host_identity.dart';
 import '../capabilities/chat_demo/chat_demo_storage.dart';
+import '../capabilities/yui_query/registry.dart';
+import '../capabilities/yui_query/permission_widgets.dart';
 import '../capabilities/manual_login_web_view_page.dart';
 import '../services/deepseek_api_settings_service.dart';
 import '../services/file_save_service.dart';
@@ -23,6 +25,7 @@ const String deepSeekExportTooLargeMessage = '对话附件过大，暂无法导�
 /// MyCHU 原生「问 Yui」设置页。
 class DeepSeekApiSettingsPage extends StatefulWidget {
   const DeepSeekApiSettingsPage({
+    required this.queries,
     super.key,
     this.onClearHistory,
     this.onExportHistory,
@@ -33,6 +36,7 @@ class DeepSeekApiSettingsPage extends StatefulWidget {
     this.platformPageBuilder,
   });
 
+  final YuiQueryRegistry queries;
   final Future<void> Function()? onClearHistory;
   final Future<ChatDemoExportResult?> Function()? onExportHistory;
   final Future<ChatDemoUserIdentityProfile> Function()? onReadUserIdentity;
@@ -357,6 +361,7 @@ class _DeepSeekApiSettingsPageState extends State<DeepSeekApiSettingsPage> {
                         ],
                       ),
                       const SizedBox(height: 24),
+                      YuiPermissionSettings(registry: widget.queries),
                       AdaptiveSettingsSection(
                         title: '对话记录',
                         children: [
