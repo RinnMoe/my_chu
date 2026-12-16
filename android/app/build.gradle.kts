@@ -75,6 +75,12 @@ val splitPerAbi = project.findProperty("split-per-abi") == "true"
 val releaseBuildRequested = gradle.startParameter.taskNames.any { taskName ->
     taskName.contains("release", ignoreCase = true)
 }
+val adaptiveGlassPilotActive =
+    providers.gradleProperty("MYCHU_ADAPTIVEGLASS_PILOT").orNull?.trim() == "true"
+val adaptiveGlassRuntimeRequested =
+    readDartDefine("MYCHU_CMP_ADAPTIVE_GLASS") == "true"
+val expectedAdaptiveGlassRuntime =
+    adaptiveGlassPilotActive && adaptiveGlassRuntimeRequested
 // AARs include ABIs without a Flutter engine. Keep native libraries aligned with
 // the requested Flutter targets so system installation chooses a runnable ABI.
 val requestedFlutterAbis = project.findProperty("target-platform")?.toString()
@@ -186,6 +192,10 @@ android {
             "boolean", "MYCHU_CMP_HYBRID_NAV",
             (readDartDefine("MYCHU_CMP_HYBRID_NAV") == "true").toString(),
         )
+        buildConfigField(
+            "boolean", "MYCHU_CMP_ADAPTIVE_GLASS",
+            "false",
+        )
         resValue("string", "app_name", "MyCHU")
         if (releaseBuildRequested && !splitPerAbi) {
             ndk {
@@ -218,6 +228,10 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             resValue("string", "app_name", "MyCHU Debug")
+            buildConfigField(
+                "boolean", "MYCHU_CMP_ADAPTIVE_GLASS",
+                expectedAdaptiveGlassRuntime.toString(),
+            )
         }
         getByName("profile") {
             applicationIdSuffix = ".profile"
@@ -237,6 +251,11 @@ android {
 androidComponents {
     beforeVariants { variant ->
         if (buildChannel == "preview" && variant.buildType != "release") {
+            variant.enable = false
+        }
+        // Fail closed: when the Debug-only AdaptiveGlass pilot is compiled into :shared-ui,
+        // disable every non-debug variant regardless of which aggregate/mixed Gradle task is invoked.
+        if (adaptiveGlassPilotActive && variant.buildType != "debug") {
             variant.enable = false
         }
     }
@@ -283,4 +302,13 @@ tasks.configureEach {
             }
         }
     }
+}
+
+val testExpectedPilot =
+    providers.gradleProperty("MYCHU_TEST_EXPECT_PILOT").orNull?.trim() ?: "false"
+val testExpectedRuntime =
+    providers.gradleProperty("MYCHU_TEST_EXPECT_RUNTIME").orNull?.trim() ?: "false"
+tasks.withType<Test>().configureEach {
+    systemProperty("mychu.expected.adaptiveGlassPilot", testExpectedPilot)
+    systemProperty("mychu.expected.adaptiveGlassRuntime", testExpectedRuntime)
 }

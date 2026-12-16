@@ -1,6 +1,7 @@
 package moe.rinn.mychu
 
 import androidx.compose.ui.graphics.Color
+import moe.rinn.mychu.cmp.CmpHostActivity
 import moe.rinn.mychu.shared.SharedBootstrap
 import moe.rinn.mychu.sharedui.SharedUiBootstrap
 import moe.rinn.mychu.sharedui.opensource.OpenSourceUiState
@@ -8,6 +9,7 @@ import moe.rinn.mychu.sharedui.theme.ThemeModeSnapshot
 import moe.rinn.mychu.sharedui.theme.ThemeSnapshot
 import moe.rinn.mychu.sharedui.theme.resolveMyChuColorScheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -39,5 +41,28 @@ class SharedUiIntegrationTest {
         )
         assertEquals(Color.Black, pureBlackScheme.surface)
         assertEquals(Color(0xFFA9C7F2), pureBlackScheme.primary)
+    }
+
+    @Test
+    fun adaptiveGlassPilotMatchesIndependentBuildAndRuntimeExpectations() {
+        val expectedPilot = requireNotNull(System.getProperty("mychu.expected.adaptiveGlassPilot")) {
+            "Gradle Test task must pass -Dmychu.expected.adaptiveGlassPilot=true|false"
+        }.toBooleanStrict()
+        val expectedRuntime = requireNotNull(System.getProperty("mychu.expected.adaptiveGlassRuntime")) {
+            "Gradle Test task must pass -Dmychu.expected.adaptiveGlassRuntime=true|false"
+        }.toBooleanStrict()
+
+        assertEquals(expectedRuntime, BuildConfig.MYCHU_CMP_ADAPTIVE_GLASS)
+
+        val glassClassPresent = runCatching {
+            Class.forName("moe.rinn.adaptiveglass.GlassHost")
+        }.isSuccess
+        assertEquals(expectedPilot, glassClassPresent)
+
+        assertTrue(CmpHostActivity.isAdaptiveGlassPilotEnabled(buildType = "debug", flagEnabled = true))
+        assertFalse(CmpHostActivity.isAdaptiveGlassPilotEnabled(buildType = "debug", flagEnabled = false))
+        assertFalse(CmpHostActivity.isAdaptiveGlassPilotEnabled(buildType = "profile", flagEnabled = true))
+        assertFalse(CmpHostActivity.isAdaptiveGlassPilotEnabled(buildType = "release", flagEnabled = true))
+        assertFalse(CmpHostActivity.isAdaptiveGlassPilotEnabled(buildType = "", flagEnabled = true))
     }
 }

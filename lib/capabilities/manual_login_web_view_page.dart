@@ -12,6 +12,7 @@ import '../services/user_error_message.dart';
 import 'campus_web_view_security.dart';
 import 'web_view_back_handler.dart';
 import 'web_view_bottom_bar.dart';
+import 'web_view_controller_identity.dart';
 import 'web_view_error_view.dart';
 import 'web_view_external_navigation.dart';
 import 'web_view_permission_capability.dart';
@@ -103,7 +104,7 @@ class _ManualLoginWebViewPageState extends State<ManualLoginWebViewPage> {
     _controller = controller;
     final webViewContext = context;
     bool isActive() =>
-        mounted && !_disposed && identical(_controller, controller);
+        mounted && !_disposed && isSameWebViewController(_controller, controller);
     await _wechat.attach(webViewContext, controller, isActive: isActive);
     if (!isActive()) return;
     _startFeedbackAttempt();
@@ -308,7 +309,8 @@ class _ManualLoginWebViewPageState extends State<ManualLoginWebViewPage> {
                   context,
                   controller,
                   navigationAction,
-                  isActive: () => mounted && identical(_controller, controller),
+                  isActive:
+                      () => mounted && isSameWebViewController(_controller, controller),
                 );
                 return policy ??
                     await WebViewExternalNavigationCapability.handle(

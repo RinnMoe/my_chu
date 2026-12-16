@@ -9,6 +9,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.WindowCompat
+import moe.rinn.mychu.BuildConfig
 import moe.rinn.mychu.MyChuApplication
 import moe.rinn.mychu.sharedui.opensource.OpenSourceAction
 import moe.rinn.mychu.sharedui.opensource.OpenSourceContent
@@ -126,6 +127,10 @@ class CmpHostActivity : ComponentActivity() {
                     CmpRouteId.OPEN_SOURCE -> {
                         OpenSourceContent(
                             state = OpenSourceUiState.default(),
+                            glassEnabled = isAdaptiveGlassPilotEnabled(
+                                buildType = BuildConfig.BUILD_TYPE,
+                                flagEnabled = BuildConfig.MYCHU_CMP_ADAPTIVE_GLASS,
+                            ),
                             onAction = { action ->
                                 when (action) {
                                     OpenSourceAction.NavigateBack ->
@@ -186,5 +191,10 @@ class CmpHostActivity : ComponentActivity() {
             setResult(Activity.RESULT_CANCELED)
         }
         finish()
+    }
+
+    internal companion object {
+        fun isAdaptiveGlassPilotEnabled(buildType: String, flagEnabled: Boolean): Boolean =
+            buildType == "debug" && flagEnabled
     }
 }

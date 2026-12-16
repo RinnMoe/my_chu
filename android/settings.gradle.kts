@@ -48,9 +48,33 @@ val flutterEngineRepository = run {
     "$flutterStorageBaseUrl/${if (realm.isEmpty()) "" else "$realm/"}download.flutter.io"
 }
 
+val adaptiveGlassPilotEnabled =
+    providers.gradleProperty("MYCHU_ADAPTIVEGLASS_PILOT").orNull?.trim() == "true"
+val adaptiveGlassMavenDir =
+    providers.gradleProperty("MYCHU_ADAPTIVEGLASS_MAVEN_DIR").orNull?.trim().orEmpty()
+
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)
     repositories {
+        if (adaptiveGlassPilotEnabled) {
+            require(adaptiveGlassMavenDir.isNotEmpty()) {
+                "MYCHU_ADAPTIVEGLASS_MAVEN_DIR must be set when MYCHU_ADAPTIVEGLASS_PILOT=true."
+            }
+            val mavenDir = file(adaptiveGlassMavenDir)
+            require(mavenDir.isDirectory) {
+                "MYCHU_ADAPTIVEGLASS_MAVEN_DIR does not exist: ${mavenDir.absolutePath}"
+            }
+            exclusiveContent {
+                forRepository {
+                    maven {
+                        url = mavenDir.toURI()
+                    }
+                }
+                filter {
+                    includeGroup("moe.rinn.adaptiveglass")
+                }
+            }
+        }
         google()
         mavenCentral()
         maven(url = "https://maven.aliyun.com/repository/public")

@@ -12,6 +12,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val adaptiveGlassPilotActive =
+    providers.gradleProperty("MYCHU_ADAPTIVEGLASS_PILOT").orNull?.trim() == "true"
+
 val openSourceCatalogInput = rootProject.file("../assets/data/open_source/catalog.json")
 val openSourceCatalogOutputDir = layout.buildDirectory.dir("generated/source/openSourceCatalog/commonMain/kotlin")
 
@@ -105,6 +108,13 @@ kotlin {
     sourceSets {
         commonMain {
             kotlin.srcDir(generateOpenSourceCatalog)
+            kotlin.srcDir(
+                if (adaptiveGlassPilotActive) {
+                    "src/glassEnabledMain/kotlin"
+                } else {
+                    "src/glassDisabledMain/kotlin"
+                },
+            )
             dependencies {
                 implementation(project(":shared"))
                 api("org.jetbrains.compose.runtime:runtime:1.12.2")
@@ -112,6 +122,10 @@ kotlin {
                 api("org.jetbrains.compose.ui:ui:1.12.2")
                 api("org.jetbrains.compose.material3:material3:1.9.0")
                 implementation("org.jetbrains.compose.components:components-resources:1.12.2")
+                if (adaptiveGlassPilotActive) {
+                    implementation("moe.rinn.adaptiveglass:adaptiveglass-core:0.0.0-rin67.1")
+                    implementation("moe.rinn.adaptiveglass:adaptiveglass-material3:0.0.0-rin67.1")
+                }
             }
         }
         commonTest.dependencies {
@@ -127,4 +141,10 @@ compose.resources {
 // Match :app, :shared, and Flutter plugin subprojects.
 tasks.withType<KotlinJvmCompile>().configureEach {
     compilerOptions.jvmTarget.set(JvmTarget.JVM_17)
+}
+
+val testExpectedCompiledIn =
+    providers.gradleProperty("MYCHU_TEST_EXPECT_PILOT").orNull?.trim() ?: "false"
+tasks.withType<Test>().configureEach {
+    systemProperty("mychu.expected.adaptiveGlassCompiledIn", testExpectedCompiledIn)
 }

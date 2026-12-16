@@ -28,6 +28,7 @@ import 'campus_webview_cookie_bridge.dart';
 import 'web_view_session_binding.dart';
 import 'web_view_back_handler.dart';
 import 'web_view_bottom_bar.dart';
+import 'web_view_controller_identity.dart';
 import 'web_view_error_view.dart';
 import 'web_view_external_navigation.dart';
 import 'web_view_permission_capability.dart';
@@ -430,7 +431,7 @@ class _AuthenticatedWebViewPageState extends State<AuthenticatedWebViewPage>
             await CampusWebViewCookieBridge.isBindingCurrent(binding)) {
           return;
         }
-        if (!mounted || _disposed || !identical(controller, _controller)) {
+        if (!mounted || _disposed || !_isCurrentController(controller)) {
           return;
         }
       }
@@ -442,7 +443,13 @@ class _AuthenticatedWebViewPageState extends State<AuthenticatedWebViewPage>
     } catch (diagnosticError, diagnosticStack) {
       AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
     }
-    if (!mounted || _disposed || !identical(controller, _controller)) return;
+    if (!mounted ||
+        _disposed ||
+        (controller == null
+            ? _controller != null
+            : !_isCurrentController(controller))) {
+      return;
+    }
     setState(() {
       _error = null;
       _loading = true;
@@ -473,6 +480,9 @@ class _AuthenticatedWebViewPageState extends State<AuthenticatedWebViewPage>
     useHybridComposition: widget.useHybridComposition,
   );
 
+  bool _isCurrentController(InAppWebViewController controller) =>
+      isSameWebViewController(_controller, controller);
+
   Future<NavigationActionPolicy> _handleNavigation(
     InAppWebViewController controller,
     NavigationAction navigationAction,
@@ -482,8 +492,7 @@ class _AuthenticatedWebViewPageState extends State<AuthenticatedWebViewPage>
           context,
           controller,
           navigationAction,
-          isActive:
-              () => mounted && !_disposed && identical(_controller, controller),
+          isActive: () => mounted && !_disposed && _isCurrentController(controller),
         ) ??
         await WebViewExternalNavigationCapability.handle(
           context,
@@ -498,8 +507,7 @@ class _AuthenticatedWebViewPageState extends State<AuthenticatedWebViewPage>
       _wechat.attach(
         context,
         controller,
-        isActive:
-            () => mounted && !_disposed && identical(_controller, controller),
+        isActive: () => mounted && !_disposed && _isCurrentController(controller),
       ),
     );
     if (!widget.waitForAuthenticationPage ||
@@ -511,7 +519,7 @@ class _AuthenticatedWebViewPageState extends State<AuthenticatedWebViewPage>
     _authenticationGateMonitor = AuthenticationGateMonitor(
       checkReady: () => _observeAuthenticationReady(controller),
       onTimeout: () {
-        if (_disposed || !mounted || !identical(_controller, controller)) {
+        if (_disposed || !mounted || !_isCurrentController(controller)) {
           return;
         }
         AppLogger.info(
@@ -747,7 +755,7 @@ class _AuthenticatedWebViewPageState extends State<AuthenticatedWebViewPage>
     if (!widget.waitForAuthenticationPage ||
         _authenticationGateReleased ||
         _disposed ||
-        !identical(_controller, controller)) {
+        !_isCurrentController(controller)) {
       return;
     }
     try {
@@ -762,7 +770,7 @@ class _AuthenticatedWebViewPageState extends State<AuthenticatedWebViewPage>
       if (!_disposed &&
           mounted &&
           gateRevision == _authenticationGateRevision &&
-          identical(_controller, controller) &&
+          _isCurrentController(controller) &&
           (ready == true || '$ready' == 'true')) {
         _releaseAuthenticationGate();
       }
@@ -825,7 +833,7 @@ class _AuthenticatedWebViewPageState extends State<AuthenticatedWebViewPage>
         originalUri,
         forceRefresh: true,
       );
-      if (!mounted || _disposed || !identical(controller, _controller)) return;
+      if (!mounted || _disposed || !_isCurrentController(controller)) return;
       _sessionBinding = CampusWebViewCookieBridge.bindingForBootstrap(
         bootstrap,
       );
@@ -951,7 +959,7 @@ class _AuthenticatedWebViewPageState extends State<AuthenticatedWebViewPage>
     final controller = _controller;
     if (controller == null ||
         expectedController != null &&
-            !identical(controller, expectedController)) {
+            !isSameWebViewController(controller, expectedController)) {
       return;
     }
     try {
@@ -959,9 +967,9 @@ class _AuthenticatedWebViewPageState extends State<AuthenticatedWebViewPage>
       final canGoForward = await controller.canGoForward();
       if (_disposed ||
           !mounted ||
-          !identical(_controller, controller) ||
+          !_isCurrentController(controller) ||
           expectedController != null &&
-              !identical(controller, expectedController)) {
+              !isSameWebViewController(controller, expectedController)) {
         return;
       }
       setState(() {
@@ -981,7 +989,7 @@ class _AuthenticatedWebViewPageState extends State<AuthenticatedWebViewPage>
     InAppWebViewController controller,
     RenderProcessGoneDetail detail,
   ) {
-    if (_disposed || !mounted || !identical(_controller, controller)) {
+    if (_disposed || !mounted || !_isCurrentController(controller)) {
       AppLogger.error(detail, context: 'WebView 渲染进程退出');
       return;
     }

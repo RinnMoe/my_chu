@@ -19,6 +19,7 @@ import '../academic_schedule/academic_schedule_navigation.dart';
 import '../yui_query/registry.dart';
 import '../yui_query/permission_widgets.dart';
 import '../yui_query/runner.dart';
+import '../web_view_controller_identity.dart';
 import 'chat_demo_brand.dart';
 import 'chat_demo_bridge.dart';
 import 'chat_demo_feedback_tool.dart';
@@ -316,6 +317,9 @@ return true;
     _pushConversationTitles();
   }
 
+  bool _isCurrentController(InAppWebViewController controller) =>
+      isSameWebViewController(_controller, controller);
+
   void _pushConversationTitles() {
     final controller = _controller;
     if (_disposed || controller == null || _pageLoading) {
@@ -330,7 +334,7 @@ return true;
           .then<void>((_) {})
           .catchError((Object error, StackTrace stackTrace) {
             if (!_disposed &&
-                identical(_controller, controller) &&
+                _isCurrentController(controller) &&
                 !_pageLoading) {
               AppLogger.error(error, stackTrace: stackTrace);
             }
@@ -405,7 +409,7 @@ return true;
     if (!_showOnboarding && _bridgeMode == 'full') {
       await _attachBridge(controller);
     }
-    if (!mounted || _disposed || !identical(controller, _controller)) return;
+    if (!mounted || _disposed || !_isCurrentController(controller)) return;
     final url =
         _showOnboarding
             ? '$chatDemoAssetUrl${ChatDemoOnboarding.view}'
@@ -424,7 +428,7 @@ return true;
     bool active() =>
         mounted &&
         !_disposed &&
-        identical(_controller, controller) &&
+        _isCurrentController(controller) &&
         ModalRoute.of(context)?.isCurrent == true;
     final bridge = ChatDemoBridge(
       controller: controller,
@@ -568,7 +572,7 @@ return await window.__MYCHU_SETTINGS__?.clearHistory();
     final url = action.request.url;
     if (url == null) return NavigationActionPolicy.CANCEL;
     final value = url.toString();
-    if (!mounted || !identical(controller, _controller)) {
+    if (!mounted || _disposed || !_isCurrentController(controller)) {
       return NavigationActionPolicy.CANCEL;
     }
     if (_showOnboarding) {
@@ -667,13 +671,17 @@ return await window.__MYCHU_SETTINGS__?.clearHistory();
                     unawaited(_bootstrap(controller));
                   },
                   onLoadStart: (controller, url) {
-                    if (!_disposed && identical(_controller, controller)) {
+                    if (mounted &&
+                        !_disposed &&
+                        _isCurrentController(controller)) {
                       _bridge?.queries?.cancelCurrent();
                       setState(() => _pageLoading = true);
                     }
                   },
                   onLoadStop: (controller, url) {
-                    if (!_disposed && identical(_controller, controller)) {
+                    if (mounted &&
+                        !_disposed &&
+                        _isCurrentController(controller)) {
                       setState(() => _pageLoading = false);
                       if (_showOnboarding) return;
                       _pushKeyboardInset(force: true);
@@ -682,7 +690,10 @@ return await window.__MYCHU_SETTINGS__?.clearHistory();
                     }
                   },
                   onReceivedError: (controller, request, error) {
-                    if (request.isForMainFrame == true && mounted) {
+                    if (request.isForMainFrame == true &&
+                        mounted &&
+                        !_disposed &&
+                        _isCurrentController(controller)) {
                       _bridge?.queries?.cancelCurrent();
                       setState(() {
                         _pageLoading = false;
@@ -691,7 +702,10 @@ return await window.__MYCHU_SETTINGS__?.clearHistory();
                     }
                   },
                   onReceivedHttpError: (controller, request, response) {
-                    if (request.isForMainFrame == true && mounted) {
+                    if (request.isForMainFrame == true &&
+                        mounted &&
+                        !_disposed &&
+                        _isCurrentController(controller)) {
                       _bridge?.queries?.cancelCurrent();
                       setState(() {
                         _pageLoading = false;
@@ -700,9 +714,10 @@ return await window.__MYCHU_SETTINGS__?.clearHistory();
                     }
                   },
                   onRenderProcessGone: (controller, detail) {
+                    if (!_isCurrentController(controller)) return;
                     _bridge?.dispose();
                     _bridge = null;
-                    if (identical(_controller, controller)) _controller = null;
+                    _controller = null;
                     _lastPushedKeyboardInset = null;
                     _lastPushedKeyboardAnimating = null;
                     if (mounted) {
