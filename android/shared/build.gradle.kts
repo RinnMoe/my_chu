@@ -25,9 +25,21 @@ kotlin {
             api("org.jetbrains.kotlinx:kotlinx-datetime:0.7.1")
             api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
+            // RIN-31 S1: Debug weather pilot only; core carries no logging/auth/retry plugin.
+            implementation("io.ktor:ktor-client-core:3.2.5")
+        }
+        androidMain.dependencies {
+            // Explicit Android engine; never rely on automatic engine discovery.
+            implementation("io.ktor:ktor-client-okhttp:3.2.5")
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
+        }
+        getByName("androidHostTest").dependencies {
+            // Test-only engine for the transport's bounded streaming response.
+            implementation("io.ktor:ktor-client-mock:3.2.5")
+            // Test-only self-signed fixture certificate for the real OkHttp TLS failure path.
+            implementation("com.squareup.okhttp3:okhttp-tls:4.12.0")
         }
     }
 }

@@ -275,6 +275,35 @@ enum class PublicHolidayQueryDto(val raw: Int) {
   }
 }
 
+/**
+ * Finite result of the Debug-only campus-weather KMP pilot. No raw URL,
+ * coordinates, response body, exception text or stack crosses the bridge.
+ */
+enum class WeatherResultCodeDto(val raw: Int) {
+  OK(0),
+  TIMEOUT(1),
+  CONNECTION(2),
+  TLS(3),
+  HTTP_AUTHENTICATION(4),
+  HTTP_NOT_FOUND(5),
+  HTTP_RATE_LIMITED(6),
+  HTTP_CLIENT(7),
+  HTTP_SERVER(8),
+  MALFORMED_RESPONSE(9),
+  CANCELLED(10),
+  INVALID_REQUEST(11),
+  AUTHORIZATION_REQUIRED(12),
+  UNAVAILABLE(13);
+
+  companion object {
+    private val pigeonValues = values()
+
+    fun ofRaw(raw: Int): WeatherResultCodeDto? {
+      return pigeonValues.getOrNull(raw)
+    }
+  }
+}
+
 /** Closed set of routes hosted by `:shared-ui` inside the Android CMP host. */
 enum class CmpRouteId(val raw: Int) {
   OPEN_SOURCE(0);
@@ -551,6 +580,110 @@ data class PublicHolidayRangeDto (
   }
   override fun toString(): String {
     return "PublicHolidayRangeDto(years=$years, days=$days, origin=$origin, latestFetchedAtMicros=$latestFetchedAtMicros)"
+  }
+}
+
+/**
+ * Campus center resolved by the trusted Dart host from the existing dynamic
+ * MapReleaseCoordinator/CampusSettingsService registry. The bridge never
+ * accepts an arbitrary URL or device location; coordinates stay native.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class WeatherCampusAuthorizationDto (
+  val campusId: String,
+  val registryReleaseId: String,
+  val latitude: Double,
+  val longitude: Double
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): WeatherCampusAuthorizationDto {
+      val campusId = pigeonVar_list[0] as String
+      val registryReleaseId = pigeonVar_list[1] as String
+      val latitude = pigeonVar_list[2] as Double
+      val longitude = pigeonVar_list[3] as Double
+      return WeatherCampusAuthorizationDto(campusId, registryReleaseId, latitude, longitude)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      campusId,
+      registryReleaseId,
+      latitude,
+      longitude,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as WeatherCampusAuthorizationDto
+    return TypedBridgePigeonUtils.deepEquals(this.campusId, other.campusId) && TypedBridgePigeonUtils.deepEquals(this.registryReleaseId, other.registryReleaseId) && TypedBridgePigeonUtils.deepEquals(this.latitude, other.latitude) && TypedBridgePigeonUtils.deepEquals(this.longitude, other.longitude)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.campusId)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.registryReleaseId)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.latitude)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.longitude)
+    return result
+  }
+  override fun toString(): String {
+    return "WeatherCampusAuthorizationDto(campusId=$campusId, registryReleaseId=$registryReleaseId, latitude=$latitude, longitude=$longitude)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class WeatherReadingDto (
+  val code: WeatherResultCodeDto,
+  val temperatureC: Double? = null,
+  val weatherCode: Long? = null,
+  val httpStatus: Long? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): WeatherReadingDto {
+      val code = pigeonVar_list[0] as WeatherResultCodeDto
+      val temperatureC = pigeonVar_list[1] as Double?
+      val weatherCode = pigeonVar_list[2] as Long?
+      val httpStatus = pigeonVar_list[3] as Long?
+      return WeatherReadingDto(code, temperatureC, weatherCode, httpStatus)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      code,
+      temperatureC,
+      weatherCode,
+      httpStatus,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as WeatherReadingDto
+    return TypedBridgePigeonUtils.deepEquals(this.code, other.code) && TypedBridgePigeonUtils.deepEquals(this.temperatureC, other.temperatureC) && TypedBridgePigeonUtils.deepEquals(this.weatherCode, other.weatherCode) && TypedBridgePigeonUtils.deepEquals(this.httpStatus, other.httpStatus)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.code)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.temperatureC)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.weatherCode)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.httpStatus)
+    return result
+  }
+  override fun toString(): String {
+    return "WeatherReadingDto(code=$code, temperatureC=$temperatureC, weatherCode=$weatherCode, httpStatus=$httpStatus)"
   }
 }
 
@@ -1074,70 +1207,85 @@ private open class TypedBridgePigeonCodec : StandardMessageCodec() {
       }
       134.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          CmpRouteId.ofRaw(it.toInt())
+          WeatherResultCodeDto.ofRaw(it.toInt())
         }
       }
       135.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          CmpRouteOutcome.ofRaw(it.toInt())
+          CmpRouteId.ofRaw(it.toInt())
         }
       }
       136.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          CourseRecordPilotStatusDto.ofRaw(it.toInt())
+          CmpRouteOutcome.ofRaw(it.toInt())
         }
       }
       137.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          DeviceProfileDto.fromList(it)
+        (readValue(buffer) as Long?)?.let {
+          CourseRecordPilotStatusDto.ofRaw(it.toInt())
         }
       }
       138.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PublicHolidayDayDto.fromList(it)
+          DeviceProfileDto.fromList(it)
         }
       }
       139.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PublicHolidayYearDto.fromList(it)
+          PublicHolidayDayDto.fromList(it)
         }
       }
       140.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PublicHolidayRangeDto.fromList(it)
+          PublicHolidayYearDto.fromList(it)
         }
       }
       141.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CmpThemeSnapshotDto.fromList(it)
+          PublicHolidayRangeDto.fromList(it)
         }
       }
       142.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CmpOpenRouteRequestDto.fromList(it)
+          WeatherCampusAuthorizationDto.fromList(it)
         }
       }
       143.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CmpRouteResultDto.fromList(it)
+          WeatherReadingDto.fromList(it)
         }
       }
       144.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CourseRecordPilotNoteDto.fromList(it)
+          CmpThemeSnapshotDto.fromList(it)
         }
       }
       145.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CourseRecordPilotScopeDto.fromList(it)
+          CmpOpenRouteRequestDto.fromList(it)
         }
       }
       146.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CourseRecordPilotReadResultDto.fromList(it)
+          CmpRouteResultDto.fromList(it)
         }
       }
       147.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          CourseRecordPilotNoteDto.fromList(it)
+        }
+      }
+      148.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          CourseRecordPilotScopeDto.fromList(it)
+        }
+      }
+      149.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          CourseRecordPilotReadResultDto.fromList(it)
+        }
+      }
+      150.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           CourseRecordPilotWriteResultDto.fromList(it)
         }
@@ -1167,60 +1315,72 @@ private open class TypedBridgePigeonCodec : StandardMessageCodec() {
         stream.write(133)
         writeValue(stream, value.raw.toLong())
       }
-      is CmpRouteId -> {
+      is WeatherResultCodeDto -> {
         stream.write(134)
         writeValue(stream, value.raw.toLong())
       }
-      is CmpRouteOutcome -> {
+      is CmpRouteId -> {
         stream.write(135)
         writeValue(stream, value.raw.toLong())
       }
-      is CourseRecordPilotStatusDto -> {
+      is CmpRouteOutcome -> {
         stream.write(136)
         writeValue(stream, value.raw.toLong())
       }
-      is DeviceProfileDto -> {
+      is CourseRecordPilotStatusDto -> {
         stream.write(137)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is PublicHolidayDayDto -> {
+      is DeviceProfileDto -> {
         stream.write(138)
         writeValue(stream, value.toList())
       }
-      is PublicHolidayYearDto -> {
+      is PublicHolidayDayDto -> {
         stream.write(139)
         writeValue(stream, value.toList())
       }
-      is PublicHolidayRangeDto -> {
+      is PublicHolidayYearDto -> {
         stream.write(140)
         writeValue(stream, value.toList())
       }
-      is CmpThemeSnapshotDto -> {
+      is PublicHolidayRangeDto -> {
         stream.write(141)
         writeValue(stream, value.toList())
       }
-      is CmpOpenRouteRequestDto -> {
+      is WeatherCampusAuthorizationDto -> {
         stream.write(142)
         writeValue(stream, value.toList())
       }
-      is CmpRouteResultDto -> {
+      is WeatherReadingDto -> {
         stream.write(143)
         writeValue(stream, value.toList())
       }
-      is CourseRecordPilotNoteDto -> {
+      is CmpThemeSnapshotDto -> {
         stream.write(144)
         writeValue(stream, value.toList())
       }
-      is CourseRecordPilotScopeDto -> {
+      is CmpOpenRouteRequestDto -> {
         stream.write(145)
         writeValue(stream, value.toList())
       }
-      is CourseRecordPilotReadResultDto -> {
+      is CmpRouteResultDto -> {
         stream.write(146)
         writeValue(stream, value.toList())
       }
-      is CourseRecordPilotWriteResultDto -> {
+      is CourseRecordPilotNoteDto -> {
         stream.write(147)
+        writeValue(stream, value.toList())
+      }
+      is CourseRecordPilotScopeDto -> {
+        stream.write(148)
+        writeValue(stream, value.toList())
+      }
+      is CourseRecordPilotReadResultDto -> {
+        stream.write(149)
+        writeValue(stream, value.toList())
+      }
+      is CourseRecordPilotWriteResultDto -> {
+        stream.write(150)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -1509,6 +1669,91 @@ class PublicHolidayFlutterApi(private val binaryMessenger: BinaryMessenger, priv
         }
       } else {
         callback(Result.failure(TypedBridgePigeonUtils.createConnectionError(channelName)))
+      }
+    }
+  }
+}
+/**
+ * Dart -> Kotlin: finite authorization and single-flight campus weather reads.
+ *
+ * Generated interface from Pigeon that represents a handler of messages from Flutter.
+ */
+interface WeatherHostApi {
+  fun updateAuthorization(sequence: Long, protocolVersion: Long, authorization: WeatherCampusAuthorizationDto?, callback: (Result<Boolean>) -> Unit)
+  fun loadWeather(requestId: Long, protocolVersion: Long, campusId: String, force: Boolean, callback: (Result<WeatherReadingDto>) -> Unit)
+  fun cancelWeather(requestId: Long)
+
+  companion object {
+    /** The codec used by WeatherHostApi. */
+    val codec: MessageCodec<Any?> by lazy {
+      TypedBridgePigeonCodec()
+    }
+    /** Sets up an instance of `WeatherHostApi` to handle messages through the `binaryMessenger`. */
+    @JvmOverloads
+    fun setUp(binaryMessenger: BinaryMessenger, api: WeatherHostApi?, messageChannelSuffix: String = "") {
+      val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.mychu.WeatherHostApi.updateAuthorization$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val sequenceArg = args[0] as Long
+            val protocolVersionArg = args[1] as Long
+            val authorizationArg = args[2] as WeatherCampusAuthorizationDto?
+            api.updateAuthorization(sequenceArg, protocolVersionArg, authorizationArg) { result: Result<Boolean> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(TypedBridgePigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(TypedBridgePigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.mychu.WeatherHostApi.loadWeather$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val requestIdArg = args[0] as Long
+            val protocolVersionArg = args[1] as Long
+            val campusIdArg = args[2] as String
+            val forceArg = args[3] as Boolean
+            api.loadWeather(requestIdArg, protocolVersionArg, campusIdArg, forceArg) { result: Result<WeatherReadingDto> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(TypedBridgePigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(TypedBridgePigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.mychu.WeatherHostApi.cancelWeather$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val requestIdArg = args[0] as Long
+            val wrapped: List<Any?> = try {
+              api.cancelWeather(requestIdArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              TypedBridgePigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
       }
     }
   }

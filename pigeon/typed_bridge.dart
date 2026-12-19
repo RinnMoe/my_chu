@@ -161,6 +161,63 @@ abstract class PublicHolidayFlutterApi {
   void onPublicHolidayRevision(int revision);
 }
 
+/// Finite result of the Debug-only campus-weather KMP pilot. No raw URL,
+/// coordinates, response body, exception text or stack crosses the bridge.
+enum WeatherResultCodeDto {
+  ok,
+  timeout,
+  connection,
+  tls,
+  httpAuthentication,
+  httpNotFound,
+  httpRateLimited,
+  httpClient,
+  httpServer,
+  malformedResponse,
+  cancelled,
+  invalidRequest,
+  authorizationRequired,
+  unavailable,
+}
+
+/// Campus center resolved by the trusted Dart host from the existing dynamic
+/// MapReleaseCoordinator/CampusSettingsService registry. The bridge never
+/// accepts an arbitrary URL or device location; coordinates stay native.
+class WeatherCampusAuthorizationDto {
+  late String campusId;
+  late String registryReleaseId;
+  late double latitude;
+  late double longitude;
+}
+
+class WeatherReadingDto {
+  late WeatherResultCodeDto code;
+  double? temperatureC;
+  int? weatherCode;
+  int? httpStatus;
+}
+
+/// Dart -> Kotlin: finite authorization and single-flight campus weather reads.
+@HostApi()
+abstract class WeatherHostApi {
+  @asyncCallback
+  bool updateAuthorization(
+    int sequence,
+    int protocolVersion,
+    WeatherCampusAuthorizationDto? authorization,
+  );
+
+  @asyncCallback
+  WeatherReadingDto loadWeather(
+    int requestId,
+    int protocolVersion,
+    String campusId,
+    bool force,
+  );
+
+  void cancelWeather(int requestId);
+}
+
 /// Closed set of routes hosted by `:shared-ui` inside the Android CMP host.
 enum CmpRouteId { openSource }
 

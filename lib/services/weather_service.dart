@@ -1,17 +1,33 @@
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
 
+import 'campus_settings_service.dart';
 import 'public_http_client.dart';
+import 'weather_kmp_client.dart';
+
+export 'weather_kmp_client.dart'
+    show
+        WeatherKmpConfig,
+        WeatherKmpException,
+        WeatherKmpFailure,
+        WeatherReadCancellation;
 
 /// 校园天气：通过公开免费的 Open-Meteo API 获取，无需密钥。
 ///
 /// 天气不随账号变化，但跟随账号校区偏好；使用短时内存缓存（约 15 分钟），
-/// 首页不因天气阻塞。走共享公开 HTTP 客户端（[PublicHttpClient]），与账号会话隔离。
+/// 首页不因天气阻塞。默认走共享公开 HTTP 客户端（[PublicHttpClient]）；仅
+/// Debug 显式 opt-in 时改走共享 KMP 切片，两者都与账号会话隔离。
 class WeatherService {
-  WeatherService({http.Client? client})
-    : _http = client == null ? _sharedHttp : PublicHttpClient(client: client);
+  WeatherService({http.Client? client, WeatherKmpClient? kmpClient})
+    : _http = client == null ? _sharedHttp : PublicHttpClient(client: client),
+      _kmp =
+          client != null
+              ? null
+              : kmpClient ??
+                  (WeatherKmpConfig.enabled ? WeatherKmpClient.shared : null);
 
   final PublicHttpClient _http;
+  final WeatherKmpClient? _kmp;
   static final PublicHttpClient _sharedHttp = PublicHttpClient();
 
   static const _cacheTtl = Duration(minutes: 15);
@@ -28,7 +44,41 @@ class WeatherService {
     required double latitude,
     required double longitude,
     bool force = false,
+    WeatherReadCancellation? cancellation,
   }) async {
+    final kmp = _kmp;
+    if (kmp != null) {
+      if (cancellation?.isCancelled == true) {
+        throw const WeatherKmpException(WeatherKmpFailure.cancelled);
+      }
+      // The Debug opt-in never trusts caller-supplied coordinates. Resolve the
+      // enabled campus and registry release from the existing host authority.
+      final selection = await campusSettingsService.weatherSelectionFor(
+        campusId,
+      );
+      if (cancellation?.isCancelled == true) {
+        throw const WeatherKmpException(WeatherKmpFailure.cancelled);
+      }
+      if (selection == null) {
+        throw const WeatherKmpException(WeatherKmpFailure.invalidRequest);
+      }
+      final observation = await kmp.fetchWeather(
+        authorization: WeatherCampusAuthorization(
+          campusId: selection.campus.campusId,
+          registryReleaseId: selection.registryReleaseId,
+          latitude: selection.center.latitude,
+          longitude: selection.center.longitude,
+        ),
+        force: force,
+        cancellation: cancellation,
+      );
+      return WeatherInfo(
+        city: city,
+        temperatureC: observation.temperatureC,
+        weatherCode: observation.weatherCode,
+      );
+    }
+
     final cached = _cache[campusId];
     if (!force &&
         cached != null &&

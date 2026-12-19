@@ -145,6 +145,25 @@ enum PublicHolidayQueryDto {
   offline;
 }
 
+/// Finite result of the Debug-only campus-weather KMP pilot. No raw URL,
+/// coordinates, response body, exception text or stack crosses the bridge.
+enum WeatherResultCodeDto {
+  ok,
+  timeout,
+  connection,
+  tls,
+  httpAuthentication,
+  httpNotFound,
+  httpRateLimited,
+  httpClient,
+  httpServer,
+  malformedResponse,
+  cancelled,
+  invalidRequest,
+  authorizationRequired,
+  unavailable;
+}
+
 /// Closed set of routes hosted by `:shared-ui` inside the Android CMP host.
 enum CmpRouteId {
   openSource;
@@ -441,6 +460,129 @@ class PublicHolidayRangeDto {
   @override
   String toString() {
     return 'PublicHolidayRangeDto(years: $years, days: $days, origin: $origin, latestFetchedAtMicros: $latestFetchedAtMicros)';
+  }
+}
+
+/// Campus center resolved by the trusted Dart host from the existing dynamic
+/// MapReleaseCoordinator/CampusSettingsService registry. The bridge never
+/// accepts an arbitrary URL or device location; coordinates stay native.
+class WeatherCampusAuthorizationDto {
+  WeatherCampusAuthorizationDto({
+    required this.campusId,
+    required this.registryReleaseId,
+    required this.latitude,
+    required this.longitude,
+  });
+
+  String campusId;
+
+  String registryReleaseId;
+
+  double latitude;
+
+  double longitude;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      campusId,
+      registryReleaseId,
+      latitude,
+      longitude,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static WeatherCampusAuthorizationDto decode(Object result) {
+    result as List<Object?>;
+    return WeatherCampusAuthorizationDto(
+      campusId: result[0]! as String,
+      registryReleaseId: result[1]! as String,
+      latitude: result[2]! as double,
+      longitude: result[3]! as double,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! WeatherCampusAuthorizationDto || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(campusId, other.campusId) && _deepEquals(registryReleaseId, other.registryReleaseId) && _deepEquals(latitude, other.latitude) && _deepEquals(longitude, other.longitude);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'WeatherCampusAuthorizationDto(campusId: $campusId, registryReleaseId: $registryReleaseId, latitude: $latitude, longitude: $longitude)';
+  }
+}
+
+class WeatherReadingDto {
+  WeatherReadingDto({
+    required this.code,
+    this.temperatureC,
+    this.weatherCode,
+    this.httpStatus,
+  });
+
+  WeatherResultCodeDto code;
+
+  double? temperatureC;
+
+  int? weatherCode;
+
+  int? httpStatus;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      code,
+      temperatureC,
+      weatherCode,
+      httpStatus,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static WeatherReadingDto decode(Object result) {
+    result as List<Object?>;
+    return WeatherReadingDto(
+      code: result[0]! as WeatherResultCodeDto,
+      temperatureC: result[1] as double?,
+      weatherCode: result[2] as int?,
+      httpStatus: result[3] as int?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! WeatherReadingDto || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(code, other.code) && _deepEquals(temperatureC, other.temperatureC) && _deepEquals(weatherCode, other.weatherCode) && _deepEquals(httpStatus, other.httpStatus);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'WeatherReadingDto(code: $code, temperatureC: $temperatureC, weatherCode: $weatherCode, httpStatus: $httpStatus)';
   }
 }
 
@@ -1068,47 +1210,56 @@ class _PigeonCodec extends StandardMessageCodec {
     }    else if (value is PublicHolidayQueryDto) {
       buffer.putUint8(133);
       writeValue(buffer, value.index);
-    }    else if (value is CmpRouteId) {
+    }    else if (value is WeatherResultCodeDto) {
       buffer.putUint8(134);
       writeValue(buffer, value.index);
-    }    else if (value is CmpRouteOutcome) {
+    }    else if (value is CmpRouteId) {
       buffer.putUint8(135);
       writeValue(buffer, value.index);
-    }    else if (value is CourseRecordPilotStatusDto) {
+    }    else if (value is CmpRouteOutcome) {
       buffer.putUint8(136);
       writeValue(buffer, value.index);
-    }    else if (value is DeviceProfileDto) {
+    }    else if (value is CourseRecordPilotStatusDto) {
       buffer.putUint8(137);
-      writeValue(buffer, value.encode());
-    }    else if (value is PublicHolidayDayDto) {
+      writeValue(buffer, value.index);
+    }    else if (value is DeviceProfileDto) {
       buffer.putUint8(138);
       writeValue(buffer, value.encode());
-    }    else if (value is PublicHolidayYearDto) {
+    }    else if (value is PublicHolidayDayDto) {
       buffer.putUint8(139);
       writeValue(buffer, value.encode());
-    }    else if (value is PublicHolidayRangeDto) {
+    }    else if (value is PublicHolidayYearDto) {
       buffer.putUint8(140);
       writeValue(buffer, value.encode());
-    }    else if (value is CmpThemeSnapshotDto) {
+    }    else if (value is PublicHolidayRangeDto) {
       buffer.putUint8(141);
       writeValue(buffer, value.encode());
-    }    else if (value is CmpOpenRouteRequestDto) {
+    }    else if (value is WeatherCampusAuthorizationDto) {
       buffer.putUint8(142);
       writeValue(buffer, value.encode());
-    }    else if (value is CmpRouteResultDto) {
+    }    else if (value is WeatherReadingDto) {
       buffer.putUint8(143);
       writeValue(buffer, value.encode());
-    }    else if (value is CourseRecordPilotNoteDto) {
+    }    else if (value is CmpThemeSnapshotDto) {
       buffer.putUint8(144);
       writeValue(buffer, value.encode());
-    }    else if (value is CourseRecordPilotScopeDto) {
+    }    else if (value is CmpOpenRouteRequestDto) {
       buffer.putUint8(145);
       writeValue(buffer, value.encode());
-    }    else if (value is CourseRecordPilotReadResultDto) {
+    }    else if (value is CmpRouteResultDto) {
       buffer.putUint8(146);
       writeValue(buffer, value.encode());
-    }    else if (value is CourseRecordPilotWriteResultDto) {
+    }    else if (value is CourseRecordPilotNoteDto) {
       buffer.putUint8(147);
+      writeValue(buffer, value.encode());
+    }    else if (value is CourseRecordPilotScopeDto) {
+      buffer.putUint8(148);
+      writeValue(buffer, value.encode());
+    }    else if (value is CourseRecordPilotReadResultDto) {
+      buffer.putUint8(149);
+      writeValue(buffer, value.encode());
+    }    else if (value is CourseRecordPilotWriteResultDto) {
+      buffer.putUint8(150);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -1135,34 +1286,41 @@ class _PigeonCodec extends StandardMessageCodec {
         return value == null ? null : PublicHolidayQueryDto.values[value];
       case 134:
         final value = readValue(buffer) as int?;
-        return value == null ? null : CmpRouteId.values[value];
+        return value == null ? null : WeatherResultCodeDto.values[value];
       case 135:
         final value = readValue(buffer) as int?;
-        return value == null ? null : CmpRouteOutcome.values[value];
+        return value == null ? null : CmpRouteId.values[value];
       case 136:
         final value = readValue(buffer) as int?;
-        return value == null ? null : CourseRecordPilotStatusDto.values[value];
+        return value == null ? null : CmpRouteOutcome.values[value];
       case 137:
-        return DeviceProfileDto.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : CourseRecordPilotStatusDto.values[value];
       case 138:
-        return PublicHolidayDayDto.decode(readValue(buffer)!);
+        return DeviceProfileDto.decode(readValue(buffer)!);
       case 139:
-        return PublicHolidayYearDto.decode(readValue(buffer)!);
+        return PublicHolidayDayDto.decode(readValue(buffer)!);
       case 140:
-        return PublicHolidayRangeDto.decode(readValue(buffer)!);
+        return PublicHolidayYearDto.decode(readValue(buffer)!);
       case 141:
-        return CmpThemeSnapshotDto.decode(readValue(buffer)!);
+        return PublicHolidayRangeDto.decode(readValue(buffer)!);
       case 142:
-        return CmpOpenRouteRequestDto.decode(readValue(buffer)!);
+        return WeatherCampusAuthorizationDto.decode(readValue(buffer)!);
       case 143:
-        return CmpRouteResultDto.decode(readValue(buffer)!);
+        return WeatherReadingDto.decode(readValue(buffer)!);
       case 144:
-        return CourseRecordPilotNoteDto.decode(readValue(buffer)!);
+        return CmpThemeSnapshotDto.decode(readValue(buffer)!);
       case 145:
-        return CourseRecordPilotScopeDto.decode(readValue(buffer)!);
+        return CmpOpenRouteRequestDto.decode(readValue(buffer)!);
       case 146:
-        return CourseRecordPilotReadResultDto.decode(readValue(buffer)!);
+        return CmpRouteResultDto.decode(readValue(buffer)!);
       case 147:
+        return CourseRecordPilotNoteDto.decode(readValue(buffer)!);
+      case 148:
+        return CourseRecordPilotScopeDto.decode(readValue(buffer)!);
+      case 149:
+        return CourseRecordPilotReadResultDto.decode(readValue(buffer)!);
+      case 150:
         return CourseRecordPilotWriteResultDto.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -1444,6 +1602,78 @@ abstract class PublicHolidayFlutterApi {
         });
       }
     }
+  }
+}
+
+/// Dart -> Kotlin: finite authorization and single-flight campus weather reads.
+class WeatherHostApi {
+  /// Constructor for [WeatherHostApi]. The [binaryMessenger] named argument is
+  /// available for dependency injection. If it is left null, the default
+  /// BinaryMessenger will be used which routes to the host platform.
+  WeatherHostApi({
+      BinaryMessenger? binaryMessenger,
+      String messageChannelSuffix = '',
+      })
+      : pigeonVar_binaryMessenger = binaryMessenger,
+        pigeonVar_messageChannelSuffix = messageChannelSuffix.isNotEmpty ? '.$messageChannelSuffix' : '';
+
+  final BinaryMessenger? pigeonVar_binaryMessenger;
+  static const MessageCodec<Object?> pigeonChannelCodec = _PigeonCodec();
+
+  final String pigeonVar_messageChannelSuffix;
+
+
+  Future<bool> updateAuthorization(int sequence, int protocolVersion, WeatherCampusAuthorizationDto? authorization) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.mychu.WeatherHostApi.updateAuthorization$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[sequence, protocolVersion, authorization]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as bool;
+  }
+
+  Future<WeatherReadingDto> loadWeather(int requestId, int protocolVersion, String campusId, bool force) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.mychu.WeatherHostApi.loadWeather$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[requestId, protocolVersion, campusId, force]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as WeatherReadingDto;
+  }
+
+  Future<void> cancelWeather(int requestId) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.mychu.WeatherHostApi.cancelWeather$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[requestId]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
   }
 }
 

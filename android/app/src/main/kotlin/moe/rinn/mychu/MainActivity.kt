@@ -31,6 +31,8 @@ import moe.rinn.mychu.typed.PublicHolidayFlutterApi
 import moe.rinn.mychu.typed.PublicHolidayHostApi
 import moe.rinn.mychu.typed.PublicHolidayTypedAdapter
 import moe.rinn.mychu.typed.TypedBridgeBuildGate
+import moe.rinn.mychu.typed.WeatherHostApi
+import moe.rinn.mychu.typed.WeatherTypedAdapter
 import moe.rinn.mychu.storage.SecureScopeTokenSource
 
 class MainActivity : FlutterActivity() {
@@ -142,6 +144,23 @@ class MainActivity : FlutterActivity() {
                 PublicHolidayHostApi.setUp(messenger, null)
             }
             PublicHolidayHostApi.setUp(messenger, adapter)
+        }
+        if (TypedBridgeBuildGate.isEnabled && BuildConfig.MYCHU_WEATHER_KMP_PILOT) {
+            appContainer.sharedContainer.weather?.let { service ->
+                val messenger = flutterEngine.dartExecutor.binaryMessenger
+                val adapter = WeatherTypedAdapter(
+                    service = service,
+                    lifecycle = appContainer.hostEngineLifecycle,
+                    binding = activeBinding,
+                    replies = replies,
+                    waiterScope = appContainer.profileWaiterScope,
+                )
+                engineChannelTeardowns.add {
+                    adapter.close()
+                    WeatherHostApi.setUp(messenger, null)
+                }
+                WeatherHostApi.setUp(messenger, adapter)
+            }
         }
         if (TypedBridgeBuildGate.isEnabled && BuildConfig.MYCHU_COURSE_RECORD_PILOT) {
             appContainer.sharedContainer.courseRecordPilot?.let { service ->

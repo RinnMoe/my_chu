@@ -101,6 +101,7 @@ class _HomePageState extends State<HomePage> with CampusAuthRefresh<HomePage> {
       _academicCalendarState?.calendarWeek;
   bool get _isAcademicHoliday => _academicCalendarState?.isHoliday ?? false;
   WeatherInfo? _weather;
+  WeatherReadCancellation? _weatherRead;
   Timer? _focusRefreshTimer;
   late final PublicHolidayProvider _publicHolidayProvider;
   PublicHolidayRevisionSource? _publicHolidayRevisionSource;
@@ -140,6 +141,7 @@ class _HomePageState extends State<HomePage> with CampusAuthRefresh<HomePage> {
     TronclassRollcallStore.instance.removeListener(_onRollcallChanged);
     _bootstrapGeneration++;
     _homeFocusGeneration++;
+    _cancelWeatherRead();
     _weatherGeneration++;
     _teachingWeekGeneration++;
     _quickAppsGeneration++;
@@ -255,6 +257,7 @@ class _HomePageState extends State<HomePage> with CampusAuthRefresh<HomePage> {
         _focusRefreshTimer?.cancel();
         _focusRefreshTimer = null;
         _homeFocusGeneration++;
+        _cancelWeatherRead();
         _weatherGeneration++;
         _teachingWeekGeneration++;
         setState(() {
@@ -455,6 +458,9 @@ class _HomePageState extends State<HomePage> with CampusAuthRefresh<HomePage> {
 
   Future<void> _loadWeather() async {
     final generation = ++_weatherGeneration;
+    _cancelWeatherRead();
+    final read = WeatherReadCancellation();
+    _weatherRead = read;
     String? accountKey;
     try {
       final account = await AuthService.getCurrentAccount();
@@ -482,16 +488,35 @@ class _HomePageState extends State<HomePage> with CampusAuthRefresh<HomePage> {
         city: campus.displayName,
         latitude: center.latitude,
         longitude: center.longitude,
+        cancellation: read,
       );
       if (!_isCurrentRequest(generation, _weatherGeneration) ||
+          !identical(_weatherRead, read) ||
           accountKey != (_account?.accountKey ?? 'anonymous')) {
         return;
       }
+      _weatherRead = null;
       setState(() {
         _weatherLoading = false;
         _weather = weather;
       });
     } catch (error, diagnosticStack) {
+      if (error is WeatherKmpException) {
+        // The KMP pilot carries only finite codes. Never route its exception,
+        // stack, URL or coordinates into the raw local diagnostic buffer.
+        if (error.isCancellation ||
+            !_isCurrentRequest(generation, _weatherGeneration) ||
+            !identical(_weatherRead, read)) {
+          return;
+        }
+        _weatherRead = null;
+        if (mounted) setState(() => _weatherLoading = false);
+        AppLogger.warn(
+          '天气读取未完成（${error.reason.name}'
+          '${error.httpStatus == null ? '' : '/HTTP ${error.httpStatus}'}）',
+        );
+        return;
+      }
       AppLogger.error(error, stackTrace: diagnosticStack);
       if (!_isCurrentRequest(generation, _weatherGeneration) ||
           (accountKey != null &&
@@ -502,6 +527,11 @@ class _HomePageState extends State<HomePage> with CampusAuthRefresh<HomePage> {
       // 天气为非关键信息：获取失败时静默隐藏，下拉刷新会重试。
       AppLogger.error(error, stackTrace: StackTrace.current);
     }
+  }
+
+  void _cancelWeatherRead() {
+    _weatherRead?.cancel();
+    _weatherRead = null;
   }
 
   Future<void> _refreshTeachingWeek({bool force = false}) async {

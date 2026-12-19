@@ -89,19 +89,46 @@ class CampusSettingsService {
     return campusFor(campusId);
   }
 
+  /// Trusted registry snapshot for the public-weather KMP pilot: only an
+  /// enabled WGS84 campus with its validator-approved center is returned.
+  /// The release id travels with the center so callers cannot reuse an old
+  /// coordinate under a newer registry release.
+  Future<CampusWeatherSelection?> weatherSelectionFor(String campusId) async {
+    final snapshot = await _registryState();
+    final campus = snapshot.registry.byId(campusId);
+    final center = campus?.initialCenter;
+    if (campus == null ||
+        !campus.enabled ||
+        center == null ||
+        !campus.hasValidViewport ||
+        !center.isValidWgs84) {
+      return null;
+    }
+    return CampusWeatherSelection(
+      campus: campus,
+      center: center,
+      registryReleaseId: snapshot.releaseId,
+    );
+  }
+
   /// 设备校区对应的节次时间表模式。
   Future<TeachingScheduleMode> scheduleModeFor() async {
     return scheduleModeForCampusId(await read());
   }
 
   Future<CampusRegistry> _registryData() async {
+    return (await _registryState()).registry;
+  }
+
+  Future<({CampusRegistry registry, String releaseId})> _registryState() async {
     final cached = _registry;
     final snapshot = await _releaseCoordinator.currentSnapshot();
-    if (cached != null && _registryReleaseId == snapshot.manifest.releaseId) {
-      return cached;
+    final releaseId = snapshot.manifest.releaseId;
+    if (cached != null && _registryReleaseId == releaseId) {
+      return (registry: cached, releaseId: releaseId);
     }
     _registry = snapshot.registry;
-    _registryReleaseId = snapshot.manifest.releaseId;
+    _registryReleaseId = releaseId;
     // Keep the registry fast on cold start, then let the shared coordinator
     // stage a newer release for the next map entry.
     unawaited(
@@ -113,8 +140,21 @@ class CampusSettingsService {
         return false;
       }),
     );
-    return snapshot.registry;
+    return (registry: snapshot.registry, releaseId: releaseId);
   }
+}
+
+/// Resolved immutable input from the existing dynamic campus registry.
+class CampusWeatherSelection {
+  const CampusWeatherSelection({
+    required this.campus,
+    required this.center,
+    required this.registryReleaseId,
+  });
+
+  final CampusEntry campus;
+  final CampusCoordinate center;
+  final String registryReleaseId;
 }
 
 /// 渭水校区单独一套时间表，其余三个校区共用南校区时间表。

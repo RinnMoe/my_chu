@@ -15,6 +15,7 @@ import moe.rinn.mychu.desktopwidgets.WeekScheduleWidgetReceiver
 import moe.rinn.mychu.desktopwidgets.WidgetSnapshotStore
 import moe.rinn.mychu.shared.SharedBootstrap
 import moe.rinn.mychu.shared.storage.CourseRecordPilotService
+import moe.rinn.mychu.shared.weather.createCampusWeatherService
 import moe.rinn.mychu.storage.AndroidCourseRecordFilePort
 import moe.rinn.mychu.storage.SecureScopeTokenSource
 import moe.rinn.mychu.typed.AndroidPublicHolidayIo
@@ -69,6 +70,13 @@ class MyChuApplication : Application() {
                     tokens = SecureScopeTokenSource(),
                 )
             }
+        } else {
+            null
+        },
+        weatherFactory = if (
+            TypedBridgeBuildGate.isEnabled && BuildConfig.MYCHU_WEATHER_KMP_PILOT
+        ) {
+            { createCampusWeatherService() }
         } else {
             null
         },

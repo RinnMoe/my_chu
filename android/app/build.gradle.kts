@@ -204,6 +204,10 @@ android {
             (readDartDefine("MYCHU_CMP_HYBRID_NAV") == "true").toString(),
         )
         buildConfigField(
+            "boolean", "MYCHU_WEATHER_KMP_PILOT",
+            (readDartDefine("MYCHU_WEATHER_KMP_PILOT") == "true").toString(),
+        )
+        buildConfigField(
             "boolean", "MYCHU_CMP_ADAPTIVE_GLASS",
             "false",
         )
