@@ -127,9 +127,10 @@ class CmpHostActivity : ComponentActivity() {
                     CmpRouteId.OPEN_SOURCE -> {
                         OpenSourceContent(
                             state = OpenSourceUiState.default(),
-                            glassEnabled = isAdaptiveGlassPilotEnabled(
+                            glassEnabled = isAdaptiveGlassRuntimeEnabled(
                                 buildType = BuildConfig.BUILD_TYPE,
-                                flagEnabled = BuildConfig.MYCHU_CMP_ADAPTIVE_GLASS,
+                                runtimeFlagEnabled = BuildConfig.MYCHU_CMP_ADAPTIVE_GLASS,
+                                productionBuildEnabled = BuildConfig.MYCHU_CMP_ADAPTIVE_GLASS_PRODUCTION,
                             ),
                             onAction = { action ->
                                 when (action) {
@@ -195,6 +196,22 @@ class CmpHostActivity : ComponentActivity() {
 
     internal companion object {
         fun isAdaptiveGlassPilotEnabled(buildType: String, flagEnabled: Boolean): Boolean =
-            buildType == "debug" && flagEnabled
+            isAdaptiveGlassRuntimeEnabled(
+                buildType = buildType,
+                runtimeFlagEnabled = flagEnabled,
+                productionBuildEnabled = false,
+            )
+
+        fun isAdaptiveGlassRuntimeEnabled(
+            buildType: String,
+            runtimeFlagEnabled: Boolean,
+            productionBuildEnabled: Boolean,
+        ): Boolean =
+            runtimeFlagEnabled &&
+                if (productionBuildEnabled) {
+                    buildType == "release"
+                } else {
+                    buildType == "debug"
+                }
     }
 }

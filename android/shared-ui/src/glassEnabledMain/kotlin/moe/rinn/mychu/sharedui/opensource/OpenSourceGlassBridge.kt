@@ -33,7 +33,9 @@ import moe.rinn.adaptiveglass.material3.GlassControlsBackdrop
 import moe.rinn.adaptiveglass.material3.GlassSurface
 
 /**
- * Debug-pilot AdaptiveGlass integration for [OpenSourceContent] (RIN-68).
+ * Opt-in AdaptiveGlass integration for [OpenSourceContent] (RIN-68 debug pilot;
+ * RIN-79 release-only production candidate). The caller decides whether the
+ * runtime gate is active; this source set only means the dependency is compiled.
  *
  * Mounts [GlassControlsBackdrop] at initial composition so the real scrolling
  * Material 3 content behind the localized bottom action dock is sampled

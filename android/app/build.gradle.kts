@@ -77,10 +77,17 @@ val releaseBuildRequested = gradle.startParameter.taskNames.any { taskName ->
 }
 val adaptiveGlassPilotActive =
     providers.gradleProperty("MYCHU_ADAPTIVEGLASS_PILOT").orNull?.trim() == "true"
+val adaptiveGlassProductionActive =
+    providers.gradleProperty("MYCHU_ADAPTIVEGLASS_PRODUCTION").orNull?.trim() == "true"
+require(!(adaptiveGlassPilotActive && adaptiveGlassProductionActive)) {
+    "MYCHU_ADAPTIVEGLASS_PILOT and MYCHU_ADAPTIVEGLASS_PRODUCTION are mutually exclusive."
+}
 val adaptiveGlassRuntimeRequested =
     readDartDefine("MYCHU_CMP_ADAPTIVE_GLASS") == "true"
-val expectedAdaptiveGlassRuntime =
+val expectedAdaptiveGlassPilotRuntime =
     adaptiveGlassPilotActive && adaptiveGlassRuntimeRequested
+val expectedAdaptiveGlassProductionRuntime =
+    adaptiveGlassProductionActive && adaptiveGlassRuntimeRequested
 // AARs include ABIs without a Flutter engine. Keep native libraries aligned with
 // the requested Flutter targets so system installation chooses a runnable ABI.
 val requestedFlutterAbis = project.findProperty("target-platform")?.toString()
@@ -196,6 +203,10 @@ android {
             "boolean", "MYCHU_CMP_ADAPTIVE_GLASS",
             "false",
         )
+        buildConfigField(
+            "boolean", "MYCHU_CMP_ADAPTIVE_GLASS_PRODUCTION",
+            "false",
+        )
         resValue("string", "app_name", "MyCHU")
         if (releaseBuildRequested && !splitPerAbi) {
             ndk {
@@ -230,7 +241,7 @@ android {
             resValue("string", "app_name", "MyCHU Debug")
             buildConfigField(
                 "boolean", "MYCHU_CMP_ADAPTIVE_GLASS",
-                expectedAdaptiveGlassRuntime.toString(),
+                expectedAdaptiveGlassPilotRuntime.toString(),
             )
         }
         getByName("profile") {
@@ -242,6 +253,14 @@ android {
                 applicationIdSuffix = ".preview"
                 resValue("string", "app_name", "MyCHU Preview")
             }
+            buildConfigField(
+                "boolean", "MYCHU_CMP_ADAPTIVE_GLASS",
+                expectedAdaptiveGlassProductionRuntime.toString(),
+            )
+            buildConfigField(
+                "boolean", "MYCHU_CMP_ADAPTIVE_GLASS_PRODUCTION",
+                adaptiveGlassProductionActive.toString(),
+            )
             signingConfig = signingConfigs.getByName("release")
         }
     }
@@ -256,6 +275,11 @@ androidComponents {
         // Fail closed: when the Debug-only AdaptiveGlass pilot is compiled into :shared-ui,
         // disable every non-debug variant regardless of which aggregate/mixed Gradle task is invoked.
         if (adaptiveGlassPilotActive && variant.buildType != "debug") {
+            variant.enable = false
+        }
+        // Production candidates are release-only; never let a debug/profile task
+        // silently carry the production dependency/source set.
+        if (adaptiveGlassProductionActive && variant.buildType != "release") {
             variant.enable = false
         }
     }
@@ -308,7 +332,10 @@ val testExpectedPilot =
     providers.gradleProperty("MYCHU_TEST_EXPECT_PILOT").orNull?.trim() ?: "false"
 val testExpectedRuntime =
     providers.gradleProperty("MYCHU_TEST_EXPECT_RUNTIME").orNull?.trim() ?: "false"
+val testExpectedProductionBuild =
+    providers.gradleProperty("MYCHU_TEST_EXPECT_PRODUCTION").orNull?.trim() ?: "false"
 tasks.withType<Test>().configureEach {
     systemProperty("mychu.expected.adaptiveGlassPilot", testExpectedPilot)
     systemProperty("mychu.expected.adaptiveGlassRuntime", testExpectedRuntime)
+    systemProperty("mychu.expected.adaptiveGlassProduction", testExpectedProductionBuild)
 }

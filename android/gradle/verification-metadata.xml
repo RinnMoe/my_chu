@@ -1,0 +1,249 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- RIN-79 targeted build-time dependency verification. SHA-256 values are transcribed from existing P0 trusted evidence
+     (E:/Temp/rin79-evidence/artifacts/audit.json, upstream/maven-central/download.json and trusted P0 .module metadata),
+     never bootstrapped from the candidate repository under verification. Scope: AdaptiveGlass 0.0.0-rin67.1 and its
+     LiquidGlass 1.0.0 transitive group. All other existing build dependencies remain trusted by the regex below.
+     No test/build was executed to generate or validate this file (maintainer freeze on new checks). -->
+<verification-metadata xmlns="https://schema.gradle.org/dependency-verification" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="https://schema.gradle.org/dependency-verification https://schema.gradle.org/dependency-verification/dependency-verification-1.3.xsd">
+  <configuration>
+    <verify-metadata>true</verify-metadata>
+    <verify-signatures>false</verify-signatures>
+    <trusted-artifacts>
+      <trust group="^(?!moe[.]rinn[.]adaptiveglass$)(?!dev[.]shayxo[.]liquidglass$).*$" regex="true" reason="RIN-79 targeted verification pins AdaptiveGlass and its LiquidGlass transitive group; other existing build dependencies are outside this policy." />
+    </trusted-artifacts>
+  </configuration>
+  <components>
+    <component group="dev.shayxo.liquidglass" name="liquidglass" version="1.0.0">
+      <artifact name="liquidglass-1.0.0-sources.jar">
+        <sha256 value="9efd5ecdf6aa7a8aa139656736f397588fe79110c65e8254944b7dbc2d687fef" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+      <artifact name="liquidglass-1.0.0.jar">
+        <sha256 value="1bfa1e5c293a33b838d29c93ba3c9fa0d7094cedeacfe0c4221f7880d0016a4e" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+      <artifact name="liquidglass-1.0.0.module">
+        <sha256 value="60d78d5977a428713e0dc9aca9cf8c47224dcdde3834cc355ccc3713059b0ca6" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+      <artifact name="liquidglass-1.0.0.pom">
+        <sha256 value="00810ed70256aedd10ba30a53649c5a2f720f7a0b3c825e1f39bc7920763cd58" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+      <artifact name="liquidglass-android-1.0.0-sources.jar">
+        <sha256 value="383adfa5a429f485fe428c5aaf403634ac3235ac4ed2c2339a6cac8bd977fffd" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+      <artifact name="liquidglass-android-1.0.0.aar">
+        <sha256 value="eb3f55730d50ee6c64b493c66d3842da385350ed3d1a60da5d58468ca707491a" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+      <artifact name="liquidglass-android-1.0.0.module">
+        <sha256 value="ec0cbf9718e783b42028a0eae5af54934580fa968af5eec358d035ae1cea17f1" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+      <artifact name="liquidglass-android-1.0.0.pom">
+        <sha256 value="eb9efc232ed534a61b757a2bf2b3da5756170e39035993cfc10c10b3aabd5325" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+      <artifact name="liquidglass-android-sources.jar">
+        <sha256 value="383adfa5a429f485fe428c5aaf403634ac3235ac4ed2c2339a6cac8bd977fffd" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+      <artifact name="liquidglass-kotlin-sources.jar">
+        <sha256 value="9efd5ecdf6aa7a8aa139656736f397588fe79110c65e8254944b7dbc2d687fef" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+      <artifact name="liquidglass-metadata.jar">
+        <sha256 value="1bfa1e5c293a33b838d29c93ba3c9fa0d7094cedeacfe0c4221f7880d0016a4e" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+      <artifact name="liquidglass.aar">
+        <sha256 value="eb3f55730d50ee6c64b493c66d3842da385350ed3d1a60da5d58468ca707491a" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+    </component>
+    <component group="dev.shayxo.liquidglass" name="liquidglass-android" version="1.0.0">
+      <artifact name="liquidglass-android-1.0.0-sources.jar">
+        <sha256 value="383adfa5a429f485fe428c5aaf403634ac3235ac4ed2c2339a6cac8bd977fffd" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+      <artifact name="liquidglass-android-1.0.0.aar">
+        <sha256 value="eb3f55730d50ee6c64b493c66d3842da385350ed3d1a60da5d58468ca707491a" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+      <artifact name="liquidglass-android-1.0.0.module">
+        <sha256 value="ec0cbf9718e783b42028a0eae5af54934580fa968af5eec358d035ae1cea17f1" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+      <artifact name="liquidglass-android-1.0.0.pom">
+        <sha256 value="eb9efc232ed534a61b757a2bf2b3da5756170e39035993cfc10c10b3aabd5325" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+      <artifact name="liquidglass-android-sources.jar">
+        <sha256 value="383adfa5a429f485fe428c5aaf403634ac3235ac4ed2c2339a6cac8bd977fffd" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+      <artifact name="liquidglass.aar">
+        <sha256 value="eb3f55730d50ee6c64b493c66d3842da385350ed3d1a60da5d58468ca707491a" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+    </component>
+    <component group="dev.shayxo.liquidglass" name="liquidglass-material3" version="1.0.0">
+      <artifact name="liquidglass-material3-1.0.0-sources.jar">
+        <sha256 value="4db5cda7f130a91aeb85fed81b201be6e27b2d122b54b3e439ca28dc46ac4f26" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+      <artifact name="liquidglass-material3-1.0.0.jar">
+        <sha256 value="77842952f934d6ada79f54bac1f6b64a477a29ccca151be9a6d1f6709e286c12" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+      <artifact name="liquidglass-material3-1.0.0.module">
+        <sha256 value="b7179cba17bff0034054bf16d98584968c8bdba7e08e33c1cc37e7b2346017ff" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+      <artifact name="liquidglass-material3-1.0.0.pom">
+        <sha256 value="0f6e020860cd9447bd7f8672c6eda29f66c95ab1582d60fbd021cd9ed1025327" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+      <artifact name="liquidglass-material3-android-1.0.0-sources.jar">
+        <sha256 value="4db5cda7f130a91aeb85fed81b201be6e27b2d122b54b3e439ca28dc46ac4f26" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+      <artifact name="liquidglass-material3-android-1.0.0.aar">
+        <sha256 value="fdfffe912471f4e1faee5343fb799c1477e63b4ad74c050feecb2d6c591c27a3" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+      <artifact name="liquidglass-material3-android-1.0.0.module">
+        <sha256 value="bb8f3ad6cc274a927b58bf6b63889528da6579ea09d02b4cc4c2041bb7e07fe8" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+      <artifact name="liquidglass-material3-android-1.0.0.pom">
+        <sha256 value="0073e46550ddb024026e14b1c587830ca137c14e7c80884da96deea319ef7dd4" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+      <artifact name="liquidglass-material3-android-sources.jar">
+        <sha256 value="4db5cda7f130a91aeb85fed81b201be6e27b2d122b54b3e439ca28dc46ac4f26" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+      <artifact name="liquidglass-material3-kotlin-sources.jar">
+        <sha256 value="4db5cda7f130a91aeb85fed81b201be6e27b2d122b54b3e439ca28dc46ac4f26" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+      <artifact name="liquidglass-material3-metadata.jar">
+        <sha256 value="77842952f934d6ada79f54bac1f6b64a477a29ccca151be9a6d1f6709e286c12" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+      <artifact name="liquidglass-material3.aar">
+        <sha256 value="fdfffe912471f4e1faee5343fb799c1477e63b4ad74c050feecb2d6c591c27a3" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+    </component>
+    <component group="dev.shayxo.liquidglass" name="liquidglass-material3-android" version="1.0.0">
+      <artifact name="liquidglass-material3-android-1.0.0-sources.jar">
+        <sha256 value="4db5cda7f130a91aeb85fed81b201be6e27b2d122b54b3e439ca28dc46ac4f26" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+      <artifact name="liquidglass-material3-android-1.0.0.aar">
+        <sha256 value="fdfffe912471f4e1faee5343fb799c1477e63b4ad74c050feecb2d6c591c27a3" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+      <artifact name="liquidglass-material3-android-1.0.0.module">
+        <sha256 value="bb8f3ad6cc274a927b58bf6b63889528da6579ea09d02b4cc4c2041bb7e07fe8" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+      <artifact name="liquidglass-material3-android-1.0.0.pom">
+        <sha256 value="0073e46550ddb024026e14b1c587830ca137c14e7c80884da96deea319ef7dd4" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+      <artifact name="liquidglass-material3-android-sources.jar">
+        <sha256 value="4db5cda7f130a91aeb85fed81b201be6e27b2d122b54b3e439ca28dc46ac4f26" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+      <artifact name="liquidglass-material3.aar">
+        <sha256 value="fdfffe912471f4e1faee5343fb799c1477e63b4ad74c050feecb2d6c591c27a3" origin="RIN-79 P0 Maven Central retrieval" />
+      </artifact>
+    </component>
+    <component group="moe.rinn.adaptiveglass" name="adaptiveglass-core" version="0.0.0-rin67.1">
+      <artifact name="adaptiveglass-core-0.0.0-rin67.1-kotlin-tooling-metadata.json">
+        <sha256 value="d1f3d437dd8cf55478ce9d4623c4a86d824edbc4b175dfe333e45d0d4826b49e" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+      <artifact name="adaptiveglass-core-0.0.0-rin67.1-licenses.zip">
+        <sha256 value="0f680dc17f8b21ae497ebb7d009351bc8dbd21873a7da7f93ba2e8c4322bf115" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+      <artifact name="adaptiveglass-core-0.0.0-rin67.1-sources.jar">
+        <sha256 value="1e7d35960302d765c8bed977731ed3a8077d5155e037ea73631f781c541424ed" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+      <artifact name="adaptiveglass-core-0.0.0-rin67.1.jar">
+        <sha256 value="167cefef942c0a0e07215838f62ede4f555283d72ef06ae0cc0dbfff21752ec2" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+      <artifact name="adaptiveglass-core-0.0.0-rin67.1.module">
+        <sha256 value="c53298bca613b103526027524136c07be82eff836707afdc41b5316c6ceae117" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+      <artifact name="adaptiveglass-core-0.0.0-rin67.1.pom">
+        <sha256 value="55a0392abfe177cdcfe1d905fab027df5185e0a9e50e30095b1ea54695cc61e7" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+      <artifact name="adaptiveglass-core-android-0.0.0-rin67.1-sources.jar">
+        <sha256 value="cc9636863d61d090b352485aa32a1dc0ac110fe8d284e1e4867e594ac67b523b" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+      <artifact name="adaptiveglass-core-android-0.0.0-rin67.1.aar">
+        <sha256 value="203dc30ae2acca8b176355f79def2e24e8b329bfc1c45a72787d577cfae912fc" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+      <artifact name="adaptiveglass-core-android-0.0.0-rin67.1.module">
+        <sha256 value="736b6dfd37b86df14d30c43aaff63ba784397849d041a1a93c69913b8f226a5e" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+      <artifact name="adaptiveglass-core-android-0.0.0-rin67.1.pom">
+        <sha256 value="c9c751bb323ec226f00ddd66906eea4ec201a92ebf249343655c19c89293d730" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+      <artifact name="adaptiveglass-core-kotlin-0.0.0-rin67.1-sources.jar">
+        <sha256 value="1e7d35960302d765c8bed977731ed3a8077d5155e037ea73631f781c541424ed" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+      <artifact name="adaptiveglass-core-metadata-0.0.0-rin67.1.jar">
+        <sha256 value="167cefef942c0a0e07215838f62ede4f555283d72ef06ae0cc0dbfff21752ec2" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+      <artifact name="adaptiveglass-core.aar">
+        <sha256 value="203dc30ae2acca8b176355f79def2e24e8b329bfc1c45a72787d577cfae912fc" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+    </component>
+    <component group="moe.rinn.adaptiveglass" name="adaptiveglass-core-android" version="0.0.0-rin67.1">
+      <artifact name="adaptiveglass-core-android-0.0.0-rin67.1-sources.jar">
+        <sha256 value="cc9636863d61d090b352485aa32a1dc0ac110fe8d284e1e4867e594ac67b523b" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+      <artifact name="adaptiveglass-core-android-0.0.0-rin67.1.aar">
+        <sha256 value="203dc30ae2acca8b176355f79def2e24e8b329bfc1c45a72787d577cfae912fc" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+      <artifact name="adaptiveglass-core-android-0.0.0-rin67.1.module">
+        <sha256 value="736b6dfd37b86df14d30c43aaff63ba784397849d041a1a93c69913b8f226a5e" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+      <artifact name="adaptiveglass-core-android-0.0.0-rin67.1.pom">
+        <sha256 value="c9c751bb323ec226f00ddd66906eea4ec201a92ebf249343655c19c89293d730" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+      <artifact name="adaptiveglass-core.aar">
+        <sha256 value="203dc30ae2acca8b176355f79def2e24e8b329bfc1c45a72787d577cfae912fc" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+    </component>
+    <component group="moe.rinn.adaptiveglass" name="adaptiveglass-material3" version="0.0.0-rin67.1">
+      <artifact name="adaptiveglass-material3-0.0.0-rin67.1-kotlin-tooling-metadata.json">
+        <sha256 value="d1f3d437dd8cf55478ce9d4623c4a86d824edbc4b175dfe333e45d0d4826b49e" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+      <artifact name="adaptiveglass-material3-0.0.0-rin67.1-licenses.zip">
+        <sha256 value="0f680dc17f8b21ae497ebb7d009351bc8dbd21873a7da7f93ba2e8c4322bf115" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+      <artifact name="adaptiveglass-material3-0.0.0-rin67.1-sources.jar">
+        <sha256 value="96517a8272bd77e5704e25a8a861b1c121e9a7c71051fa66599b40e6205c931f" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+      <artifact name="adaptiveglass-material3-0.0.0-rin67.1.jar">
+        <sha256 value="5eee82d8cd60b38dba8add674bf519dba62f7a8a75ffe1cca07524ec5e689cd3" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+      <artifact name="adaptiveglass-material3-0.0.0-rin67.1.module">
+        <sha256 value="3700faed3f7ab128d41b31ddb25087ff1db636f9af9f13f88532e4e776ba86c4" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+      <artifact name="adaptiveglass-material3-0.0.0-rin67.1.pom">
+        <sha256 value="76041f7bb2ba3ec0e7aa34b649e02d3698e118ae42095802418fc3f4247662e1" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+      <artifact name="adaptiveglass-material3-android-0.0.0-rin67.1-sources.jar">
+        <sha256 value="193f25edbec140379879361827bc1902875f0de9ff42007d4905c6d4bc047d2d" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+      <artifact name="adaptiveglass-material3-android-0.0.0-rin67.1.aar">
+        <sha256 value="7a030f138872254daececa2619dcb132ea7f7c1ef5eb1b4f7f5f40e1dcf46299" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+      <artifact name="adaptiveglass-material3-android-0.0.0-rin67.1.module">
+        <sha256 value="9c85e2e41541c8358ca7023c0947ff1da6822a51f0812cecc4836806474b7cf0" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+      <artifact name="adaptiveglass-material3-android-0.0.0-rin67.1.pom">
+        <sha256 value="b1ad92ea7a613457b31677e70c4cef9ff7f66e1467c4b59fb2560440d6f5773d" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+      <artifact name="adaptiveglass-material3-kotlin-0.0.0-rin67.1-sources.jar">
+        <sha256 value="96517a8272bd77e5704e25a8a861b1c121e9a7c71051fa66599b40e6205c931f" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+      <artifact name="adaptiveglass-material3-metadata-0.0.0-rin67.1.jar">
+        <sha256 value="5eee82d8cd60b38dba8add674bf519dba62f7a8a75ffe1cca07524ec5e689cd3" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+      <artifact name="adaptiveglass-material3.aar">
+        <sha256 value="7a030f138872254daececa2619dcb132ea7f7c1ef5eb1b4f7f5f40e1dcf46299" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+    </component>
+    <component group="moe.rinn.adaptiveglass" name="adaptiveglass-material3-android" version="0.0.0-rin67.1">
+      <artifact name="adaptiveglass-material3-android-0.0.0-rin67.1-sources.jar">
+        <sha256 value="193f25edbec140379879361827bc1902875f0de9ff42007d4905c6d4bc047d2d" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+      <artifact name="adaptiveglass-material3-android-0.0.0-rin67.1.aar">
+        <sha256 value="7a030f138872254daececa2619dcb132ea7f7c1ef5eb1b4f7f5f40e1dcf46299" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+      <artifact name="adaptiveglass-material3-android-0.0.0-rin67.1.module">
+        <sha256 value="9c85e2e41541c8358ca7023c0947ff1da6822a51f0812cecc4836806474b7cf0" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+      <artifact name="adaptiveglass-material3-android-0.0.0-rin67.1.pom">
+        <sha256 value="b1ad92ea7a613457b31677e70c4cef9ff7f66e1467c4b59fb2560440d6f5773d" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+      <artifact name="adaptiveglass-material3.aar">
+        <sha256 value="7a030f138872254daececa2619dcb132ea7f7c1ef5eb1b4f7f5f40e1dcf46299" origin="RIN-79 P0 trusted fixed Maven snapshot" />
+      </artifact>
+    </component>
+  </components>
+</verification-metadata>

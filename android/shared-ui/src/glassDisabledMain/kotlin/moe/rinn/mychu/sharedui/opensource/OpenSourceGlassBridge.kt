@@ -7,8 +7,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * No-op build-time fallback used when `MYCHU_ADAPTIVEGLASS_PILOT` is disabled
- * (including all default, Profile, and Release builds). Contains zero
+ * No-op build-time fallback used when both `MYCHU_ADAPTIVEGLASS_PILOT` and
+ * `MYCHU_ADAPTIVEGLASS_PRODUCTION` are disabled (including all default builds).
+ * Contains zero
  * AdaptiveGlass imports or symbols.
  */
 internal object OpenSourceGlassBridge {

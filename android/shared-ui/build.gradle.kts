@@ -14,6 +14,12 @@ plugins {
 
 val adaptiveGlassPilotActive =
     providers.gradleProperty("MYCHU_ADAPTIVEGLASS_PILOT").orNull?.trim() == "true"
+val adaptiveGlassProductionActive =
+    providers.gradleProperty("MYCHU_ADAPTIVEGLASS_PRODUCTION").orNull?.trim() == "true"
+require(!(adaptiveGlassPilotActive && adaptiveGlassProductionActive)) {
+    "MYCHU_ADAPTIVEGLASS_PILOT and MYCHU_ADAPTIVEGLASS_PRODUCTION are mutually exclusive."
+}
+val adaptiveGlassCompiledIn = adaptiveGlassPilotActive || adaptiveGlassProductionActive
 
 val openSourceCatalogInput = rootProject.file("../assets/data/open_source/catalog.json")
 val openSourceCatalogOutputDir = layout.buildDirectory.dir("generated/source/openSourceCatalog/commonMain/kotlin")
@@ -109,7 +115,7 @@ kotlin {
         commonMain {
             kotlin.srcDir(generateOpenSourceCatalog)
             kotlin.srcDir(
-                if (adaptiveGlassPilotActive) {
+                if (adaptiveGlassCompiledIn) {
                     "src/glassEnabledMain/kotlin"
                 } else {
                     "src/glassDisabledMain/kotlin"
@@ -122,7 +128,7 @@ kotlin {
                 api("org.jetbrains.compose.ui:ui:1.12.2")
                 api("org.jetbrains.compose.material3:material3:1.9.0")
                 implementation("org.jetbrains.compose.components:components-resources:1.12.2")
-                if (adaptiveGlassPilotActive) {
+                if (adaptiveGlassCompiledIn) {
                     implementation("moe.rinn.adaptiveglass:adaptiveglass-core:0.0.0-rin67.1")
                     implementation("moe.rinn.adaptiveglass:adaptiveglass-material3:0.0.0-rin67.1")
                 }
@@ -144,7 +150,8 @@ tasks.withType<KotlinJvmCompile>().configureEach {
 }
 
 val testExpectedCompiledIn =
-    providers.gradleProperty("MYCHU_TEST_EXPECT_PILOT").orNull?.trim() ?: "false"
+    providers.gradleProperty("MYCHU_TEST_EXPECT_PILOT").orNull?.trim() == "true" ||
+        providers.gradleProperty("MYCHU_TEST_EXPECT_PRODUCTION").orNull?.trim() == "true"
 tasks.withType<Test>().configureEach {
-    systemProperty("mychu.expected.adaptiveGlassCompiledIn", testExpectedCompiledIn)
+    systemProperty("mychu.expected.adaptiveGlassCompiledIn", testExpectedCompiledIn.toString())
 }

@@ -44,15 +44,19 @@ class SharedUiIntegrationTest {
     }
 
     @Test
-    fun adaptiveGlassPilotMatchesIndependentBuildAndRuntimeExpectations() {
+    fun adaptiveGlassRuntimeMatchesIndependentBuildAndRuntimeExpectations() {
         val expectedPilot = requireNotNull(System.getProperty("mychu.expected.adaptiveGlassPilot")) {
             "Gradle Test task must pass -Dmychu.expected.adaptiveGlassPilot=true|false"
         }.toBooleanStrict()
         val expectedRuntime = requireNotNull(System.getProperty("mychu.expected.adaptiveGlassRuntime")) {
             "Gradle Test task must pass -Dmychu.expected.adaptiveGlassRuntime=true|false"
         }.toBooleanStrict()
+        val expectedProduction = requireNotNull(System.getProperty("mychu.expected.adaptiveGlassProduction")) {
+            "Gradle Test task must pass -Dmychu.expected.adaptiveGlassProduction=true|false"
+        }.toBooleanStrict()
 
         assertEquals(expectedRuntime, BuildConfig.MYCHU_CMP_ADAPTIVE_GLASS)
+        assertEquals(expectedProduction, BuildConfig.MYCHU_CMP_ADAPTIVE_GLASS_PRODUCTION)
 
         val glassClassPresent = runCatching {
             Class.forName("moe.rinn.adaptiveglass.GlassHost")
@@ -64,5 +68,41 @@ class SharedUiIntegrationTest {
         assertFalse(CmpHostActivity.isAdaptiveGlassPilotEnabled(buildType = "profile", flagEnabled = true))
         assertFalse(CmpHostActivity.isAdaptiveGlassPilotEnabled(buildType = "release", flagEnabled = true))
         assertFalse(CmpHostActivity.isAdaptiveGlassPilotEnabled(buildType = "", flagEnabled = true))
+
+        assertTrue(
+            CmpHostActivity.isAdaptiveGlassRuntimeEnabled(
+                buildType = "debug", runtimeFlagEnabled = true, productionBuildEnabled = false,
+            ),
+        )
+        assertFalse(
+            CmpHostActivity.isAdaptiveGlassRuntimeEnabled(
+                buildType = "debug", runtimeFlagEnabled = true, productionBuildEnabled = true,
+            ),
+        )
+        assertFalse(
+            CmpHostActivity.isAdaptiveGlassRuntimeEnabled(
+                buildType = "profile", runtimeFlagEnabled = true, productionBuildEnabled = true,
+            ),
+        )
+        assertFalse(
+            CmpHostActivity.isAdaptiveGlassRuntimeEnabled(
+                buildType = "release", runtimeFlagEnabled = true, productionBuildEnabled = false,
+            ),
+        )
+        assertTrue(
+            CmpHostActivity.isAdaptiveGlassRuntimeEnabled(
+                buildType = "release", runtimeFlagEnabled = true, productionBuildEnabled = true,
+            ),
+        )
+        assertFalse(
+            CmpHostActivity.isAdaptiveGlassRuntimeEnabled(
+                buildType = "release", runtimeFlagEnabled = false, productionBuildEnabled = true,
+            ),
+        )
+        assertFalse(
+            CmpHostActivity.isAdaptiveGlassRuntimeEnabled(
+                buildType = "", runtimeFlagEnabled = true, productionBuildEnabled = true,
+            ),
+        )
     }
 }

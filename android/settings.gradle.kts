@@ -50,28 +50,67 @@ val flutterEngineRepository = run {
 
 val adaptiveGlassPilotEnabled =
     providers.gradleProperty("MYCHU_ADAPTIVEGLASS_PILOT").orNull?.trim() == "true"
+val adaptiveGlassProductionEnabled =
+    providers.gradleProperty("MYCHU_ADAPTIVEGLASS_PRODUCTION").orNull?.trim() == "true"
 val adaptiveGlassMavenDir =
     providers.gradleProperty("MYCHU_ADAPTIVEGLASS_MAVEN_DIR").orNull?.trim().orEmpty()
+val adaptiveGlassMavenUrl =
+    providers.gradleProperty("MYCHU_ADAPTIVEGLASS_MAVEN_URL").orNull?.trim().orEmpty()
+
+require(!(adaptiveGlassPilotEnabled && adaptiveGlassProductionEnabled)) {
+    "MYCHU_ADAPTIVEGLASS_PILOT and MYCHU_ADAPTIVEGLASS_PRODUCTION are mutually exclusive."
+}
 
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)
     repositories {
-        if (adaptiveGlassPilotEnabled) {
-            require(adaptiveGlassMavenDir.isNotEmpty()) {
-                "MYCHU_ADAPTIVEGLASS_MAVEN_DIR must be set when MYCHU_ADAPTIVEGLASS_PILOT=true."
+        if (adaptiveGlassPilotEnabled || adaptiveGlassProductionEnabled) {
+            require(adaptiveGlassMavenDir.isEmpty() || adaptiveGlassMavenUrl.isEmpty()) {
+                "Set only one of MYCHU_ADAPTIVEGLASS_MAVEN_DIR or MYCHU_ADAPTIVEGLASS_MAVEN_URL."
             }
-            val mavenDir = file(adaptiveGlassMavenDir)
-            require(mavenDir.isDirectory) {
-                "MYCHU_ADAPTIVEGLASS_MAVEN_DIR does not exist: ${mavenDir.absolutePath}"
-            }
-            exclusiveContent {
-                forRepository {
-                    maven {
-                        url = mavenDir.toURI()
+            val useHttpsRepository = adaptiveGlassMavenUrl.isNotEmpty()
+            if (useHttpsRepository) {
+                val repositoryUri = runCatching { uri(adaptiveGlassMavenUrl) }.getOrNull()
+                require(
+                    repositoryUri != null &&
+                        repositoryUri.scheme == "https" &&
+                        !repositoryUri.host.isNullOrBlank() &&
+                        repositoryUri.userInfo == null &&
+                        repositoryUri.query == null &&
+                        repositoryUri.fragment == null,
+                ) {
+                    "MYCHU_ADAPTIVEGLASS_MAVEN_URL must be an HTTPS Maven root without credentials, query, or fragment."
+                }
+                exclusiveContent {
+                    forRepository {
+                        maven {
+                            name = "AdaptiveGlassHttps"
+                            url = repositoryUri
+                        }
+                    }
+                    filter {
+                        includeGroup("moe.rinn.adaptiveglass")
                     }
                 }
-                filter {
-                    includeGroup("moe.rinn.adaptiveglass")
+            } else {
+                require(adaptiveGlassMavenDir.isNotEmpty()) {
+                    "Set MYCHU_ADAPTIVEGLASS_MAVEN_URL (HTTPS) or MYCHU_ADAPTIVEGLASS_MAVEN_DIR " +
+                        "when AdaptiveGlass is enabled."
+                }
+                val mavenDir = file(adaptiveGlassMavenDir)
+                require(mavenDir.isDirectory) {
+                    "MYCHU_ADAPTIVEGLASS_MAVEN_DIR does not exist: ${mavenDir.absolutePath}"
+                }
+                exclusiveContent {
+                    forRepository {
+                        maven {
+                            name = "AdaptiveGlassOffline"
+                            url = mavenDir.toURI()
+                        }
+                    }
+                    filter {
+                        includeGroup("moe.rinn.adaptiveglass")
+                    }
                 }
             }
         }
