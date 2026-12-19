@@ -157,6 +157,21 @@ enum CmpRouteOutcome {
   cancelled;
 }
 
+/// Debug-only isolated CourseRecordStore pilot status. No exception text or
+/// note contents are carried by failures.
+enum CourseRecordPilotStatusDto {
+  ok,
+  committed,
+  notCommitted,
+  outcomeUnknown,
+  scopeUnavailable,
+  scopeRevoked,
+  storageCorrupt,
+  unsupportedSchema,
+  conflict,
+  invalidRequest;
+}
+
 /// Read-only Android device profile as already sanitized by the host adapter.
 ///
 /// The six fields mirror [AndroidDeviceProfile] and reuse the existing
@@ -760,6 +775,276 @@ class CmpRouteResultDto {
   }
 }
 
+class CourseRecordPilotNoteDto {
+  CourseRecordPilotNoteDto({
+    required this.id,
+    required this.courseKey,
+    required this.dayKey,
+    required this.text,
+    required this.createdAtUtcMicros,
+    this.legacyCreatedAtText,
+    required this.tags,
+    this.lessonId,
+    this.positionMs,
+  });
+
+  String id;
+
+  String courseKey;
+
+  String dayKey;
+
+  String text;
+
+  int createdAtUtcMicros;
+
+  String? legacyCreatedAtText;
+
+  List<String> tags;
+
+  String? lessonId;
+
+  int? positionMs;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      id,
+      courseKey,
+      dayKey,
+      text,
+      createdAtUtcMicros,
+      legacyCreatedAtText,
+      tags,
+      lessonId,
+      positionMs,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static CourseRecordPilotNoteDto decode(Object result) {
+    result as List<Object?>;
+    return CourseRecordPilotNoteDto(
+      id: result[0]! as String,
+      courseKey: result[1]! as String,
+      dayKey: result[2]! as String,
+      text: result[3]! as String,
+      createdAtUtcMicros: result[4]! as int,
+      legacyCreatedAtText: result[5] as String?,
+      tags: (result[6]! as List<Object?>).cast<String>(),
+      lessonId: result[7] as String?,
+      positionMs: result[8] as int?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! CourseRecordPilotNoteDto || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(id, other.id) && _deepEquals(courseKey, other.courseKey) && _deepEquals(dayKey, other.dayKey) && _deepEquals(text, other.text) && _deepEquals(createdAtUtcMicros, other.createdAtUtcMicros) && _deepEquals(legacyCreatedAtText, other.legacyCreatedAtText) && _deepEquals(tags, other.tags) && _deepEquals(lessonId, other.lessonId) && _deepEquals(positionMs, other.positionMs);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'CourseRecordPilotNoteDto(id: $id, courseKey: $courseKey, dayKey: $dayKey, text: $text, createdAtUtcMicros: $createdAtUtcMicros, legacyCreatedAtText: $legacyCreatedAtText, tags: $tags, lessonId: $lessonId, positionMs: $positionMs)';
+  }
+}
+
+class CourseRecordPilotScopeDto {
+  CourseRecordPilotScopeDto({
+    required this.leaseId,
+    required this.scopeGeneration,
+    required this.accountHash,
+  });
+
+  String leaseId;
+
+  int scopeGeneration;
+
+  String accountHash;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      leaseId,
+      scopeGeneration,
+      accountHash,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static CourseRecordPilotScopeDto decode(Object result) {
+    result as List<Object?>;
+    return CourseRecordPilotScopeDto(
+      leaseId: result[0]! as String,
+      scopeGeneration: result[1]! as int,
+      accountHash: result[2]! as String,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! CourseRecordPilotScopeDto || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(leaseId, other.leaseId) && _deepEquals(scopeGeneration, other.scopeGeneration) && _deepEquals(accountHash, other.accountHash);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'CourseRecordPilotScopeDto(leaseId: $leaseId, scopeGeneration: $scopeGeneration, accountHash: $accountHash)';
+  }
+}
+
+class CourseRecordPilotReadResultDto {
+  CourseRecordPilotReadResultDto({
+    required this.status,
+    this.code,
+    this.revision,
+    required this.notes,
+  });
+
+  CourseRecordPilotStatusDto status;
+
+  String? code;
+
+  int? revision;
+
+  List<CourseRecordPilotNoteDto> notes;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      status,
+      code,
+      revision,
+      notes,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static CourseRecordPilotReadResultDto decode(Object result) {
+    result as List<Object?>;
+    return CourseRecordPilotReadResultDto(
+      status: result[0]! as CourseRecordPilotStatusDto,
+      code: result[1] as String?,
+      revision: result[2] as int?,
+      notes: (result[3]! as List<Object?>).cast<CourseRecordPilotNoteDto>(),
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! CourseRecordPilotReadResultDto || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(status, other.status) && _deepEquals(code, other.code) && _deepEquals(revision, other.revision) && _deepEquals(notes, other.notes);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'CourseRecordPilotReadResultDto(status: $status, code: $code, revision: $revision, notes: $notes)';
+  }
+}
+
+class CourseRecordPilotWriteResultDto {
+  CourseRecordPilotWriteResultDto({
+    required this.status,
+    this.code,
+    this.revision,
+    this.operationId,
+    this.migratedCount,
+    this.rejectedCount,
+  });
+
+  CourseRecordPilotStatusDto status;
+
+  String? code;
+
+  int? revision;
+
+  String? operationId;
+
+  int? migratedCount;
+
+  int? rejectedCount;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      status,
+      code,
+      revision,
+      operationId,
+      migratedCount,
+      rejectedCount,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static CourseRecordPilotWriteResultDto decode(Object result) {
+    result as List<Object?>;
+    return CourseRecordPilotWriteResultDto(
+      status: result[0]! as CourseRecordPilotStatusDto,
+      code: result[1] as String?,
+      revision: result[2] as int?,
+      operationId: result[3] as String?,
+      migratedCount: result[4] as int?,
+      rejectedCount: result[5] as int?,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! CourseRecordPilotWriteResultDto || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(status, other.status) && _deepEquals(code, other.code) && _deepEquals(revision, other.revision) && _deepEquals(operationId, other.operationId) && _deepEquals(migratedCount, other.migratedCount) && _deepEquals(rejectedCount, other.rejectedCount);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'CourseRecordPilotWriteResultDto(status: $status, code: $code, revision: $revision, operationId: $operationId, migratedCount: $migratedCount, rejectedCount: $rejectedCount)';
+  }
+}
+
 
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
@@ -789,26 +1074,41 @@ class _PigeonCodec extends StandardMessageCodec {
     }    else if (value is CmpRouteOutcome) {
       buffer.putUint8(135);
       writeValue(buffer, value.index);
-    }    else if (value is DeviceProfileDto) {
+    }    else if (value is CourseRecordPilotStatusDto) {
       buffer.putUint8(136);
-      writeValue(buffer, value.encode());
-    }    else if (value is PublicHolidayDayDto) {
+      writeValue(buffer, value.index);
+    }    else if (value is DeviceProfileDto) {
       buffer.putUint8(137);
       writeValue(buffer, value.encode());
-    }    else if (value is PublicHolidayYearDto) {
+    }    else if (value is PublicHolidayDayDto) {
       buffer.putUint8(138);
       writeValue(buffer, value.encode());
-    }    else if (value is PublicHolidayRangeDto) {
+    }    else if (value is PublicHolidayYearDto) {
       buffer.putUint8(139);
       writeValue(buffer, value.encode());
-    }    else if (value is CmpThemeSnapshotDto) {
+    }    else if (value is PublicHolidayRangeDto) {
       buffer.putUint8(140);
       writeValue(buffer, value.encode());
-    }    else if (value is CmpOpenRouteRequestDto) {
+    }    else if (value is CmpThemeSnapshotDto) {
       buffer.putUint8(141);
       writeValue(buffer, value.encode());
-    }    else if (value is CmpRouteResultDto) {
+    }    else if (value is CmpOpenRouteRequestDto) {
       buffer.putUint8(142);
+      writeValue(buffer, value.encode());
+    }    else if (value is CmpRouteResultDto) {
+      buffer.putUint8(143);
+      writeValue(buffer, value.encode());
+    }    else if (value is CourseRecordPilotNoteDto) {
+      buffer.putUint8(144);
+      writeValue(buffer, value.encode());
+    }    else if (value is CourseRecordPilotScopeDto) {
+      buffer.putUint8(145);
+      writeValue(buffer, value.encode());
+    }    else if (value is CourseRecordPilotReadResultDto) {
+      buffer.putUint8(146);
+      writeValue(buffer, value.encode());
+    }    else if (value is CourseRecordPilotWriteResultDto) {
+      buffer.putUint8(147);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -840,19 +1140,30 @@ class _PigeonCodec extends StandardMessageCodec {
         final value = readValue(buffer) as int?;
         return value == null ? null : CmpRouteOutcome.values[value];
       case 136:
-        return DeviceProfileDto.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : CourseRecordPilotStatusDto.values[value];
       case 137:
-        return PublicHolidayDayDto.decode(readValue(buffer)!);
+        return DeviceProfileDto.decode(readValue(buffer)!);
       case 138:
-        return PublicHolidayYearDto.decode(readValue(buffer)!);
+        return PublicHolidayDayDto.decode(readValue(buffer)!);
       case 139:
-        return PublicHolidayRangeDto.decode(readValue(buffer)!);
+        return PublicHolidayYearDto.decode(readValue(buffer)!);
       case 140:
-        return CmpThemeSnapshotDto.decode(readValue(buffer)!);
+        return PublicHolidayRangeDto.decode(readValue(buffer)!);
       case 141:
-        return CmpOpenRouteRequestDto.decode(readValue(buffer)!);
+        return CmpThemeSnapshotDto.decode(readValue(buffer)!);
       case 142:
+        return CmpOpenRouteRequestDto.decode(readValue(buffer)!);
+      case 143:
         return CmpRouteResultDto.decode(readValue(buffer)!);
+      case 144:
+        return CourseRecordPilotNoteDto.decode(readValue(buffer)!);
+      case 145:
+        return CourseRecordPilotScopeDto.decode(readValue(buffer)!);
+      case 146:
+        return CourseRecordPilotReadResultDto.decode(readValue(buffer)!);
+      case 147:
+        return CourseRecordPilotWriteResultDto.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -1187,5 +1498,152 @@ class CmpNavigationHostApi {
         isNullValid: true,
     )
     ;
+  }
+}
+
+/// Dart -> Kotlin: Debug opt-in, synthetic-account-only CourseRecordStore
+/// pilot. The lease id is bound when the business call starts and is verified
+/// at request receipt and commit; callers never pass account keys to CRUD.
+class CourseRecordPilotHostApi {
+  /// Constructor for [CourseRecordPilotHostApi]. The [binaryMessenger] named argument is
+  /// available for dependency injection. If it is left null, the default
+  /// BinaryMessenger will be used which routes to the host platform.
+  CourseRecordPilotHostApi({
+      BinaryMessenger? binaryMessenger,
+      String messageChannelSuffix = '',
+      })
+      : pigeonVar_binaryMessenger = binaryMessenger,
+        pigeonVar_messageChannelSuffix = messageChannelSuffix.isNotEmpty ? '.$messageChannelSuffix' : '';
+
+  final BinaryMessenger? pigeonVar_binaryMessenger;
+  static const MessageCodec<Object?> pigeonChannelCodec = _PigeonCodec();
+
+  final String pigeonVar_messageChannelSuffix;
+
+
+  Future<CourseRecordPilotScopeDto?> grantPilotScope(int requestId, int protocolVersion, String? syntheticAccountKey) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.mychu.CourseRecordPilotHostApi.grantPilotScope$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[requestId, protocolVersion, syntheticAccountKey]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+    return pigeonVar_replyValue as CourseRecordPilotScopeDto?;
+  }
+
+  Future<bool> revokePilotScope(int requestId, int protocolVersion) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.mychu.CourseRecordPilotHostApi.revokePilotScope$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[requestId, protocolVersion]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as bool;
+  }
+
+  Future<CourseRecordPilotReadResultDto> listNotes(int requestId, int protocolVersion, String leaseId) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.mychu.CourseRecordPilotHostApi.listNotes$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[requestId, protocolVersion, leaseId]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as CourseRecordPilotReadResultDto;
+  }
+
+  Future<CourseRecordPilotWriteResultDto> saveNote(int requestId, int protocolVersion, String leaseId, String operationId, bool retryOfUnknown, int? expectedRevision, CourseRecordPilotNoteDto note) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.mychu.CourseRecordPilotHostApi.saveNote$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[requestId, protocolVersion, leaseId, operationId, retryOfUnknown, expectedRevision, note]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as CourseRecordPilotWriteResultDto;
+  }
+
+  Future<CourseRecordPilotWriteResultDto> moveNote(int requestId, int protocolVersion, String leaseId, String operationId, bool retryOfUnknown, int? expectedRevision, String noteId, String courseKey, String dayKey) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.mychu.CourseRecordPilotHostApi.moveNote$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[requestId, protocolVersion, leaseId, operationId, retryOfUnknown, expectedRevision, noteId, courseKey, dayKey]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as CourseRecordPilotWriteResultDto;
+  }
+
+  Future<CourseRecordPilotWriteResultDto> deleteNote(int requestId, int protocolVersion, String leaseId, String operationId, bool retryOfUnknown, int? expectedRevision, String noteId) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.mychu.CourseRecordPilotHostApi.deleteNote$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[requestId, protocolVersion, leaseId, operationId, retryOfUnknown, expectedRevision, noteId]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as CourseRecordPilotWriteResultDto;
+  }
+
+  Future<CourseRecordPilotWriteResultDto> importLegacySynthetic(int requestId, int protocolVersion, String leaseId, String operationId, String? legacyRaw, int localOffsetMinutes) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.mychu.CourseRecordPilotHostApi.importLegacySynthetic$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[requestId, protocolVersion, leaseId, operationId, legacyRaw, localOffsetMinutes]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as CourseRecordPilotWriteResultDto;
   }
 }

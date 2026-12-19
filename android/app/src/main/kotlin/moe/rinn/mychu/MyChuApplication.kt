@@ -7,12 +7,16 @@ import android.content.ComponentName
 import android.content.SharedPreferences
 import android.os.Build
 import android.widget.RemoteViews
+import java.io.File
 import moe.rinn.mychu.desktopwidgets.DesktopWidgetRefresher
 import moe.rinn.mychu.desktopwidgets.TodayScheduleWidgetReceiver
 import moe.rinn.mychu.desktopwidgets.UpcomingScheduleWidgetReceiver
 import moe.rinn.mychu.desktopwidgets.WeekScheduleWidgetReceiver
 import moe.rinn.mychu.desktopwidgets.WidgetSnapshotStore
 import moe.rinn.mychu.shared.SharedBootstrap
+import moe.rinn.mychu.shared.storage.CourseRecordPilotService
+import moe.rinn.mychu.storage.AndroidCourseRecordFilePort
+import moe.rinn.mychu.storage.SecureScopeTokenSource
 import moe.rinn.mychu.typed.AndroidPublicHolidayIo
 import moe.rinn.mychu.typed.TypedBridgeBuildGate
 
@@ -51,6 +55,20 @@ class MyChuApplication : Application() {
         appUpdateEngine = AppUpdateEngine(this),
         publicHolidayIo = if (TypedBridgeBuildGate.isEnabled && BuildConfig.MYCHU_KOTLIN_PUBLIC_HOLIDAYS) {
             AndroidPublicHolidayIo(this)
+        } else {
+            null
+        },
+        courseRecordPilotFactory = if (
+            TypedBridgeBuildGate.isEnabled && BuildConfig.MYCHU_COURSE_RECORD_PILOT
+        ) {
+            {
+                CourseRecordPilotService(
+                    port = AndroidCourseRecordFilePort(
+                        File(noBackupFilesDir, "rin30_course_record_pilot_v1"),
+                    ),
+                    tokens = SecureScopeTokenSource(),
+                )
+            }
         } else {
             null
         },

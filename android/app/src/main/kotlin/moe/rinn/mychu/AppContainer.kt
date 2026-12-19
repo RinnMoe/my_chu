@@ -15,6 +15,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import moe.rinn.mychu.cmp.CmpNavigationCoordinator
 import moe.rinn.mychu.shared.SharedAppContainer
+import moe.rinn.mychu.shared.storage.CourseRecordPilotService
 import moe.rinn.mychu.typed.ProfileReadWorker
 import moe.rinn.mychu.typed.AndroidPublicHolidayIo
 import moe.rinn.mychu.shared.holidays.PublicHolidayService
@@ -48,6 +49,7 @@ class AppContainer(
     val hostEngineLifecycle: HostEngineLifecycle = HostEngineLifecycle(),
     profileWaiterDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
     internal val publicHolidayIo: AndroidPublicHolidayIo? = null,
+    courseRecordPilotFactory: (() -> CourseRecordPilotService)? = null,
 ) {
     /** Process scope. Engine and Activity teardown must never cancel it. */
     val applicationScope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -55,6 +57,7 @@ class AppContainer(
         publicHolidayFactory = publicHolidayIo?.let { io ->
             { PublicHolidayService(applicationScope, io) }
         },
+        courseRecordPilotFactory = courseRecordPilotFactory,
     )
 
     /**

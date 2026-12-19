@@ -3,6 +3,7 @@ package moe.rinn.mychu.shared
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import moe.rinn.mychu.shared.holidays.PublicHolidayService
+import moe.rinn.mychu.shared.storage.CourseRecordPilotService
 
 /**
  * Minimal process-wide container owned by the shared KMP module (RIN-25 / M1.1).
@@ -19,9 +20,15 @@ class SharedAppContainer(
     /** Platform backing this build. Injectable so host tests stay deterministic. */
     val platformName: String = sharedPlatformName(),
     publicHolidayFactory: (() -> PublicHolidayService)? = null,
+    courseRecordPilotFactory: (() -> CourseRecordPilotService)? = null,
 ) {
     val publicHolidays: PublicHolidayService? by lazy {
         if (isClosed) null else publicHolidayFactory?.invoke()
+    }
+
+    /** Debug-only isolated CourseRecordStore pilot; null in default builds. */
+    val courseRecordPilot: CourseRecordPilotService? by lazy {
+        if (isClosed) null else courseRecordPilotFactory?.invoke()
     }
 
     /** Stable module identifier, re-exported so callers need not reach for [SharedBootstrap]. */

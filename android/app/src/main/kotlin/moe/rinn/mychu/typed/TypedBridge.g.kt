@@ -304,6 +304,31 @@ enum class CmpRouteOutcome(val raw: Int) {
 }
 
 /**
+ * Debug-only isolated CourseRecordStore pilot status. No exception text or
+ * note contents are carried by failures.
+ */
+enum class CourseRecordPilotStatusDto(val raw: Int) {
+  OK(0),
+  COMMITTED(1),
+  NOT_COMMITTED(2),
+  OUTCOME_UNKNOWN(3),
+  SCOPE_UNAVAILABLE(4),
+  SCOPE_REVOKED(5),
+  STORAGE_CORRUPT(6),
+  UNSUPPORTED_SCHEMA(7),
+  CONFLICT(8),
+  INVALID_REQUEST(9);
+
+  companion object {
+    private val pigeonValues = values()
+
+    fun ofRaw(raw: Int): CourseRecordPilotStatusDto? {
+      return pigeonValues.getOrNull(raw)
+    }
+  }
+}
+
+/**
  * Read-only Android device profile as already sanitized by the host adapter.
  *
  * The six fields mirror [AndroidDeviceProfile] and reuse the existing
@@ -799,6 +824,226 @@ data class CmpRouteResultDto (
     return "CmpRouteResultDto(requestId=$requestId, outcome=$outcome, url=$url)"
   }
 }
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class CourseRecordPilotNoteDto (
+  val id: String,
+  val courseKey: String,
+  val dayKey: String,
+  val text: String,
+  val createdAtUtcMicros: Long,
+  val legacyCreatedAtText: String? = null,
+  val tags: List<String>,
+  val lessonId: String? = null,
+  val positionMs: Long? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): CourseRecordPilotNoteDto {
+      val id = pigeonVar_list[0] as String
+      val courseKey = pigeonVar_list[1] as String
+      val dayKey = pigeonVar_list[2] as String
+      val text = pigeonVar_list[3] as String
+      val createdAtUtcMicros = pigeonVar_list[4] as Long
+      val legacyCreatedAtText = pigeonVar_list[5] as String?
+      val tags = pigeonVar_list[6] as List<String>
+      val lessonId = pigeonVar_list[7] as String?
+      val positionMs = pigeonVar_list[8] as Long?
+      return CourseRecordPilotNoteDto(id, courseKey, dayKey, text, createdAtUtcMicros, legacyCreatedAtText, tags, lessonId, positionMs)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      id,
+      courseKey,
+      dayKey,
+      text,
+      createdAtUtcMicros,
+      legacyCreatedAtText,
+      tags,
+      lessonId,
+      positionMs,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as CourseRecordPilotNoteDto
+    return TypedBridgePigeonUtils.deepEquals(this.id, other.id) && TypedBridgePigeonUtils.deepEquals(this.courseKey, other.courseKey) && TypedBridgePigeonUtils.deepEquals(this.dayKey, other.dayKey) && TypedBridgePigeonUtils.deepEquals(this.text, other.text) && TypedBridgePigeonUtils.deepEquals(this.createdAtUtcMicros, other.createdAtUtcMicros) && TypedBridgePigeonUtils.deepEquals(this.legacyCreatedAtText, other.legacyCreatedAtText) && TypedBridgePigeonUtils.deepEquals(this.tags, other.tags) && TypedBridgePigeonUtils.deepEquals(this.lessonId, other.lessonId) && TypedBridgePigeonUtils.deepEquals(this.positionMs, other.positionMs)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.id)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.courseKey)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.dayKey)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.text)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.createdAtUtcMicros)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.legacyCreatedAtText)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.tags)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.lessonId)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.positionMs)
+    return result
+  }
+  override fun toString(): String {
+    return "CourseRecordPilotNoteDto(id=$id, courseKey=$courseKey, dayKey=$dayKey, text=$text, createdAtUtcMicros=$createdAtUtcMicros, legacyCreatedAtText=$legacyCreatedAtText, tags=$tags, lessonId=$lessonId, positionMs=$positionMs)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class CourseRecordPilotScopeDto (
+  val leaseId: String,
+  val scopeGeneration: Long,
+  val accountHash: String
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): CourseRecordPilotScopeDto {
+      val leaseId = pigeonVar_list[0] as String
+      val scopeGeneration = pigeonVar_list[1] as Long
+      val accountHash = pigeonVar_list[2] as String
+      return CourseRecordPilotScopeDto(leaseId, scopeGeneration, accountHash)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      leaseId,
+      scopeGeneration,
+      accountHash,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as CourseRecordPilotScopeDto
+    return TypedBridgePigeonUtils.deepEquals(this.leaseId, other.leaseId) && TypedBridgePigeonUtils.deepEquals(this.scopeGeneration, other.scopeGeneration) && TypedBridgePigeonUtils.deepEquals(this.accountHash, other.accountHash)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.leaseId)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.scopeGeneration)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.accountHash)
+    return result
+  }
+  override fun toString(): String {
+    return "CourseRecordPilotScopeDto(leaseId=$leaseId, scopeGeneration=$scopeGeneration, accountHash=$accountHash)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class CourseRecordPilotReadResultDto (
+  val status: CourseRecordPilotStatusDto,
+  val code: String? = null,
+  val revision: Long? = null,
+  val notes: List<CourseRecordPilotNoteDto>
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): CourseRecordPilotReadResultDto {
+      val status = pigeonVar_list[0] as CourseRecordPilotStatusDto
+      val code = pigeonVar_list[1] as String?
+      val revision = pigeonVar_list[2] as Long?
+      val notes = pigeonVar_list[3] as List<CourseRecordPilotNoteDto>
+      return CourseRecordPilotReadResultDto(status, code, revision, notes)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      status,
+      code,
+      revision,
+      notes,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as CourseRecordPilotReadResultDto
+    return TypedBridgePigeonUtils.deepEquals(this.status, other.status) && TypedBridgePigeonUtils.deepEquals(this.code, other.code) && TypedBridgePigeonUtils.deepEquals(this.revision, other.revision) && TypedBridgePigeonUtils.deepEquals(this.notes, other.notes)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.status)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.code)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.revision)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.notes)
+    return result
+  }
+  override fun toString(): String {
+    return "CourseRecordPilotReadResultDto(status=$status, code=$code, revision=$revision, notes=$notes)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class CourseRecordPilotWriteResultDto (
+  val status: CourseRecordPilotStatusDto,
+  val code: String? = null,
+  val revision: Long? = null,
+  val operationId: String? = null,
+  val migratedCount: Long? = null,
+  val rejectedCount: Long? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): CourseRecordPilotWriteResultDto {
+      val status = pigeonVar_list[0] as CourseRecordPilotStatusDto
+      val code = pigeonVar_list[1] as String?
+      val revision = pigeonVar_list[2] as Long?
+      val operationId = pigeonVar_list[3] as String?
+      val migratedCount = pigeonVar_list[4] as Long?
+      val rejectedCount = pigeonVar_list[5] as Long?
+      return CourseRecordPilotWriteResultDto(status, code, revision, operationId, migratedCount, rejectedCount)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      status,
+      code,
+      revision,
+      operationId,
+      migratedCount,
+      rejectedCount,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as CourseRecordPilotWriteResultDto
+    return TypedBridgePigeonUtils.deepEquals(this.status, other.status) && TypedBridgePigeonUtils.deepEquals(this.code, other.code) && TypedBridgePigeonUtils.deepEquals(this.revision, other.revision) && TypedBridgePigeonUtils.deepEquals(this.operationId, other.operationId) && TypedBridgePigeonUtils.deepEquals(this.migratedCount, other.migratedCount) && TypedBridgePigeonUtils.deepEquals(this.rejectedCount, other.rejectedCount)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.status)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.code)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.revision)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.operationId)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.migratedCount)
+    result = 31 * result + TypedBridgePigeonUtils.deepHash(this.rejectedCount)
+    return result
+  }
+  override fun toString(): String {
+    return "CourseRecordPilotWriteResultDto(status=$status, code=$code, revision=$revision, operationId=$operationId, migratedCount=$migratedCount, rejectedCount=$rejectedCount)"
+  }
+}
 private open class TypedBridgePigeonCodec : StandardMessageCodec() {
   override fun readValueOfType(type: Byte, buffer: ByteBuffer): Any? {
     return when (type) {
@@ -838,38 +1083,63 @@ private open class TypedBridgePigeonCodec : StandardMessageCodec() {
         }
       }
       136.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          DeviceProfileDto.fromList(it)
+        (readValue(buffer) as Long?)?.let {
+          CourseRecordPilotStatusDto.ofRaw(it.toInt())
         }
       }
       137.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PublicHolidayDayDto.fromList(it)
+          DeviceProfileDto.fromList(it)
         }
       }
       138.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PublicHolidayYearDto.fromList(it)
+          PublicHolidayDayDto.fromList(it)
         }
       }
       139.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PublicHolidayRangeDto.fromList(it)
+          PublicHolidayYearDto.fromList(it)
         }
       }
       140.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CmpThemeSnapshotDto.fromList(it)
+          PublicHolidayRangeDto.fromList(it)
         }
       }
       141.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CmpOpenRouteRequestDto.fromList(it)
+          CmpThemeSnapshotDto.fromList(it)
         }
       }
       142.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
+          CmpOpenRouteRequestDto.fromList(it)
+        }
+      }
+      143.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
           CmpRouteResultDto.fromList(it)
+        }
+      }
+      144.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          CourseRecordPilotNoteDto.fromList(it)
+        }
+      }
+      145.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          CourseRecordPilotScopeDto.fromList(it)
+        }
+      }
+      146.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          CourseRecordPilotReadResultDto.fromList(it)
+        }
+      }
+      147.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          CourseRecordPilotWriteResultDto.fromList(it)
         }
       }
       else -> super.readValueOfType(type, buffer)
@@ -905,32 +1175,52 @@ private open class TypedBridgePigeonCodec : StandardMessageCodec() {
         stream.write(135)
         writeValue(stream, value.raw.toLong())
       }
-      is DeviceProfileDto -> {
+      is CourseRecordPilotStatusDto -> {
         stream.write(136)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is PublicHolidayDayDto -> {
+      is DeviceProfileDto -> {
         stream.write(137)
         writeValue(stream, value.toList())
       }
-      is PublicHolidayYearDto -> {
+      is PublicHolidayDayDto -> {
         stream.write(138)
         writeValue(stream, value.toList())
       }
-      is PublicHolidayRangeDto -> {
+      is PublicHolidayYearDto -> {
         stream.write(139)
         writeValue(stream, value.toList())
       }
-      is CmpThemeSnapshotDto -> {
+      is PublicHolidayRangeDto -> {
         stream.write(140)
         writeValue(stream, value.toList())
       }
-      is CmpOpenRouteRequestDto -> {
+      is CmpThemeSnapshotDto -> {
         stream.write(141)
         writeValue(stream, value.toList())
       }
-      is CmpRouteResultDto -> {
+      is CmpOpenRouteRequestDto -> {
         stream.write(142)
+        writeValue(stream, value.toList())
+      }
+      is CmpRouteResultDto -> {
+        stream.write(143)
+        writeValue(stream, value.toList())
+      }
+      is CourseRecordPilotNoteDto -> {
+        stream.write(144)
+        writeValue(stream, value.toList())
+      }
+      is CourseRecordPilotScopeDto -> {
+        stream.write(145)
+        writeValue(stream, value.toList())
+      }
+      is CourseRecordPilotReadResultDto -> {
+        stream.write(146)
+        writeValue(stream, value.toList())
+      }
+      is CourseRecordPilotWriteResultDto -> {
+        stream.write(147)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -1274,6 +1564,204 @@ interface CmpNavigationHostApi {
               TypedBridgePigeonUtils.wrapError(exception)
             }
             reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+    }
+  }
+}
+/**
+ * Dart -> Kotlin: Debug opt-in, synthetic-account-only CourseRecordStore
+ * pilot. The lease id is bound when the business call starts and is verified
+ * at request receipt and commit; callers never pass account keys to CRUD.
+ *
+ * Generated interface from Pigeon that represents a handler of messages from Flutter.
+ */
+interface CourseRecordPilotHostApi {
+  fun grantPilotScope(requestId: Long, protocolVersion: Long, syntheticAccountKey: String?, callback: (Result<CourseRecordPilotScopeDto?>) -> Unit)
+  fun revokePilotScope(requestId: Long, protocolVersion: Long, callback: (Result<Boolean>) -> Unit)
+  fun listNotes(requestId: Long, protocolVersion: Long, leaseId: String, callback: (Result<CourseRecordPilotReadResultDto>) -> Unit)
+  fun saveNote(requestId: Long, protocolVersion: Long, leaseId: String, operationId: String, retryOfUnknown: Boolean, expectedRevision: Long?, note: CourseRecordPilotNoteDto, callback: (Result<CourseRecordPilotWriteResultDto>) -> Unit)
+  fun moveNote(requestId: Long, protocolVersion: Long, leaseId: String, operationId: String, retryOfUnknown: Boolean, expectedRevision: Long?, noteId: String, courseKey: String, dayKey: String, callback: (Result<CourseRecordPilotWriteResultDto>) -> Unit)
+  fun deleteNote(requestId: Long, protocolVersion: Long, leaseId: String, operationId: String, retryOfUnknown: Boolean, expectedRevision: Long?, noteId: String, callback: (Result<CourseRecordPilotWriteResultDto>) -> Unit)
+  fun importLegacySynthetic(requestId: Long, protocolVersion: Long, leaseId: String, operationId: String, legacyRaw: String?, localOffsetMinutes: Long, callback: (Result<CourseRecordPilotWriteResultDto>) -> Unit)
+
+  companion object {
+    /** The codec used by CourseRecordPilotHostApi. */
+    val codec: MessageCodec<Any?> by lazy {
+      TypedBridgePigeonCodec()
+    }
+    /** Sets up an instance of `CourseRecordPilotHostApi` to handle messages through the `binaryMessenger`. */
+    @JvmOverloads
+    fun setUp(binaryMessenger: BinaryMessenger, api: CourseRecordPilotHostApi?, messageChannelSuffix: String = "") {
+      val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.mychu.CourseRecordPilotHostApi.grantPilotScope$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val requestIdArg = args[0] as Long
+            val protocolVersionArg = args[1] as Long
+            val syntheticAccountKeyArg = args[2] as String?
+            api.grantPilotScope(requestIdArg, protocolVersionArg, syntheticAccountKeyArg) { result: Result<CourseRecordPilotScopeDto?> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(TypedBridgePigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(TypedBridgePigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.mychu.CourseRecordPilotHostApi.revokePilotScope$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val requestIdArg = args[0] as Long
+            val protocolVersionArg = args[1] as Long
+            api.revokePilotScope(requestIdArg, protocolVersionArg) { result: Result<Boolean> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(TypedBridgePigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(TypedBridgePigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.mychu.CourseRecordPilotHostApi.listNotes$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val requestIdArg = args[0] as Long
+            val protocolVersionArg = args[1] as Long
+            val leaseIdArg = args[2] as String
+            api.listNotes(requestIdArg, protocolVersionArg, leaseIdArg) { result: Result<CourseRecordPilotReadResultDto> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(TypedBridgePigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(TypedBridgePigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.mychu.CourseRecordPilotHostApi.saveNote$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val requestIdArg = args[0] as Long
+            val protocolVersionArg = args[1] as Long
+            val leaseIdArg = args[2] as String
+            val operationIdArg = args[3] as String
+            val retryOfUnknownArg = args[4] as Boolean
+            val expectedRevisionArg = args[5] as Long?
+            val noteArg = args[6] as CourseRecordPilotNoteDto
+            api.saveNote(requestIdArg, protocolVersionArg, leaseIdArg, operationIdArg, retryOfUnknownArg, expectedRevisionArg, noteArg) { result: Result<CourseRecordPilotWriteResultDto> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(TypedBridgePigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(TypedBridgePigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.mychu.CourseRecordPilotHostApi.moveNote$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val requestIdArg = args[0] as Long
+            val protocolVersionArg = args[1] as Long
+            val leaseIdArg = args[2] as String
+            val operationIdArg = args[3] as String
+            val retryOfUnknownArg = args[4] as Boolean
+            val expectedRevisionArg = args[5] as Long?
+            val noteIdArg = args[6] as String
+            val courseKeyArg = args[7] as String
+            val dayKeyArg = args[8] as String
+            api.moveNote(requestIdArg, protocolVersionArg, leaseIdArg, operationIdArg, retryOfUnknownArg, expectedRevisionArg, noteIdArg, courseKeyArg, dayKeyArg) { result: Result<CourseRecordPilotWriteResultDto> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(TypedBridgePigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(TypedBridgePigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.mychu.CourseRecordPilotHostApi.deleteNote$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val requestIdArg = args[0] as Long
+            val protocolVersionArg = args[1] as Long
+            val leaseIdArg = args[2] as String
+            val operationIdArg = args[3] as String
+            val retryOfUnknownArg = args[4] as Boolean
+            val expectedRevisionArg = args[5] as Long?
+            val noteIdArg = args[6] as String
+            api.deleteNote(requestIdArg, protocolVersionArg, leaseIdArg, operationIdArg, retryOfUnknownArg, expectedRevisionArg, noteIdArg) { result: Result<CourseRecordPilotWriteResultDto> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(TypedBridgePigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(TypedBridgePigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.mychu.CourseRecordPilotHostApi.importLegacySynthetic$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val requestIdArg = args[0] as Long
+            val protocolVersionArg = args[1] as Long
+            val leaseIdArg = args[2] as String
+            val operationIdArg = args[3] as String
+            val legacyRawArg = args[4] as String?
+            val localOffsetMinutesArg = args[5] as Long
+            api.importLegacySynthetic(requestIdArg, protocolVersionArg, leaseIdArg, operationIdArg, legacyRawArg, localOffsetMinutesArg) { result: Result<CourseRecordPilotWriteResultDto> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(TypedBridgePigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(TypedBridgePigeonUtils.wrapResult(data))
+              }
+            }
           }
         } else {
           channel.setMessageHandler(null)

@@ -196,6 +196,10 @@ android {
             (readDartDefine("MYCHU_KOTLIN_PUBLIC_HOLIDAYS") == "true").toString(),
         )
         buildConfigField(
+            "boolean", "MYCHU_COURSE_RECORD_PILOT",
+            (readDartDefine("MYCHU_COURSE_RECORD_PILOT") == "true").toString(),
+        )
+        buildConfigField(
             "boolean", "MYCHU_CMP_HYBRID_NAV",
             (readDartDefine("MYCHU_CMP_HYBRID_NAV") == "true").toString(),
         )

@@ -24,11 +24,14 @@ import moe.rinn.mychu.cmp.CmpHostLaunchContract
 import moe.rinn.mychu.cmp.CmpNavigationCoordinator
 import moe.rinn.mychu.typed.CmpNavigationHostApi
 import moe.rinn.mychu.typed.CmpNavigationTypedAdapter
+import moe.rinn.mychu.typed.CourseRecordPilotHostApi
+import moe.rinn.mychu.typed.CourseRecordPilotTypedAdapter
 import moe.rinn.mychu.typed.DeviceCompatibilityTypedAdapter
 import moe.rinn.mychu.typed.PublicHolidayFlutterApi
 import moe.rinn.mychu.typed.PublicHolidayHostApi
 import moe.rinn.mychu.typed.PublicHolidayTypedAdapter
 import moe.rinn.mychu.typed.TypedBridgeBuildGate
+import moe.rinn.mychu.storage.SecureScopeTokenSource
 
 class MainActivity : FlutterActivity() {
     private var nativeErrorNotification: (() -> Unit)? = null
@@ -139,6 +142,25 @@ class MainActivity : FlutterActivity() {
                 PublicHolidayHostApi.setUp(messenger, null)
             }
             PublicHolidayHostApi.setUp(messenger, adapter)
+        }
+        if (TypedBridgeBuildGate.isEnabled && BuildConfig.MYCHU_COURSE_RECORD_PILOT) {
+            appContainer.sharedContainer.courseRecordPilot?.let { service ->
+                val messenger = flutterEngine.dartExecutor.binaryMessenger
+                val adapter = CourseRecordPilotTypedAdapter(
+                    service = service,
+                    lifecycle = appContainer.hostEngineLifecycle,
+                    binding = activeBinding,
+                    replies = replies,
+                    workerScope = appContainer.profileWaiterScope,
+                    revocationScope = appContainer.applicationScope,
+                    engineBindingNonce = SecureScopeTokenSource().nextHex(16),
+                )
+                engineChannelTeardowns.add {
+                    adapter.close()
+                    CourseRecordPilotHostApi.setUp(messenger, null)
+                }
+                CourseRecordPilotHostApi.setUp(messenger, adapter)
+            }
         }
         if (TypedBridgeBuildGate.isEnabled && BuildConfig.MYCHU_CMP_HYBRID_NAV) {
             val messenger = flutterEngine.dartExecutor.binaryMessenger

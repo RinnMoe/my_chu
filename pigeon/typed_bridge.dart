@@ -231,3 +231,120 @@ abstract class CmpNavigationHostApi {
 
   void cancelRoute(int requestId);
 }
+
+/// Debug-only isolated CourseRecordStore pilot status. No exception text or
+/// note contents are carried by failures.
+enum CourseRecordPilotStatusDto {
+  ok,
+  committed,
+  notCommitted,
+  outcomeUnknown,
+  scopeUnavailable,
+  scopeRevoked,
+  storageCorrupt,
+  unsupportedSchema,
+  conflict,
+  invalidRequest,
+}
+
+class CourseRecordPilotNoteDto {
+  late String id;
+  late String courseKey;
+  late String dayKey;
+  late String text;
+  late int createdAtUtcMicros;
+  String? legacyCreatedAtText;
+  late List<String> tags;
+  String? lessonId;
+  int? positionMs;
+}
+
+class CourseRecordPilotScopeDto {
+  late String leaseId;
+  late int scopeGeneration;
+  late String accountHash;
+}
+
+class CourseRecordPilotReadResultDto {
+  late CourseRecordPilotStatusDto status;
+  String? code;
+  int? revision;
+  late List<CourseRecordPilotNoteDto> notes;
+}
+
+class CourseRecordPilotWriteResultDto {
+  late CourseRecordPilotStatusDto status;
+  String? code;
+  int? revision;
+  String? operationId;
+  int? migratedCount;
+  int? rejectedCount;
+}
+
+/// Dart -> Kotlin: Debug opt-in, synthetic-account-only CourseRecordStore
+/// pilot. The lease id is bound when the business call starts and is verified
+/// at request receipt and commit; callers never pass account keys to CRUD.
+@HostApi()
+abstract class CourseRecordPilotHostApi {
+  @asyncCallback
+  CourseRecordPilotScopeDto? grantPilotScope(
+    int requestId,
+    int protocolVersion,
+    String? syntheticAccountKey,
+  );
+
+  @asyncCallback
+  bool revokePilotScope(int requestId, int protocolVersion);
+
+  @asyncCallback
+  CourseRecordPilotReadResultDto listNotes(
+    int requestId,
+    int protocolVersion,
+    String leaseId,
+  );
+
+  @asyncCallback
+  CourseRecordPilotWriteResultDto saveNote(
+    int requestId,
+    int protocolVersion,
+    String leaseId,
+    String operationId,
+    bool retryOfUnknown,
+    int? expectedRevision,
+    CourseRecordPilotNoteDto note,
+  );
+
+  @asyncCallback
+  CourseRecordPilotWriteResultDto moveNote(
+    int requestId,
+    int protocolVersion,
+    String leaseId,
+    String operationId,
+    bool retryOfUnknown,
+    int? expectedRevision,
+    String noteId,
+    String courseKey,
+    String dayKey,
+  );
+
+  @asyncCallback
+  CourseRecordPilotWriteResultDto deleteNote(
+    int requestId,
+    int protocolVersion,
+    String leaseId,
+    String operationId,
+    bool retryOfUnknown,
+    int? expectedRevision,
+    String noteId,
+  );
+
+  @asyncCallback
+  CourseRecordPilotWriteResultDto importLegacySynthetic(
+    int requestId,
+    int protocolVersion,
+    String leaseId,
+    String operationId,
+    String? legacyRaw,
+    int localOffsetMinutes,
+  );
+}
