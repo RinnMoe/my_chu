@@ -35,6 +35,7 @@ import 'tronclass_mobile/tronclass_mobile_app.dart';
 import 'tronclass_rollcall/tronclass_rollcall_app.dart';
 import 'trusted_docs/trusted_docs_app.dart';
 import 'xuexin/xuexin_app.dart';
+import 'zhihuishu/zhihuishu_app.dart';
 
 class AppRegistry {
   static final List<AppDefinition> builtIns = [
@@ -72,6 +73,7 @@ class AppRegistry {
     tronclassApp,
     tronclassMobileApp,
     tronclassRollcallApp,
+    zhihuishuApp,
     trustedDocsApp,
     xuexinApp,
     channelResourcesApp,

@@ -19,11 +19,14 @@ import 'logging/logger.dart';
 class AccountNetworkSessionService {
   static final Map<String, AccountNetworkSession> _sessions = {};
 
-  static AccountNetworkSession forAccount(Account account) {
-    final existing = _sessions[account.accountKey];
+  static AccountNetworkSession forAccount(Account account) =>
+      forAccountKey(account.accountKey);
+
+  static AccountNetworkSession forAccountKey(String accountKey) {
+    final existing = _sessions[accountKey];
     if (existing != null) return existing;
-    final session = AccountNetworkSession(account.accountKey);
-    _sessions[account.accountKey] = session;
+    final session = AccountNetworkSession(accountKey);
+    _sessions[accountKey] = session;
     return session;
   }
 
@@ -136,6 +139,37 @@ class AccountNetworkSession {
     cancellation: cancellation,
   );
 
+  /// Sends a request using this account's long-lived [HttpClient] and shared
+  /// 4-slot physical concurrency budget without reading or mutating the campus
+  /// [ScopedCookieJar]. Intended for federated third-party hosts (e.g.
+  /// Zhihuishu) that maintain their own host-only cookie boundaries.
+  Future<AccountNetworkResponse> sendStateless(
+    String method,
+    Uri uri, {
+    Map<String, String> headers = const {},
+    String? body,
+    List<int>? bodyBytes,
+    ContentType? contentType,
+    Duration? requestTimeout,
+    Duration? responseTimeout,
+    bool followRedirects = false,
+    String? serializationKey,
+    ReadCancellation? cancellation,
+  }) => _send(
+    method,
+    uri,
+    headers: headers,
+    body: body,
+    bodyBytes: bodyBytes,
+    contentType: contentType,
+    requestTimeout: requestTimeout,
+    responseTimeout: responseTimeout,
+    followRedirects: followRedirects,
+    serializationKey: serializationKey,
+    cancellation: cancellation,
+    stateless: true,
+  );
+
   /// Sends a request and streams the response into [destination].
   ///
   /// The destination is opened in write mode for every attempt, so a retry
@@ -187,19 +221,22 @@ class AccountNetworkSession {
     ReadCancellation? cancellation,
     File? destination,
     void Function(int receivedBytes, int? totalBytes)? onProgress,
+    bool stateless = false,
   }) {
     Future<AccountNetworkResponse> perform() async {
       if (_closed) {
         throw StateError('账号网络会话已经关闭');
       }
       cancellation?.check();
-      await (cancellation?.race(_loadPersistentSession()) ??
-          _loadPersistentSession());
+      if (!stateless) {
+        final persistent = _loadPersistentSession();
+        await (cancellation?.race(persistent) ?? persistent);
+      }
       cancellation?.check();
       if (body != null && bodyBytes != null) {
         throw ArgumentError('body 与 bodyBytes 不能同时设置');
       }
-      if (cookieHeader != null && cookieHeader.isNotEmpty) {
+      if (!stateless && cookieHeader != null && cookieHeader.isNotEmpty) {
         seed(uri, cookieHeader);
       }
 
@@ -242,13 +279,15 @@ class AccountNetworkSession {
       }
       request.followRedirects = followRedirects;
       headers.forEach((name, value) {
-        if (name.toLowerCase() != HttpHeaders.cookieHeader) {
+        if (stateless || name.toLowerCase() != HttpHeaders.cookieHeader) {
           request.headers.set(name, value);
         }
       });
-      final cookies = _cookies.headerFor(uri);
-      if (cookies.isNotEmpty) {
-        request.headers.set(HttpHeaders.cookieHeader, cookies);
+      if (!stateless) {
+        final cookies = _cookies.headerFor(uri);
+        if (cookies.isNotEmpty) {
+          request.headers.set(HttpHeaders.cookieHeader, cookies);
+        }
       }
       if (contentType != null) request.headers.contentType = contentType;
       if (body != null) {
@@ -267,7 +306,9 @@ class AccountNetworkSession {
       } finally {
         waiting = false;
       }
-      _cookies.collect(uri, response);
+      if (!stateless) {
+        _cookies.collect(uri, response);
+      }
       final bytes = <int>[];
       final previewBytes = destination == null ? bytes : <int>[];
       IOSink? sink;

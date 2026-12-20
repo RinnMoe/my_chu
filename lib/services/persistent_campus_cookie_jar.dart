@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'campus_service_id.dart';
+import 'cookie_domain_policy.dart';
 import 'session_storage_support.dart';
 import 'session_materialization.dart';
 
@@ -331,7 +332,7 @@ class PersistentCampusCookieJar {
               (cookie) =>
                   !cookie.isExpired(now) &&
                   _domainMatches(cookie, uri.host) &&
-                  _pathMatches(uri.path, cookie.path) &&
+                  CookieDomainPolicy.pathMatches(uri.path, cookie.path) &&
                   (!cookie.secure || uri.scheme.toLowerCase() == 'https'),
             )
             .toList();
@@ -473,7 +474,7 @@ class PersistentCampusCookieJar {
 
     var domain = requestUri.host.toLowerCase();
     var hostOnly = true;
-    var path = _defaultPath(requestUri);
+    var path = CookieDomainPolicy.defaultPath(requestUri);
     DateTime? expires;
     int? maxAge;
     var secure = false;
@@ -503,7 +504,10 @@ class PersistentCampusCookieJar {
           domain =
               attributeValue.replaceFirst(RegExp(r'^\.'), '').toLowerCase();
           hostOnly = false;
-          if (!_domainAttributeMatches(requestUri.host, domain)) {
+          if (!CookieDomainPolicy.domainAttributeMatches(
+            requestUri.host,
+            domain,
+          )) {
             invalidDomain = true;
           }
         case 'path':
@@ -568,43 +572,15 @@ class PersistentCampusCookieJar {
     _cookies.remove('$domain|$hostOnly|$path|$name');
   }
 
-  static bool _domainAttributeMatches(String sourceHost, String domain) {
-    final source = sourceHost.toLowerCase();
-    final normalized = domain.toLowerCase();
-    return source == normalized || source.endsWith('.$normalized');
-  }
-
   static bool _domainMatches(PersistentCampusCookie cookie, String host) {
-    final normalizedHost = host.toLowerCase();
-    if (cookie.hostOnly) return normalizedHost == cookie.domain;
-    return _domainAttributeMatches(normalizedHost, cookie.domain);
-  }
-
-  static bool _pathMatches(String requestPath, String cookiePath) {
-    if (cookiePath == '/') return true;
-    if (requestPath == cookiePath) return true;
-    if (!requestPath.startsWith(cookiePath)) return false;
-    return cookiePath.endsWith('/') ||
-        (requestPath.length > cookiePath.length &&
-            requestPath[cookiePath.length] == '/');
-  }
-
-  static String _defaultPath(Uri uri) {
-    final path = uri.path;
-    if (path.isEmpty || path == '/' || !path.contains('/')) return '/';
-    final lastSlash = path.lastIndexOf('/');
-    return lastSlash == 0 ? '/' : path.substring(0, lastSlash);
+    return CookieDomainPolicy.domainMatches(
+      host: host,
+      domain: cookie.domain,
+      hostOnly: cookie.hostOnly,
+    );
   }
 
   static Map<String, String> parseCookieHeader(String header) {
-    final result = <String, String>{};
-    for (final part in header.split(';')) {
-      final separator = part.indexOf('=');
-      if (separator <= 0) continue;
-      final name = part.substring(0, separator).trim();
-      if (name.isEmpty) continue;
-      result[name] = part.substring(separator + 1).trim();
-    }
-    return result;
+    return CookieDomainPolicy.parseCookieHeader(header);
   }
 }

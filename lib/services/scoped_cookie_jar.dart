@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'cookie_domain_policy.dart';
+
 /// Minimal domain-aware cookie jar for server-side SSO redirect exchanges.
 ///
 /// Flutter's [HttpClient] does not retain cookies between requests. Keeping
@@ -51,7 +53,7 @@ class ScopedCookieJar {
       if (equalsIndex <= 0) continue;
 
       var domain = requestUri.host.toLowerCase();
-      var path = _defaultPath(requestUri);
+      var path = CookieDomainPolicy.defaultPath(requestUri);
       var remove = false;
       for (final attribute in parts.skip(1)) {
         final trimmed = attribute.trim();
@@ -109,9 +111,9 @@ class ScopedCookieJar {
     final host = uri.host.toLowerCase();
     for (final domainEntry in _cookiesByDomainPath.entries) {
       final domain = domainEntry.key;
-      if (host != domain && !host.endsWith('.$domain')) continue;
+      if (!CookieDomainPolicy.domainAttributeMatches(host, domain)) continue;
       for (final pathEntry in domainEntry.value.entries) {
-        if (!_pathMatches(uri.path, pathEntry.key)) continue;
+        if (!CookieDomainPolicy.pathMatches(uri.path, pathEntry.key)) continue;
         for (final cookieEntry in pathEntry.value.entries) {
           result.add(
             _ScopedCookie(
@@ -127,37 +129,13 @@ class ScopedCookieJar {
     return result;
   }
 
-  static String _defaultPath(Uri uri) {
-    final path = uri.path;
-    if (path.isEmpty || path == '/' || !path.contains('/')) return '/';
-    final lastSlash = path.lastIndexOf('/');
-    return lastSlash == 0 ? '/' : path.substring(0, lastSlash);
-  }
-
-  static bool _pathMatches(String requestPath, String cookiePath) =>
-      cookiePath == '/' ||
-      requestPath == cookiePath ||
-      (requestPath.startsWith(cookiePath) &&
-          (cookiePath.endsWith('/') ||
-              (requestPath.length > cookiePath.length &&
-                  requestPath[cookiePath.length] == '/')));
-
   static void _mergeHeader(Map<String, String> target, String header) {
     target.addAll(parseCookieHeader(header));
   }
 
   /// Parses a raw `Cookie` header string into name/value pairs.
-  static Map<String, String> parseCookieHeader(String header) {
-    final result = <String, String>{};
-    for (final part in header.split(';')) {
-      final cookie = part.trim();
-      final equalsIndex = cookie.indexOf('=');
-      if (equalsIndex <= 0) continue;
-      result[cookie.substring(0, equalsIndex).trim()] =
-          cookie.substring(equalsIndex + 1).trim();
-    }
-    return result;
-  }
+  static Map<String, String> parseCookieHeader(String header) =>
+      CookieDomainPolicy.parseCookieHeader(header);
 }
 
 class _ScopedCookie {

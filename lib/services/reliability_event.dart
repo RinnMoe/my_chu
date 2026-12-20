@@ -38,6 +38,8 @@ enum UserOperationId {
   mailRead('mail.read'),
   mailAttachment('mail.attachment'),
   mailSend('mail.send'),
+  zhihuishuSync('zhihuishu.sync'),
+  zhihuishuDetail('zhihuishu.detail'),
   chaoxingSync('chaoxing.sync'),
   chaoxingDetail('chaoxing.detail');
 

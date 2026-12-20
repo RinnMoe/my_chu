@@ -15,6 +15,7 @@ import '../services/campus_session_store.dart';
 import '../services/current_account_store.dart';
 import '../services/session_runtime_fence.dart';
 import '../services/session_storage_support.dart';
+import 'zhihuishu/zhihuishu_session.dart';
 
 class AuthService {
   static const _storage = FlutterSecureStorage();
@@ -65,6 +66,7 @@ class AuthService {
       _advanceSessionRevision();
       _advanceIdentityRevision();
       NetworkSelfServiceAuthService.clearAll();
+      await ZhihuishuSession.instance.clearAll();
       await TimeReminderService.clearAll();
       try {
         await ClassroomPlaybackStore.clearAll();
@@ -179,6 +181,7 @@ class AuthService {
       } catch (error, stackTrace) {
         AppLogger.error(error, stackTrace: stackTrace, context: '清理课堂回放进度失败');
       }
+      await ZhihuishuSession.instance.clearAll();
       NetworkSelfServiceAuthService.clearAll();
       final account = await getCurrentAccount();
       if (account != null) {

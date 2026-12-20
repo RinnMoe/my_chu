@@ -86,12 +86,30 @@ class PersistentSummaryCache<T> {
     Future<T> Function() loader, {
     bool force = false,
   }) async {
+    return (await loadWithSource(
+      accountKey,
+      resourceKey,
+      loader,
+      force: force,
+    )).value;
+  }
+
+  /// Like [load], but reports whether the returned value came from memory or
+  /// disk rather than from a foreground loader invocation.
+  Future<CacheLoadResult<T>> loadWithSource(
+    String accountKey,
+    String resourceKey,
+    Future<T> Function() loader, {
+    bool force = false,
+  }) async {
     final key = _memoryKey(accountKey, resourceKey);
     final generation = _generationOf(key);
     var seededFromDisk = false;
     if (!force && allowStale && _memoryCache.peek(key) == null) {
       final disk = await _readDisk(accountKey, resourceKey);
-      if (!_isCurrent(key, generation)) return loader();
+      if (!_isCurrent(key, generation)) {
+        return CacheLoadResult(value: await loader(), fromCache: false);
+      }
       if (disk != null &&
           !_olderThan(disk.fetchedAt, persistTtl) &&
           _memoryCache.peek(key) == null) {
@@ -120,11 +138,11 @@ class PersistentSummaryCache<T> {
       // promptly instead of waiting for the TTL to expire.
       final value = _memoryCache.peek(key);
       if (value == null) {
-        return _memoryCache.load(key, refresh, force: true);
+        return _memoryCache.loadWithSource(key, refresh, force: true);
       }
       unawaited(
         _memoryCache
-            .load(key, refresh, force: true)
+            .loadWithSource(key, refresh, force: true)
             .then<void>(
               (_) {},
               onError: (Object diagnosticError, StackTrace diagnosticStack) {
@@ -132,9 +150,9 @@ class PersistentSummaryCache<T> {
               },
             ),
       );
-      return value;
+      return CacheLoadResult(value: value, fromCache: true);
     }
-    return _memoryCache.load(key, refresh, force: force);
+    return _memoryCache.loadWithSource(key, refresh, force: force);
   }
 
   /// Last known in-memory value without starting a load.

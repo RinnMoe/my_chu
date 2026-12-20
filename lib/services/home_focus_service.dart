@@ -22,6 +22,8 @@ import 'logging/logger.dart';
 import 'auth_service.dart';
 import 'mail/mail_focus_source.dart';
 import 'remote_feature_policy/feature_access_guard.dart';
+import 'zhihuishu/zhihuishu_endpoints.dart';
+import 'zhihuishu/zhihuishu_focus_source.dart';
 
 typedef _CurrentTeachingWeekLoader =
     Future<CurrentTeachingWeek?> Function(String accountKey);
@@ -46,6 +48,7 @@ enum HomeFocusKind {
   publicHoliday,
   mail,
   chaoxing,
+  zhihuishu,
 }
 
 enum HomeFocusPriority { p0, p1, p2, p3 }
@@ -173,6 +176,8 @@ class HomeFocusService {
     bool Function()? mailVisible,
     Future<ChaoxingFocusSnapshot?> Function()? chaoxingLoader,
     bool Function()? chaoxingVisible,
+    Future<ZhihuishuFocusSnapshot?> Function()? zhihuishuLoader,
+    bool Function()? zhihuishuVisible,
     PublicHolidayProvider? publicHolidayProvider,
     DateTime Function()? clock,
   }) : _examsLoader =
@@ -198,6 +203,13 @@ class HomeFocusService {
            (() => FeatureEntryVisibility.isVisibleById(
              ChaoxingEndpoints.featureId,
            )),
+       _zhihuishuLoader =
+           zhihuishuLoader ?? ZhihuishuFocusSource.instance.load,
+       _zhihuishuVisible =
+           zhihuishuVisible ??
+           (() => FeatureEntryVisibility.isVisibleById(
+             ZhihuishuEndpoints.featureId,
+           )),
        _publicHolidayProvider = publicHolidayProvider,
        _clock = clock ?? east8Now;
 
@@ -217,6 +229,8 @@ class HomeFocusService {
   final bool Function() _mailVisible;
   final Future<ChaoxingFocusSnapshot?> Function() _chaoxingLoader;
   final bool Function() _chaoxingVisible;
+  final Future<ZhihuishuFocusSnapshot?> Function() _zhihuishuLoader;
+  final bool Function() _zhihuishuVisible;
   final PublicHolidayProvider? _publicHolidayProvider;
   final DateTime Function() _clock;
 
@@ -267,12 +281,18 @@ class HomeFocusService {
         code: 'home.focus.chaoxing.failed',
         message: '首页学习通焦点加载失败',
       ),
+      _capture<ZhihuishuFocusSnapshot?>(
+        _zhihuishuVisible() ? _zhihuishuLoader : () async => null,
+        code: 'home.focus.zhihuishu.failed',
+        message: '首页智慧树焦点加载失败',
+      ),
     ]);
     final focus = results[0] as _FocusLoadResult<_FocusSourceSnapshot>;
     final notices = results[1] as _FocusLoadResult<List<PortalNotice>>;
     final publicHolidays = results[2] as _FocusLoadResult<List<HomeFocusItem>>;
     final mail = results[3] as _FocusLoadResult<MailFocusCandidate?>;
     final chaoxing = results[4] as _FocusLoadResult<ChaoxingFocusSnapshot?>;
+    final zhihuishu = results[5] as _FocusLoadResult<ZhihuishuFocusSnapshot?>;
     final mailItem = mail.value == null ? null : _fromMail(mail.value!, now);
     final items = <HomeFocusItem>[
       if (focus.value != null) ...focus.value!.candidates,
@@ -280,6 +300,7 @@ class HomeFocusService {
       if (publicHolidays.value != null) ...publicHolidays.value!,
       if (mailItem != null) mailItem,
       if (chaoxing.value != null) ..._fromChaoxing(chaoxing.value!, now),
+      if (zhihuishu.value != null) ..._fromZhihuishu(zhihuishu.value!, now),
     ];
     final unique = _deduplicate(items);
     final capped = _applyTypeCaps(unique);
@@ -785,6 +806,37 @@ class HomeFocusService {
     ];
   }
 
+  List<HomeFocusItem> _fromZhihuishu(
+    ZhihuishuFocusSnapshot snapshot,
+    DateTime now,
+  ) {
+    final nowUtc = east8WallClockToUtcInstant(now);
+    return [
+      for (final candidate in snapshot.items)
+        () {
+          final dueWallClock = east8WallClock(candidate.dueAt);
+          return HomeFocusItem(
+            id: 'zhihuishu:${candidate.id}',
+            kind: HomeFocusKind.zhihuishu,
+            title: candidate.title,
+            subtitle: candidate.courseName,
+            tertiaryText: '${_actionDeadline(dueWallClock, now)} 截止',
+            priority:
+                candidate.dueAt.toUtc().difference(nowUtc) <=
+                        const Duration(hours: 24)
+                    ? HomeFocusPriority.p1
+                    : HomeFocusPriority.p2,
+            eventTime: dueWallClock,
+            createdAt: now,
+            source: candidate.isExam ? '智慧树考试' : '智慧树作业',
+            destination: const HomeFocusAppDestination(
+              appId: ZhihuishuEndpoints.featureId,
+            ),
+          );
+        }(),
+    ];
+  }
+
   List<HomeFocusItem> _deduplicate(List<HomeFocusItem> items) {
     final result = <HomeFocusItem>[];
     final seenIds = <String>{};
@@ -805,6 +857,7 @@ class HomeFocusService {
     HomeFocusKind.campusNotice: 1,
     HomeFocusKind.mail: 1,
     HomeFocusKind.chaoxing: 2,
+    HomeFocusKind.zhihuishu: 2,
   };
 
   List<HomeFocusItem> _applyTypeCaps(List<HomeFocusItem> items) {

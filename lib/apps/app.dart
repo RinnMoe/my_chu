@@ -177,6 +177,9 @@ class AppMetadata {
     if (iconCodePoint == Icons.music_note_outlined.codePoint) {
       return Icons.music_note_outlined;
     }
+    if (iconCodePoint == Icons.park_outlined.codePoint) {
+      return Icons.park_outlined;
+    }
     return Icons.extension_outlined;
   }
 

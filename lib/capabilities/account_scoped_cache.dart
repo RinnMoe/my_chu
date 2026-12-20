@@ -4,6 +4,16 @@ import 'package:flutter/foundation.dart';
 
 import '../services/logging/logger.dart';
 
+/// A cached value together with whether it was served from cache for this call
+/// (including immediate stale data whose refresh runs in the background).
+@immutable
+class CacheLoadResult<T> {
+  const CacheLoadResult({required this.value, required this.fromCache});
+
+  final T value;
+  final bool fromCache;
+}
+
 /// Account-scoped layered data cache shared by feature coordinators.
 ///
 /// Layer 1 (single-flight): concurrent callers for the same account and
@@ -43,23 +53,40 @@ class AccountScopedCache<T> {
     String accountKey,
     Future<T> Function() loader, {
     bool force = false,
-  }) {
+  }) async {
+    return (await loadWithSource(accountKey, loader, force: force)).value;
+  }
+
+  /// Like [load], but reports whether the returned value came from the cache
+  /// instead of being produced by a foreground loader call.
+  Future<CacheLoadResult<T>> loadWithSource(
+    String accountKey,
+    Future<T> Function() loader, {
+    bool force = false,
+  }) async {
     final entry = _entries[accountKey];
     if (!force && entry != null && entry.expiresAt.isAfter(DateTime.now())) {
-      return Future<T>.value(entry.value);
+      return CacheLoadResult(value: entry.value, fromCache: true);
     }
     final pending = _inFlight[accountKey];
-    if (pending != null) return pending;
+    if (pending != null) {
+      return CacheLoadResult(value: await pending, fromCache: false);
+    }
     final failure = _failures[accountKey];
     if (!force && failure != null && failure.$1.isAfter(DateTime.now())) {
-      if (allowStale && entry != null) return Future<T>.value(entry.value);
-      return Future<T>.error(failure.$2, failure.$3);
+      if (allowStale && entry != null) {
+        return CacheLoadResult(value: entry.value, fromCache: true);
+      }
+      Error.throwWithStackTrace(failure.$2, failure.$3);
     }
     if (!force && allowStale && entry != null) {
       _refreshInBackground(accountKey, loader);
-      return Future<T>.value(entry.value);
+      return CacheLoadResult(value: entry.value, fromCache: true);
     }
-    return _track(accountKey, loader);
+    return CacheLoadResult(
+      value: await _track(accountKey, loader),
+      fromCache: false,
+    );
   }
 
   /// Returns the last known value without starting a load.

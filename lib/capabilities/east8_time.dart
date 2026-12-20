@@ -10,6 +10,21 @@ DateTime east8Now() => east8WallClock(DateTime.now());
 DateTime east8WallClock(DateTime instant) =>
     _wallClock(instant.toUtc().add(east8Offset));
 
+/// 将绝对时刻格式化为应用内统一的东八区墙钟文本。
+///
+/// 默认输出 `MM-dd HH:mm`；[includeYear] 为 true 时输出 `yyyy-MM-dd HH:mm`。
+String formatEast8DateTime(
+  DateTime instant, {
+  bool includeYear = false,
+}) {
+  final wall = east8WallClock(instant);
+  String two(int value) => value.toString().padLeft(2, '0');
+  final date = includeYear
+      ? '${wall.year}-${two(wall.month)}-${two(wall.day)}'
+      : '${two(wall.month)}-${two(wall.day)}';
+  return '$date ${two(wall.hour)}:${two(wall.minute)}';
+}
+
 /// Converts a DateTime whose fields represent an East-8 wall-clock value to
 /// the corresponding absolute UTC instant.
 ///
