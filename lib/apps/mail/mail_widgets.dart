@@ -34,13 +34,6 @@ String formatMailFullDate(DateTime? date, {DateTime? now}) {
   return '${local.year}年${local.month}月${local.day}日 $time';
 }
 
-String formatFileSize(int bytes) {
-  if (bytes <= 0) return '';
-  if (bytes < 1024) return '$bytes B';
-  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-  return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-}
-
 IconData mailFolderIcon(MailFolderRole role) => switch (role) {
   MailFolderRole.inbox => Icons.inbox_outlined,
   MailFolderRole.sent => Icons.send_outlined,
@@ -241,7 +234,8 @@ class _Avatar extends StatelessWidget {
                   color: colors.primary,
                   shape: BoxShape.circle,
                   border: Border.all(
-                    color: selected ? colors.secondaryContainer : colors.surface,
+                    color:
+                        selected ? colors.secondaryContainer : colors.surface,
                     width: 1.5,
                   ),
                 ),

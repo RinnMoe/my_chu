@@ -68,6 +68,8 @@ class WebViewCookieTransactionContext {
   }
 
   Future<List<WebViewCookieValue>> readCookies(Uri url) async {
+    final override = WebViewCookieCoordinator.readCookiesOverride;
+    if (override != null) return override(url);
     final cookies = await CookieManager.instance().getCookies(
       url: WebUri(url.toString()),
     );
@@ -141,6 +143,10 @@ class WebViewCookieCoordinator {
   @visibleForTesting
   static Future<WebViewCookieValue?> Function(Uri url, String name)?
   readCookieOverride;
+
+  @visibleForTesting
+  static Future<List<WebViewCookieValue>> Function(Uri url)?
+  readCookiesOverride;
 
   @visibleForTesting
   static Future<bool> Function(Uri url, WebViewCookieValue cookie)?
@@ -290,6 +296,7 @@ class WebViewCookieCoordinator {
     }
     _tail = Future<void>.value();
     readCookieOverride = null;
+    readCookiesOverride = null;
     setCookieOverride = null;
     deleteCookieOverride = null;
     deleteAllCookiesOverride = null;

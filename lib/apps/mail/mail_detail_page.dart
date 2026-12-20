@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../capabilities/file_size_format.dart';
 import '../../services/file_save_service.dart';
 import '../../services/logging/logger.dart';
 import '../../services/mail/mail_compose.dart';
@@ -118,18 +119,13 @@ class _MailDetailPageState extends State<MailDetailPage> {
                   (view?.hasHtmlBody ?? false);
               return [
                 if (allowReplyAll)
-                  const PopupMenuItem(
-                    value: 'reply-all',
-                    child: Text('回复全部'),
-                  ),
+                  const PopupMenuItem(value: 'reply-all', child: Text('回复全部')),
                 const PopupMenuItem(value: 'forward', child: Text('转发')),
                 if (darkWithHtml)
                   PopupMenuItem(
                     value: 'toggle-light-body',
                     child: Text(
-                      (view?.forceLightBody ?? false)
-                          ? '恢复深色正文'
-                          : '以浅色查看正文',
+                      (view?.forceLightBody ?? false) ? '恢复深色正文' : '以浅色查看正文',
                     ),
                   ),
               ];
@@ -656,7 +652,8 @@ class MailDetailViewState extends State<MailDetailView> {
                 ),
               ],
               const Spacer(),
-              if (Theme.of(context).brightness == Brightness.dark && hasHtmlBody)
+              if (Theme.of(context).brightness == Brightness.dark &&
+                  hasHtmlBody)
                 IconButton(
                   tooltip: _forceLightBody ? '恢复深色正文' : '以浅色查看正文',
                   onPressed: _mutating ? null : toggleLightBody,

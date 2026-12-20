@@ -2,6 +2,7 @@ import '../../services/failure_details.dart';
 // 畅课应用数据模型：待办与课件。
 
 import '../../capabilities/east8_time.dart';
+import '../../capabilities/file_size_format.dart';
 
 class TronclassTodo {
   final String courseCode;
@@ -175,18 +176,6 @@ class TronclassException implements Exception, ClassifiedFailure {
 
   @override
   String toString() => message;
-}
-
-String formatFileSize(int bytes) {
-  const units = ['B', 'KB', 'MB', 'GB'];
-  var size = bytes.toDouble();
-  var unitIndex = 0;
-  while (size >= 1024 && unitIndex < units.length - 1) {
-    size /= 1024;
-    unitIndex++;
-  }
-  final fractionDigits = unitIndex == 0 ? 0 : 2;
-  return '${size.toStringAsFixed(fractionDigits)} ${units[unitIndex]}';
 }
 
 /// 去掉课程名称中的英文翻译（含中英文括号内的英文），保留中文课程名。

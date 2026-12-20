@@ -2,9 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart';
-import 'package:path_provider/path_provider.dart';
-
+import '../../capabilities/account_file_cache.dart';
 import '../logging/logger.dart';
 import 'mail_models.dart';
 
@@ -45,7 +43,12 @@ class FocusUnread {
 /// 所有读写失败都被吞掉，缓存不可用不应影响收发。
 class MailCache {
   MailCache({Future<Directory> Function()? rootProvider})
-    : _rootProvider = rootProvider ?? _defaultRoot;
+    : _files = AccountFileCache(
+        namespace: 'mail',
+        // 保留已有缓存目录名，升级后仍可命中旧缓存并清理。
+        digestLength: 16,
+        rootProvider: rootProvider,
+      );
 
   static const foldersTtl = Duration(hours: 1);
   static const headersTtl = Duration(minutes: 30);
@@ -53,24 +56,8 @@ class MailCache {
   static const focusUnreadTtl = Duration(hours: 24);
   static const attachmentTtl = Duration(days: 7);
   static const maxAttachmentBytes = 50 * 1024 * 1024;
-  static int _tempSequence = 0;
 
-  final Future<Directory> Function() _rootProvider;
-
-  static Future<Directory> _defaultRoot() async {
-    Directory base;
-    try {
-      base = await getApplicationCacheDirectory();
-    } on Object {
-      base = await getApplicationSupportDirectory();
-    }
-    return Directory('${base.path}${Platform.pathSeparator}mail');
-  }
-
-  Future<Directory> _accountDir(String email) async {
-    final root = await _rootProvider();
-    return Directory('${root.path}${Platform.pathSeparator}${_hash(email)}');
-  }
+  final AccountFileCache _files;
 
   Future<Directory> _ensureDir(String path) async {
     final directory = Directory(path);
@@ -86,8 +73,7 @@ class MailCache {
     DateTime? now,
   }) async {
     try {
-      final directory = await _accountDir(email);
-      await _ensureDir(directory.path);
+      final directory = await _files.accountDirectory(email);
       final file = File(
         '${directory.path}${Platform.pathSeparator}folders.json',
       );
@@ -112,7 +98,7 @@ class MailCache {
         'fetchedAt': (now ?? DateTime.now()).toIso8601String(),
         'folders': [for (final folder in folders) _folderToJson(folder)],
       };
-      await _writeJsonAtomic(file, payload);
+      await _files.writeJson(file, payload);
     } on Object catch (error, stackTrace) {
       _logError(error, stackTrace);
     }
@@ -124,7 +110,7 @@ class MailCache {
     DateTime? now,
   }) async {
     try {
-      final directory = await _accountDir(email);
+      final directory = await _files.accountDirectory(email);
       final file = File(
         '${directory.path}${Platform.pathSeparator}folders.json',
       );
@@ -157,13 +143,12 @@ class MailCache {
   }) async {
     try {
       final directory = await _headersDir(email, folderPath);
-      await _ensureDir(directory.path);
       final payload = {
         'schema': 1,
         'fetchedAt': (now ?? DateTime.now()).toIso8601String(),
         'items': [for (final item in items) _headerToJson(item)],
       };
-      await _writeJsonAtomic(
+      await _files.writeJson(
         File('${directory.path}${Platform.pathSeparator}$startUid.json'),
         payload,
       );
@@ -213,7 +198,6 @@ class MailCache {
   }) async {
     try {
       final directory = await _bodyDir(email, folderPath);
-      await _ensureDir(directory.path);
       final payload = {
         'schema': 1,
         'fetchedAt': (now ?? DateTime.now()).toIso8601String(),
@@ -225,7 +209,7 @@ class MailCache {
             _attachmentToJson(attachment),
         ],
       };
-      await _writeJsonAtomic(
+      await _files.writeJson(
         File('${directory.path}${Platform.pathSeparator}$uid.json'),
         payload,
       );
@@ -280,7 +264,7 @@ class MailCache {
       final directory = await _attachmentDir(email, folderPath, uid);
       await _ensureDir(directory.path);
       final file = File(
-        '${directory.path}${Platform.pathSeparator}${_hash(fetchId)}',
+        '${directory.path}${Platform.pathSeparator}${_files.digest(fetchId)}',
       );
       await file.writeAsBytes(bytes, flush: true);
       await trimAttachments(email);
@@ -300,7 +284,7 @@ class MailCache {
     try {
       final directory = await _attachmentDir(email, folderPath, uid);
       final file = File(
-        '${directory.path}${Platform.pathSeparator}${_hash(fetchId)}',
+        '${directory.path}${Platform.pathSeparator}${_files.digest(fetchId)}',
       );
       if (!await file.exists()) return null;
       final stat = await file.stat();
@@ -323,10 +307,9 @@ class MailCache {
     DateTime? checkedAt,
   }) async {
     try {
-      final directory = await _accountDir(email);
-      await _ensureDir(directory.path);
+      final directory = await _files.accountDirectory(email);
       final timestamp = (checkedAt ?? DateTime.now()).toIso8601String();
-      await _writeJsonAtomic(
+      await _files.writeJson(
         File('${directory.path}${Platform.pathSeparator}focus_unread.json'),
         {
           'schema': 1,
@@ -346,7 +329,7 @@ class MailCache {
     DateTime? now,
   }) async {
     try {
-      final directory = await _accountDir(email);
+      final directory = await _files.accountDirectory(email);
       final payload = await _readPayload(
         File('${directory.path}${Platform.pathSeparator}focus_unread.json'),
         ttl: ttl,
@@ -391,7 +374,7 @@ class MailCache {
       }
       if (!updated) return;
       payload['items'] = next;
-      await _writeJsonAtomic(file, payload);
+      await _files.writeJson(file, payload);
     } on Object catch (error, stackTrace) {
       _logError(error, stackTrace);
     }
@@ -421,10 +404,7 @@ class MailCache {
   /// 清空指定邮箱的全部缓存，登出或换账号时调用。
   Future<void> clear(String email) async {
     try {
-      final directory = await _accountDir(email);
-      if (await directory.exists()) {
-        await directory.delete(recursive: true);
-      }
+      await _files.clearAccount(email);
     } on Object catch (error, stackTrace) {
       _logError(error, stackTrace);
     }
@@ -432,16 +412,8 @@ class MailCache {
 
   Future<MailCacheStats> stats(String email) async {
     try {
-      final directory = await _accountDir(email);
-      if (!await directory.exists()) return MailCacheStats.empty;
-      var bytes = 0;
-      var files = 0;
-      await for (final entity in directory.list(recursive: true)) {
-        if (entity is! File) continue;
-        files++;
-        bytes += await entity.length();
-      }
-      return MailCacheStats(bytes: bytes, files: files);
+      final stats = await _files.stats(email);
+      return MailCacheStats(bytes: stats.bytes, files: stats.files);
     } on Object catch (error, stackTrace) {
       _logError(error, stackTrace);
       return MailCacheStats.empty;
@@ -451,10 +423,7 @@ class MailCache {
   /// 附件超过总量上限时按修改时间删除最旧文件。
   Future<void> trimAttachments(String email) async {
     try {
-      final directory = await _accountDir(email);
-      final attachRoot = Directory(
-        '${directory.path}${Platform.pathSeparator}attach',
-      );
+      final attachRoot = await _files.accountDirectory(email, const ['attach']);
       if (!await attachRoot.exists()) return;
 
       final entries = <({File file, DateTime modified, int size})>[];
@@ -483,19 +452,17 @@ class MailCache {
   }
 
   Future<Directory> _headersDir(String email, String folderPath) async {
-    final account = await _accountDir(email);
-    return Directory(
-      '${account.path}${Platform.pathSeparator}headers'
-      '${Platform.pathSeparator}${_hash(folderPath)}',
-    );
+    return _files.accountDirectory(email, <String>[
+      'headers',
+      _files.digest(folderPath),
+    ]);
   }
 
   Future<Directory> _bodyDir(String email, String folderPath) async {
-    final account = await _accountDir(email);
-    return Directory(
-      '${account.path}${Platform.pathSeparator}body'
-      '${Platform.pathSeparator}${_hash(folderPath)}',
-    );
+    return _files.accountDirectory(email, <String>[
+      'body',
+      _files.digest(folderPath),
+    ]);
   }
 
   Future<Directory> _attachmentDir(
@@ -503,12 +470,11 @@ class MailCache {
     String folderPath,
     int uid,
   ) async {
-    final account = await _accountDir(email);
-    return Directory(
-      '${account.path}${Platform.pathSeparator}attach'
-      '${Platform.pathSeparator}${_hash(folderPath)}'
-      '${Platform.pathSeparator}$uid',
-    );
+    return _files.accountDirectory(email, <String>[
+      'attach',
+      _files.digest(folderPath),
+      '$uid',
+    ]);
   }
 
   Future<List<MailFolder>?> _readFoldersRaw(File file) async {
@@ -538,29 +504,11 @@ class MailCache {
     if (await headers.exists()) await headers.delete(recursive: true);
     final body = await _bodyDir(email, folderPath);
     if (await body.exists()) await body.delete(recursive: true);
-    final account = await _accountDir(email);
-    final attach = Directory(
-      '${account.path}${Platform.pathSeparator}attach'
-      '${Platform.pathSeparator}${_hash(folderPath)}',
-    );
+    final attach = await _files.accountDirectory(email, <String>[
+      'attach',
+      _files.digest(folderPath),
+    ]);
     if (await attach.exists()) await attach.delete(recursive: true);
-  }
-
-  Future<void> _writeJsonAtomic(File file, Map<String, dynamic> payload) async {
-    final suffix = '${DateTime.now().microsecondsSinceEpoch}_${++_tempSequence}';
-    final temporary = File('${file.path}.$suffix.tmp');
-    try {
-      await temporary.writeAsString(jsonEncode(payload), flush: true);
-      // Windows 上 rename 不会覆盖已存在的目标文件。
-      if (await file.exists()) await file.delete();
-      await temporary.rename(file.path);
-    } finally {
-      try {
-        if (await temporary.exists()) await temporary.delete();
-      } on Object catch (error, stackTrace) {
-        _logError(error, stackTrace);
-      }
-    }
   }
 
   Future<Map<String, dynamic>?> _readPayload(
@@ -581,9 +529,6 @@ class MailCache {
     if (current.difference(fetchedAt) > ttl) return null;
     return payload;
   }
-
-  static String _hash(String value) =>
-      sha256.convert(utf8.encode(value)).toString().substring(0, 16);
 
   static Map<String, dynamic> _folderToJson(MailFolder folder) => {
     'path': folder.path,

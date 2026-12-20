@@ -14,6 +14,9 @@ import '../capabilities/account_scoped_cache.dart';
 import '../capabilities/east8_time.dart';
 import '../capabilities/public_holidays/public_holidays.dart';
 import '../capabilities/text_utils.dart';
+import 'chaoxing/chaoxing_endpoints.dart';
+import 'chaoxing/chaoxing_focus_source.dart';
+import 'chaoxing/chaoxing_models.dart';
 import 'demo_data_service.dart';
 import 'logging/logger.dart';
 import 'auth_service.dart';
@@ -42,6 +45,7 @@ enum HomeFocusKind {
   importantReminder,
   publicHoliday,
   mail,
+  chaoxing,
 }
 
 enum HomeFocusPriority { p0, p1, p2, p3 }
@@ -167,6 +171,8 @@ class HomeFocusService {
     Future<List<PortalNotice>> Function()? noticesLoader,
     Future<MailFocusCandidate?> Function()? mailLoader,
     bool Function()? mailVisible,
+    Future<ChaoxingFocusSnapshot?> Function()? chaoxingLoader,
+    bool Function()? chaoxingVisible,
     PublicHolidayProvider? publicHolidayProvider,
     DateTime Function()? clock,
   }) : _examsLoader =
@@ -186,6 +192,12 @@ class HomeFocusService {
        _mailVisible =
            mailVisible ??
            (() => FeatureEntryVisibility.isVisibleById('feature.mail')),
+       _chaoxingLoader = chaoxingLoader ?? ChaoxingFocusSource.instance.load,
+       _chaoxingVisible =
+           chaoxingVisible ??
+           (() => FeatureEntryVisibility.isVisibleById(
+             ChaoxingEndpoints.featureId,
+           )),
        _publicHolidayProvider = publicHolidayProvider,
        _clock = clock ?? east8Now;
 
@@ -203,6 +215,8 @@ class HomeFocusService {
   final Future<List<PortalNotice>> Function() _noticesLoader;
   final Future<MailFocusCandidate?> Function() _mailLoader;
   final bool Function() _mailVisible;
+  final Future<ChaoxingFocusSnapshot?> Function() _chaoxingLoader;
+  final bool Function() _chaoxingVisible;
   final PublicHolidayProvider? _publicHolidayProvider;
   final DateTime Function() _clock;
 
@@ -248,17 +262,24 @@ class HomeFocusService {
         code: 'home.focus.mail.failed',
         message: '首页邮箱焦点加载失败',
       ),
+      _capture<ChaoxingFocusSnapshot?>(
+        _chaoxingVisible() ? _chaoxingLoader : () async => null,
+        code: 'home.focus.chaoxing.failed',
+        message: '首页学习通焦点加载失败',
+      ),
     ]);
     final focus = results[0] as _FocusLoadResult<_FocusSourceSnapshot>;
     final notices = results[1] as _FocusLoadResult<List<PortalNotice>>;
     final publicHolidays = results[2] as _FocusLoadResult<List<HomeFocusItem>>;
     final mail = results[3] as _FocusLoadResult<MailFocusCandidate?>;
+    final chaoxing = results[4] as _FocusLoadResult<ChaoxingFocusSnapshot?>;
     final mailItem = mail.value == null ? null : _fromMail(mail.value!, now);
     final items = <HomeFocusItem>[
       if (focus.value != null) ...focus.value!.candidates,
       if (notices.value != null) ..._fromNotices(notices.value!, now),
       if (publicHolidays.value != null) ...publicHolidays.value!,
       if (mailItem != null) mailItem,
+      if (chaoxing.value != null) ..._fromChaoxing(chaoxing.value!, now),
     ];
     final unique = _deduplicate(items);
     final capped = _applyTypeCaps(unique);
@@ -731,6 +752,39 @@ class HomeFocusService {
     );
   }
 
+  List<HomeFocusItem> _fromChaoxing(
+    ChaoxingFocusSnapshot snapshot,
+    DateTime now,
+  ) {
+    final nowUtc = east8WallClockToUtcInstant(now);
+    return [
+      for (final candidate in snapshot.items)
+        () {
+          final dueWallClock = east8WallClock(candidate.dueAt);
+          return HomeFocusItem(
+            id: 'chaoxing:${candidate.id}',
+            kind: HomeFocusKind.chaoxing,
+            title: candidate.title,
+            subtitle: candidate.courseName,
+            tertiaryText:
+                '${candidate.isExactTime ? '' : '约 '}${_actionDeadline(dueWallClock, now)} 截止',
+            priority:
+                candidate.dueAt.toUtc().difference(nowUtc) <=
+                        const Duration(hours: 24)
+                    ? HomeFocusPriority.p1
+                    : HomeFocusPriority.p2,
+            eventTime: dueWallClock,
+            createdAt: now,
+            source:
+                candidate.section == ChaoxingSection.exams ? '学习通考试' : '学习通作业',
+            destination: const HomeFocusAppDestination(
+              appId: ChaoxingEndpoints.featureId,
+            ),
+          );
+        }(),
+    ];
+  }
+
   List<HomeFocusItem> _deduplicate(List<HomeFocusItem> items) {
     final result = <HomeFocusItem>[];
     final seenIds = <String>{};
@@ -750,6 +804,7 @@ class HomeFocusService {
   static const _typeCaps = <HomeFocusKind, int>{
     HomeFocusKind.campusNotice: 1,
     HomeFocusKind.mail: 1,
+    HomeFocusKind.chaoxing: 2,
   };
 
   List<HomeFocusItem> _applyTypeCaps(List<HomeFocusItem> items) {

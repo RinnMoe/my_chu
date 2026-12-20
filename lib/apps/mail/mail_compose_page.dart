@@ -4,6 +4,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../../capabilities/file_size_format.dart';
 import '../../services/logging/logger.dart';
 import '../../services/mail/mail_compose.dart';
 import '../../services/mail/mail_config.dart';
@@ -234,9 +235,7 @@ class _MailComposePageState extends State<MailComposePage> {
 
   Future<void> _addAttachment(XFile file) async {
     if (_attachments.length >= MailComposeLimits.maxAttachments) {
-      setState(
-        () => _error = '最多添加 ${MailComposeLimits.maxAttachments} 个附件',
-      );
+      setState(() => _error = '最多添加 ${MailComposeLimits.maxAttachments} 个附件');
       return;
     }
     Uint8List bytes;
@@ -423,7 +422,8 @@ class _MailComposePageState extends State<MailComposePage> {
       enabled: !_sending,
       label: '选择发件人，$sender',
       child: InkWell(
-        onTap: _sending ? null : () => unawaited(_pickSender(sender, addresses)),
+        onTap:
+            _sending ? null : () => unawaited(_pickSender(sender, addresses)),
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 48),
           child: Padding(
@@ -432,7 +432,9 @@ class _MailComposePageState extends State<MailComposePage> {
               children: [
                 Text(
                   '发件人',
-                  style: theme.textTheme.bodyMedium?.copyWith(color: labelColor),
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: labelColor,
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -542,7 +544,7 @@ class _MailComposePageState extends State<MailComposePage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '${_attachments.length} 个附件 · ${formatFileSize(_totalAttachmentBytes).isEmpty ? '0 B' : formatFileSize(_totalAttachmentBytes)} / 15 MB',
+                      '${_attachments.length} 个附件 · ${formatFileSize(_totalAttachmentBytes)} / 15 MB',
                       style: theme.textTheme.labelMedium?.copyWith(
                         color: colors.onSurfaceVariant,
                       ),
@@ -635,8 +637,7 @@ class _MailComposePageState extends State<MailComposePage> {
   }
 
   static String _attachmentLabel(OutgoingAttachment attachment) {
-    final size = formatFileSize(attachment.size);
-    return size.isEmpty ? attachment.name : '${attachment.name}  $size';
+    return '${attachment.name}  ${formatFileSize(attachment.size)}';
   }
 
   static String _formatAddresses(List<MailAddress> addresses) {

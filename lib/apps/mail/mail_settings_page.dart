@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../capabilities/file_size_format.dart';
 import '../../services/logging/logger.dart';
 import '../../services/mail/mail_cache.dart';
 import '../../services/mail/mail_config.dart';
@@ -400,10 +401,7 @@ class _MailAliasDialogState extends State<_MailAliasDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('取消'),
         ),
-        FilledButton(
-          onPressed: _submit,
-          child: Text(_isEditing ? '保存' : '添加'),
-        ),
+        FilledButton(onPressed: _submit, child: Text(_isEditing ? '保存' : '添加')),
       ],
     );
   }

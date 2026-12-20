@@ -15,6 +15,7 @@ import '../apps/information_portal/information_portal_service.dart';
 import '../apps/portal_notices/mobile_campus_notice_service.dart';
 import '../services/portal_identity_service.dart';
 import '../services/auth_service.dart';
+import '../services/chaoxing/chaoxing_session.dart';
 import '../services/credential_sync_service.dart';
 import '../services/home_layout_service.dart';
 import '../services/home_focus_service.dart';
@@ -126,6 +127,7 @@ class _HomePageState extends State<HomePage> with CampusAuthRefresh<HomePage> {
     CredentialSyncService.statusNotifier.addListener(_onCredentialSyncChanged);
     MobileCampusNoticeService.noticesRevision.addListener(_onHomeFocusRevision);
     MailSession.instance.revision.addListener(_onHomeFocusRevision);
+    ChaoxingSession.instance.revision.addListener(_onHomeFocusRevision);
     CampusSettingsService.revision.addListener(_onCampusSettingsChanged);
     TemporalChangeService.revision.addListener(_onTemporalChange);
     RecentScheduleRepository.instance.revision.addListener(
@@ -160,6 +162,7 @@ class _HomePageState extends State<HomePage> with CampusAuthRefresh<HomePage> {
       _onHomeFocusRevision,
     );
     MailSession.instance.revision.removeListener(_onHomeFocusRevision);
+    ChaoxingSession.instance.revision.removeListener(_onHomeFocusRevision);
     CampusSettingsService.revision.removeListener(_onCampusSettingsChanged);
     TemporalChangeService.revision.removeListener(_onTemporalChange);
     RecentScheduleRepository.instance.revision.removeListener(

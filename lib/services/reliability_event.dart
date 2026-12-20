@@ -37,7 +37,9 @@ enum UserOperationId {
   mailSync('mail.sync'),
   mailRead('mail.read'),
   mailAttachment('mail.attachment'),
-  mailSend('mail.send');
+  mailSend('mail.send'),
+  chaoxingSync('chaoxing.sync'),
+  chaoxingDetail('chaoxing.detail');
 
   const UserOperationId(this.key);
 

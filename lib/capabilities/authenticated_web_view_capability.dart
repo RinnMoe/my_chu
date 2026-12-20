@@ -29,6 +29,7 @@ import 'web_view_session_binding.dart';
 import 'web_view_back_handler.dart';
 import 'web_view_bottom_bar.dart';
 import 'web_view_controller_identity.dart';
+import 'web_view_console_privacy.dart';
 import 'web_view_error_view.dart';
 import 'web_view_external_navigation.dart';
 import 'web_view_permission_capability.dart';
@@ -258,31 +259,6 @@ class _AuthenticatedWebViewPageState extends State<AuthenticatedWebViewPage>
     _refreshSessionWhenVisible();
   }
 
-  static final UnmodifiableListView<UserScript> _privacyUserScripts =
-      UnmodifiableListView([
-        UserScript(
-          source: r'''
-(() => {
-  const discard = () => undefined;
-  for (const name of ['log', 'info', 'debug', 'warn', 'error']) {
-    try {
-      Object.defineProperty(console, name, {
-        configurable: false,
-        enumerable: false,
-        writable: false,
-        value: discard,
-      });
-    } catch (_) {
-      try { console[name] = discard; } catch (_) {}
-    }
-  }
-})();
-''',
-          injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
-          forMainFrameOnly: false,
-        ),
-      ]);
-
   /// Builds a document-start seed script when the service policy declares
   /// `sessionStorage` token injection for its SPA.
   UserScript? get _jsonTokenWebViewSeedScript {
@@ -317,7 +293,7 @@ class _AuthenticatedWebViewPageState extends State<AuthenticatedWebViewPage>
     final identityEpoch = _webViewIdentityEpoch;
     final jsonTokenSeedScript = _jsonTokenWebViewSeedScript;
     return UnmodifiableListView<UserScript>([
-      ..._privacyUserScripts,
+      ...WebViewConsolePrivacy.scripts,
       WebViewErrorReporting.script,
       if (_wechat.script case final script?) script,
       if (jsonTokenSeedScript != null) jsonTokenSeedScript,

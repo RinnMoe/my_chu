@@ -6,6 +6,7 @@ import 'package:mychu/widgets/campus_auth_refresh.dart';
 import 'package:flutter/material.dart';
 
 import '../../capabilities/in_app_download/in_app_download.dart';
+import '../../capabilities/file_size_format.dart';
 import '../../services/logging/logger.dart';
 import '../../services/user_error_message.dart';
 import 'tronclass_models.dart';
