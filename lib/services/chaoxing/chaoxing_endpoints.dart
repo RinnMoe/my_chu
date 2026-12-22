@@ -28,6 +28,41 @@ class ChaoxingEndpoints {
     'newversion': 'true',
     'refer': 'https://i.chaoxing.com/',
   });
+  static final Uri librarySeatBase = Uri.https('reserve.chaoxing.com', '/');
+  static final Uri librarySeatFrontPath = Uri.https(
+    'reserve.chaoxing.com',
+    '/front/apps/seatengine/index',
+  );
+  static final Uri librarySeatDataPath = Uri.https(
+    'reserve.chaoxing.com',
+    '/data/apps/seatengine/index',
+  );
+  static final Uri libraryShortReservation = Uri.https(
+    'reserve.chaoxing.com',
+    '/front/apps/seatengine/index',
+    const {'seatId': '4306'},
+  );
+  static final Uri libraryLongReservation = Uri.https(
+    'reserve.chaoxing.com',
+    '/front/apps/seatengine/index',
+    const {'seatId': '4314'},
+  );
+  static const Map<int, String> _librarySeatIdEnc = <int, String>{
+    4306: 'b614b807a049ce8c',
+    4314: '501541cfa57b2551',
+  };
+
+  /// 预约首页只读数据接口；[seatId] 必须是已声明的短约或长约应用。
+  static Uri librarySeatIndex(int seatId) {
+    final seatIdEnc = _librarySeatIdEnc[seatId];
+    if (seatIdEnc == null) {
+      throw ArgumentError.value(seatId, 'seatId');
+    }
+    return Uri.https('reserve.chaoxing.com', '/data/apps/seatengine/index', {
+      'seatId': '$seatId',
+      'seatIdEnc': seatIdEnc,
+    });
+  }
 
   static Uri noticeDetail(String id) => Uri.https(
     'notice.chaoxing.com',
@@ -43,6 +78,19 @@ class ChaoxingEndpoints {
     exams,
     notices,
     Uri.https('mooc1.chaoxing.com', '/'),
+    // 预约页会在首次进入时签发 JSESSIONID/oa_* 等预约域 Cookie；纳入
+    // 清理由宿主在每次打开、切号、退出登录和重新登录前移除旧状态。
+    librarySeatBase,
+  ]);
+
+  /// 清理宿主浏览器学习通 Cookie 时读取的端点清单。
+  ///
+  /// 除登录采集端点外，额外包含预约域页面与数据路径，避免 Android CookieManager
+  /// 按路径匹配时漏清 `/front/...` 或 `/data/...` 等路径限定 Cookie。
+  static final List<Uri> cookieClearUris = List<Uri>.unmodifiable([
+    ...cookieHarvestUris,
+    librarySeatFrontPath,
+    librarySeatDataPath,
   ]);
 
   static const Map<String, List<String>> apiPaths = <String, List<String>>{
@@ -59,6 +107,11 @@ class ChaoxingEndpoints {
     ],
     'notice.chaoxing.com': ['/pc/notice'],
     'i.chaoxing.com': ['/base'],
+    // 仅允许预约首页引导与只读首页数据；submit/cancel 等写接口不进入白名单。
+    'reserve.chaoxing.com': [
+      '/front/apps/seatengine/index',
+      '/data/apps/seatengine/index',
+    ],
   };
 
   /// API HTTP 请求必须匹配声明主机与允许路径前缀。

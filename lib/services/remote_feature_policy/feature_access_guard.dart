@@ -208,8 +208,23 @@ class FeatureAccessGuard {
 class FeatureEntryVisibility {
   FeatureEntryVisibility._();
 
-  static bool isVisible(AppDefinition app) =>
-      FeatureAccessGuard.instance.decideForDefinition(app).isEntryVisible;
+  static List<AppGroupEntry> visibleGroupEntries(AppDefinition group) => [
+    for (final entry in group.groupEntries)
+      if (FeatureAccessGuard.instance
+          .decideForDefinition(entry.app)
+          .isEntryVisible)
+        entry,
+  ];
+
+  static bool isVisible(AppDefinition app) {
+    if (!FeatureAccessGuard.instance.decideForDefinition(app).isEntryVisible) {
+      return false;
+    }
+    if (app.isGroup) {
+      return visibleGroupEntries(app).isNotEmpty;
+    }
+    return true;
+  }
 
   static bool isVisibleById(String id) {
     final app = AppRegistry.publishedById(id);

@@ -105,6 +105,9 @@ class AppMetadata {
     if (iconCodePoint == Icons.event_available_outlined.codePoint) {
       return Icons.event_available_outlined;
     }
+    if (iconCodePoint == Icons.event_seat_outlined.codePoint) {
+      return Icons.event_seat_outlined;
+    }
     if (iconCodePoint == Icons.grade_outlined.codePoint) {
       return Icons.grade_outlined;
     }
@@ -201,15 +204,33 @@ class AppMetadata {
 
 typedef AppOpenAction = Future<bool> Function(BuildContext context);
 
+/// One selectable child entry inside an [AppDefinition.group].
+class AppGroupEntry {
+  final AppDefinition app;
+  final String? label;
+
+  const AppGroupEntry({required this.app, this.label});
+
+  String get displayLabel =>
+      (label != null && label!.trim().isNotEmpty) ? label! : app.metadata.name;
+}
+
 class AppDefinition {
   final AppMetadata metadata;
   final bool requiresCampusAccount;
   final bool retainsGuestShell;
   final WidgetBuilder? pageBuilder;
   final AppOpenAction? openAction;
+  final List<AppGroupEntry> groupEntries;
   final AccountProvider? account;
 
   WidgetBuilder? get builder => pageBuilder;
+
+  bool get isGroup => groupEntries.isNotEmpty;
+
+  List<AppDefinition> get childApps => [
+    for (final entry in groupEntries) entry.app,
+  ];
 
   const AppDefinition({
     required this.metadata,
@@ -218,7 +239,8 @@ class AppDefinition {
     required WidgetBuilder builder,
     this.account,
   }) : pageBuilder = builder,
-       openAction = null;
+       openAction = null,
+       groupEntries = const [];
 
   AppDefinition.action({
     required this.metadata,
@@ -227,11 +249,39 @@ class AppDefinition {
     required AppOpenAction action,
     this.account,
   }) : pageBuilder = null,
-       openAction = action {
+       openAction = action,
+       groupEntries = const [] {
     if (metadata.showInNavigation) {
       throw ArgumentError.value(
         metadata.showInNavigation,
         'metadata.showInNavigation',
+      );
+    }
+  }
+
+  AppDefinition.group({
+    required this.metadata,
+    required List<AppGroupEntry> entries,
+    this.account,
+  }) : requiresCampusAccount = false,
+       retainsGuestShell = false,
+       pageBuilder = null,
+       openAction = null,
+       groupEntries = List<AppGroupEntry>.unmodifiable(entries) {
+    if (metadata.showInNavigation) {
+      throw ArgumentError.value(
+        metadata.showInNavigation,
+        'metadata.showInNavigation',
+      );
+    }
+    if (entries.isEmpty) {
+      throw ArgumentError.value(entries, 'entries', 'must not be empty');
+    }
+    if (entries.any((entry) => entry.app.isGroup)) {
+      throw ArgumentError.value(
+        entries,
+        'entries',
+        'nested groups are not supported',
       );
     }
   }

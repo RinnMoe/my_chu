@@ -3,6 +3,7 @@ import '../apps/academic_affairs/academic_affairs_service.dart';
 import '../apps/academic_affairs/academic_affairs_utils.dart';
 import '../apps/academic_calendar/academic_calendar_models.dart';
 import '../apps/academic_calendar/academic_calendar_service.dart';
+import '../apps/library/library_seat_apps.dart';
 import '../apps/portal_notices/mobile_campus_notice_service.dart';
 import '../apps/portal_notices/portal_notices_models.dart';
 import '../apps/tronclass/tronclass_models.dart';
@@ -17,6 +18,7 @@ import '../capabilities/text_utils.dart';
 import 'chaoxing/chaoxing_endpoints.dart';
 import 'chaoxing/chaoxing_focus_source.dart';
 import 'chaoxing/chaoxing_models.dart';
+import 'chaoxing/library_seat_focus_source.dart';
 import 'demo_data_service.dart';
 import 'logging/logger.dart';
 import 'auth_service.dart';
@@ -48,6 +50,7 @@ enum HomeFocusKind {
   publicHoliday,
   mail,
   chaoxing,
+  librarySeat,
   zhihuishu,
 }
 
@@ -176,6 +179,8 @@ class HomeFocusService {
     bool Function()? mailVisible,
     Future<ChaoxingFocusSnapshot?> Function()? chaoxingLoader,
     bool Function()? chaoxingVisible,
+    Future<LibrarySeatFocusSnapshot?> Function(bool force)? librarySeatLoader,
+    bool Function(ChaoxingLibrarySeatKind kind)? librarySeatVisible,
     Future<ZhihuishuFocusSnapshot?> Function()? zhihuishuLoader,
     bool Function()? zhihuishuVisible,
     PublicHolidayProvider? publicHolidayProvider,
@@ -203,8 +208,15 @@ class HomeFocusService {
            (() => FeatureEntryVisibility.isVisibleById(
              ChaoxingEndpoints.featureId,
            )),
-       _zhihuishuLoader =
-           zhihuishuLoader ?? ZhihuishuFocusSource.instance.load,
+       _librarySeatLoader =
+           librarySeatLoader ??
+           ((force) => LibrarySeatFocusSource.instance.load(force: force)),
+       _librarySeatVisible =
+           librarySeatVisible ??
+           ((kind) =>
+               FeatureEntryVisibility.isVisibleById(librarySeatAppId) &&
+               FeatureEntryVisibility.isVisibleById(kind.featureId)),
+       _zhihuishuLoader = zhihuishuLoader ?? ZhihuishuFocusSource.instance.load,
        _zhihuishuVisible =
            zhihuishuVisible ??
            (() => FeatureEntryVisibility.isVisibleById(
@@ -229,6 +241,9 @@ class HomeFocusService {
   final bool Function() _mailVisible;
   final Future<ChaoxingFocusSnapshot?> Function() _chaoxingLoader;
   final bool Function() _chaoxingVisible;
+  final Future<LibrarySeatFocusSnapshot?> Function(bool force)
+  _librarySeatLoader;
+  final bool Function(ChaoxingLibrarySeatKind kind) _librarySeatVisible;
   final Future<ZhihuishuFocusSnapshot?> Function() _zhihuishuLoader;
   final bool Function() _zhihuishuVisible;
   final PublicHolidayProvider? _publicHolidayProvider;
@@ -281,6 +296,14 @@ class HomeFocusService {
         code: 'home.focus.chaoxing.failed',
         message: '首页学习通焦点加载失败',
       ),
+      _capture<LibrarySeatFocusSnapshot?>(
+        _librarySeatVisible(ChaoxingLibrarySeatKind.short) ||
+                _librarySeatVisible(ChaoxingLibrarySeatKind.long)
+            ? () => _librarySeatLoader(force)
+            : () async => null,
+        code: 'home.focus.library_seat.failed',
+        message: '首页图书馆座位预约焦点加载失败',
+      ),
       _capture<ZhihuishuFocusSnapshot?>(
         _zhihuishuVisible() ? _zhihuishuLoader : () async => null,
         code: 'home.focus.zhihuishu.failed',
@@ -292,7 +315,9 @@ class HomeFocusService {
     final publicHolidays = results[2] as _FocusLoadResult<List<HomeFocusItem>>;
     final mail = results[3] as _FocusLoadResult<MailFocusCandidate?>;
     final chaoxing = results[4] as _FocusLoadResult<ChaoxingFocusSnapshot?>;
-    final zhihuishu = results[5] as _FocusLoadResult<ZhihuishuFocusSnapshot?>;
+    final librarySeat =
+        results[5] as _FocusLoadResult<LibrarySeatFocusSnapshot?>;
+    final zhihuishu = results[6] as _FocusLoadResult<ZhihuishuFocusSnapshot?>;
     final mailItem = mail.value == null ? null : _fromMail(mail.value!, now);
     final items = <HomeFocusItem>[
       if (focus.value != null) ...focus.value!.candidates,
@@ -300,6 +325,8 @@ class HomeFocusService {
       if (publicHolidays.value != null) ...publicHolidays.value!,
       if (mailItem != null) mailItem,
       if (chaoxing.value != null) ..._fromChaoxing(chaoxing.value!, now),
+      if (librarySeat.value != null)
+        ..._fromLibrarySeat(librarySeat.value!, now),
       if (zhihuishu.value != null) ..._fromZhihuishu(zhihuishu.value!, now),
     ];
     final unique = _deduplicate(items);
@@ -806,6 +833,133 @@ class HomeFocusService {
     ];
   }
 
+  List<HomeFocusItem> _fromLibrarySeat(
+    LibrarySeatFocusSnapshot snapshot,
+    DateTime now,
+  ) {
+    final nowUtc = east8WallClockToUtcInstant(now);
+    final items = <HomeFocusItem>[];
+    for (final reservation in snapshot.items) {
+      if (!_librarySeatVisible(reservation.kind)) continue;
+      if (reservation.status == ChaoxingLibrarySeatStatus.unknown) continue;
+      if (!reservation.endAt.isAfter(nowUtc)) continue;
+      final location = [
+        if (reservation.location.isNotEmpty) reservation.location,
+        reservation.seatLabel,
+      ].join(' · ');
+      items.add(
+        HomeFocusItem(
+          id: 'library-seat:${reservation.kind.name}:${reservation.id}',
+          kind: HomeFocusKind.librarySeat,
+          title:
+              '${reservation.kind.label} · '
+              '${reservation.status.labelFor(reservation.kind)}',
+          subtitle: location,
+          tertiaryText: _librarySeatTimeText(reservation, now, nowUtc),
+          priority: _librarySeatPriority(reservation, nowUtc),
+          eventTime: east8WallClock(_librarySeatEventAt(reservation, nowUtc)),
+          createdAt: now,
+          source: reservation.kind.label,
+          destination: HomeFocusAppDestination(
+            appId: reservation.kind.featureId,
+          ),
+        ),
+      );
+    }
+    items.sort(_compare);
+    return items;
+  }
+
+  static HomeFocusPriority _librarySeatPriority(
+    ChaoxingLibrarySeatReservation reservation,
+    DateTime nowUtc,
+  ) {
+    if (reservation.status.isInProgress ||
+        reservation.status == ChaoxingLibrarySeatStatus.frozen) {
+      return HomeFocusPriority.p1;
+    }
+    final startDay = reservation.startDay;
+    final endDay = reservation.endDay;
+    if (reservation.kind == ChaoxingLibrarySeatKind.long &&
+        startDay != null &&
+        endDay != null) {
+      final today = east8WallClock(nowUtc);
+      final todayDate = DateTime(today.year, today.month, today.day);
+      if (!todayDate.isBefore(startDay) && !todayDate.isAfter(endDay)) {
+        return HomeFocusPriority.p1;
+      }
+    }
+    DateTime? next;
+    if (reservation.status.isPending) {
+      if (reservation.startAt.isAfter(nowUtc)) {
+        next = reservation.startAt;
+      } else if (reservation.signInDeadline?.isAfter(nowUtc) == true) {
+        next = reservation.signInDeadline;
+      }
+    }
+    next ??=
+        reservation.startAt.isAfter(nowUtc)
+            ? reservation.startAt
+            : reservation.endAt;
+    return next.difference(nowUtc) <= const Duration(hours: 24)
+        ? HomeFocusPriority.p1
+        : HomeFocusPriority.p2;
+  }
+
+  static DateTime _librarySeatEventAt(
+    ChaoxingLibrarySeatReservation reservation,
+    DateTime nowUtc,
+  ) {
+    if (reservation.status.isPending) {
+      if (reservation.startAt.isAfter(nowUtc)) return reservation.startAt;
+      final deadline = reservation.signInDeadline;
+      if (deadline != null && deadline.isAfter(nowUtc)) return deadline;
+    }
+    return reservation.endAt;
+  }
+
+  static String _librarySeatTimeText(
+    ChaoxingLibrarySeatReservation reservation,
+    DateTime now,
+    DateTime nowUtc,
+  ) {
+    final deadline = reservation.signInDeadline;
+    final deadlineText =
+        reservation.status.isPending &&
+                deadline != null &&
+                deadline.isAfter(nowUtc)
+            ? '${_actionDeadline(east8WallClock(deadline), now)} 前签到'
+            : null;
+    final startDay = reservation.startDay;
+    final endDay = reservation.endDay;
+    if (reservation.kind == ChaoxingLibrarySeatKind.long &&
+        startDay != null &&
+        endDay != null) {
+      final range =
+          '${_librarySeatDateLabel(startDay, now)}–'
+          '${_librarySeatDateLabel(endDay, now)}';
+      return deadlineText == null ? range : '$range · $deadlineText';
+    }
+    final startWall = east8WallClock(reservation.startAt);
+    final endWall = east8WallClock(reservation.endAt);
+    final sameDay =
+        startWall.year == endWall.year &&
+        startWall.month == endWall.month &&
+        startWall.day == endWall.day;
+    final range =
+        sameDay
+            ? '${_actionDeadline(startWall, now, includeTime: false)} '
+                '${_timeLabel(startWall)}–${_timeLabel(endWall)}'
+            : '${_actionDeadline(startWall, now)}–'
+                '${_actionDeadline(endWall, now)}';
+    return deadlineText == null ? range : '$range · $deadlineText';
+  }
+
+  static String _librarySeatDateLabel(DateTime date, DateTime now) {
+    final prefix = date.year == now.year ? '' : '${date.year}年';
+    return '$prefix${date.month}月${date.day}日';
+  }
+
   List<HomeFocusItem> _fromZhihuishu(
     ZhihuishuFocusSnapshot snapshot,
     DateTime now,
@@ -857,6 +1011,7 @@ class HomeFocusService {
     HomeFocusKind.campusNotice: 1,
     HomeFocusKind.mail: 1,
     HomeFocusKind.chaoxing: 2,
+    HomeFocusKind.librarySeat: 2,
     HomeFocusKind.zhihuishu: 2,
   };
 

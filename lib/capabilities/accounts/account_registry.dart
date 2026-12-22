@@ -24,9 +24,13 @@ class AccountRegistry {
     bool Function(AppDefinition)? isAppVisible,
   }) : _hostProviders = List<AccountProvider>.unmodifiable(hostProviders),
        _featureEntries = List<_FeatureAccountEntry>.unmodifiable([
-         for (final app in apps)
+         for (final app in apps) ...[
            if (app.account != null)
              _FeatureAccountEntry(app: app, provider: app.account!),
+           for (final child in app.childApps)
+             if (child.account != null)
+               _FeatureAccountEntry(app: child, provider: child.account!),
+         ],
        ]),
        _isAppVisible = isAppVisible ?? FeatureEntryVisibility.isVisible {
     _validateUniqueIds();

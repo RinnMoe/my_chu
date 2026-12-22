@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html;
 
+import '../../capabilities/east8_time.dart';
 import 'chaoxing_endpoints.dart';
 import 'chaoxing_models.dart';
 
@@ -308,6 +309,109 @@ class ChaoxingParser {
     );
   }
 
+  static List<ChaoxingLibrarySeatReservation> librarySeatReservations(
+    String body, {
+    required ChaoxingLibrarySeatKind kind,
+  }) {
+    final root = _jsonObject(body);
+    if (root['success'] != true) {
+      final message = _text(root['msg'] ?? root['message']);
+      if (message.contains('未登录') || message.contains('登录')) {
+        throw const ChaoxingException(ChaoxingFailure.authentication);
+      }
+      throw invalid;
+    }
+    final payload = root['data'];
+    if (payload is! Map) throw invalid;
+    final config = payload['seatConfig'];
+    if (config is! Map ||
+        _id(config['id']) != '${kind.seatId}' ||
+        _int(config['appType']) != kind.appType) {
+      throw invalid;
+    }
+    final rows = payload['curReserves'];
+    if (rows is! List) throw invalid;
+    final useSeatAlias = payload['showSeatNumAlias'] == true;
+    final reservations = <ChaoxingLibrarySeatReservation>[];
+    for (final row in rows) {
+      if (row is! Map) throw invalid;
+      final id = _id(row['id']);
+      if (id.isEmpty || _id(row['seatId']) != '${kind.seatId}') {
+        throw invalid;
+      }
+      final seatNum = _text(row['seatNum']);
+      final seatAlias = _text(row['seatAlias']);
+      final seatLabel =
+          useSeatAlias && seatAlias.isNotEmpty
+              ? seatAlias
+              : seatNum.isNotEmpty
+              ? '$seatNum号'
+              : '';
+      if (seatLabel.isEmpty) throw invalid;
+      final location = [
+        _text(row['firstLevelName']),
+        _text(row['secondLevelName']),
+        _text(row['thirdLevelName']),
+      ].where((value) => value.isNotEmpty).join('·');
+      if (location.isEmpty) throw invalid;
+
+      DateTime? startDay;
+      DateTime? endDay;
+      if (kind == ChaoxingLibrarySeatKind.long) {
+        startDay = _dateOnly(row['startDay']);
+        endDay = _dateOnly(row['endDay']);
+        if (startDay == null || endDay == null || endDay.isBefore(startDay)) {
+          throw invalid;
+        }
+      }
+      final startAt =
+          timestamp(row['startTime']?.toString()) ??
+          (startDay == null ? null : east8WallClockToUtcInstant(startDay));
+      final endAt =
+          timestamp(row['endTime']?.toString()) ??
+          (endDay == null
+              ? null
+              : east8WallClockToUtcInstant(
+                DateTime(endDay.year, endDay.month, endDay.day + 1),
+              ).subtract(const Duration(microseconds: 1)));
+      if (startAt == null || endAt == null || !endAt.isAfter(startAt)) {
+        throw invalid;
+      }
+      reservations.add(
+        ChaoxingLibrarySeatReservation(
+          id: id,
+          kind: kind,
+          status: _librarySeatStatus(row),
+          location: location,
+          seatLabel: seatLabel,
+          startAt: startAt,
+          endAt: endAt,
+          startDay: startDay,
+          endDay: endDay,
+          signInDeadline: timestamp(row['expireTime']?.toString()),
+        ),
+      );
+    }
+    return List<ChaoxingLibrarySeatReservation>.unmodifiable(reservations);
+  }
+
+  static ChaoxingLibrarySeatStatus _librarySeatStatus(Map row) {
+    if (row['specialSignBack'] == true || _int(row['specialSignBack']) == 1) {
+      return ChaoxingLibrarySeatStatus.frozen;
+    }
+    final status = _int(row['status']);
+    if (status == 0 && _int(row['aprvStatusTypeId']) == 1) {
+      return ChaoxingLibrarySeatStatus.approvalPending;
+    }
+    return switch (status) {
+      0 || 9 => ChaoxingLibrarySeatStatus.pending,
+      1 => ChaoxingLibrarySeatStatus.inUse,
+      3 => ChaoxingLibrarySeatStatus.away,
+      5 => ChaoxingLibrarySeatStatus.supervised,
+      _ => ChaoxingLibrarySeatStatus.unknown,
+    };
+  }
+
   static String _noticeTitle(Map row) {
     var title = _text(row['title']);
     if (title.isNotEmpty) return title;
@@ -422,6 +526,25 @@ class ChaoxingParser {
   static String _id(Object? value) {
     final text = value?.toString() ?? '';
     return RegExp(r'^\d+$').hasMatch(text) ? text : '';
+  }
+
+  static int? _int(Object? value) {
+    if (value is num) return value.toInt();
+    return int.tryParse(value?.toString() ?? '');
+  }
+
+  static DateTime? _dateOnly(Object? value) {
+    final text = value?.toString().trim() ?? '';
+    final match = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(text);
+    if (match == null) return null;
+    final year = int.parse(match.group(1)!);
+    final month = int.parse(match.group(2)!);
+    final day = int.parse(match.group(3)!);
+    final utc = DateTime.utc(year, month, day);
+    if (utc.year != year || utc.month != month || utc.day != day) {
+      return null;
+    }
+    return DateTime(year, month, day);
   }
 
   static String _text(Object? value) =>

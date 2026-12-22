@@ -385,6 +385,7 @@ class _FocusRow extends StatelessWidget {
       HomeFocusKind.importantReminder => Icons.notifications_active_outlined,
       HomeFocusKind.publicHoliday => Icons.event_note_outlined,
       HomeFocusKind.mail => Icons.mail_outline,
+      HomeFocusKind.librarySeat => Icons.event_seat_outlined,
       HomeFocusKind.zhihuishu => Icons.park_outlined,
       HomeFocusKind.chaoxing => Icons.auto_stories_outlined,
     };

@@ -5,10 +5,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../capabilities/academic_schedule/academic_schedule_capability.dart';
+import '../pages/app_sheet.dart';
 import '../services/remote_feature_policy/feature_access_guard.dart';
 import '../widgets/campus_auth_boundary.dart';
 import '../widgets/beta_feature_notice.dart';
 import '../widgets/feature_access_notice.dart';
+import '../widgets/feature_group_dialog.dart';
 import '../services/navigation_layout_service.dart';
 import '../services/root_navigation_service.dart';
 import '../services/usage_analytics_service.dart';
@@ -48,62 +50,115 @@ Future<void> openAppDefinition(
   AppDefinition plugin, {
   WidgetBuilder? pageBuilder,
 }) async {
-  if (!AppService.isVisibleInCurrentMode(plugin)) return;
-  if (!context.mounted) return;
+  await _openAppDefinition(context, plugin, pageBuilder: pageBuilder);
+}
+
+Future<bool> _openAppDefinition(
+  BuildContext context,
+  AppDefinition plugin, {
+  WidgetBuilder? pageBuilder,
+  bool checkParentGroup = true,
+}) async {
+  if (!AppService.isVisibleInCurrentMode(plugin)) return false;
+  if (!context.mounted) return false;
+
+  if (checkParentGroup && !plugin.isGroup) {
+    final parentGroup = AppRegistry.parentGroupOf(plugin.metadata.id);
+    if (parentGroup != null) {
+      if (!AppService.isVisibleInCurrentMode(parentGroup)) return false;
+      final parentDecision = await FeatureAccessGuard.instance.decideForEntry(
+        parentGroup,
+      );
+      if (!context.mounted) return false;
+      if (!parentDecision.canLaunch) {
+        await showFeatureUnavailableNotice(context, parentDecision);
+        return false;
+      }
+    }
+  }
 
   final decision = await FeatureAccessGuard.instance.decideForEntry(plugin);
-  if (!context.mounted) return;
+  if (!context.mounted) return false;
   if (!decision.canLaunch) {
     await showFeatureUnavailableNotice(context, decision);
-    return;
+    return false;
   }
   if (plugin.metadata.isBeta &&
       !await acknowledgeBetaFeature(context, plugin.metadata)) {
-    return;
+    return false;
   }
-  if (!context.mounted) return;
+  if (!context.mounted) return false;
+
+  if (plugin.isGroup) {
+    final visibleEntries = FeatureEntryVisibility.visibleGroupEntries(plugin);
+    if (visibleEntries.isEmpty) return false;
+
+    AppDefinition? selected;
+    if (visibleEntries.length == 1) {
+      selected = visibleEntries.single.app;
+    } else {
+      selected = await showFeatureGroupDialog(
+        context,
+        groupMetadata: plugin.metadata,
+        entries: visibleEntries,
+        onLongPress: (dialogContext, child) {
+          unawaited(showAppDetailSheet(dialogContext, child));
+        },
+      );
+    }
+    if (selected == null || !context.mounted) return false;
+    final launched = await _openAppDefinition(
+      context,
+      selected,
+      checkParentGroup: false,
+    );
+    if (launched) {
+      _recordAppUsage(plugin);
+    }
+    return launched;
+  }
 
   final action = plugin.openAction;
   if (action != null) {
     if (plugin.requiresCampusAccount &&
         await AuthService.getCurrentAccount() == null) {
-      if (!context.mounted || !await HostLogin.open(context)) return;
-      if (!context.mounted) return;
+      if (!context.mounted || !await HostLogin.open(context)) return false;
+      if (!context.mounted) return false;
     }
-    if (!context.mounted) return;
+    if (!context.mounted) return false;
     // Login can outlive the initial decision while a foreground refresh applies.
     final executionDecision = FeatureAccessGuard.instance.decideForDefinition(
       plugin,
     );
     if (!executionDecision.canLaunch) {
       await showFeatureUnavailableNotice(context, executionDecision);
-      return;
+      return false;
     }
     var opened = false;
     try {
       opened = await action(context);
     } on Object catch (diagnosticError, diagnosticStack) {
       AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
-      return;
+      return false;
     }
-    if (!opened) return;
+    if (!opened) return false;
     _recordAppUsage(plugin);
     UsageAnalyticsService.recordFeatureOpened(plugin.metadata.id);
-    return;
+    return true;
   }
 
   final builder = pageBuilder ?? plugin.pageBuilder;
-  if (builder == null) return;
+  if (builder == null) return false;
 
   // 已作为根底栏页面存在的应用直接切换，不再 Push 第二份页面。
   if (plugin.metadata.showInNavigation) {
     final layout = await NavigationLayoutService.read();
-    if (!context.mounted) return;
+    if (!context.mounted) return false;
     if (layout.order.contains(plugin.metadata.id)) {
       RootNavigationService.selectTab(plugin.metadata.id);
       Navigator.of(context).popUntil((route) => route.isFirst);
       _recordAppUsage(plugin);
-      return;
+      return true;
     }
   }
 
@@ -116,7 +171,7 @@ Future<void> openAppDefinition(
     if (!alreadyVisible) {
       UsageAnalyticsService.recordFeatureOpened(plugin.metadata.id);
     }
-    return;
+    return true;
   }
 
   unawaited(
@@ -143,6 +198,7 @@ Future<void> openAppDefinition(
   );
   _recordAppUsage(plugin);
   UsageAnalyticsService.recordFeatureOpened(plugin.metadata.id);
+  return true;
 }
 
 void _recordAppUsage(AppDefinition plugin) {

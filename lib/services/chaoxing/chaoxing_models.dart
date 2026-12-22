@@ -4,6 +4,98 @@ import '../failure_details.dart';
 
 enum ChaoxingSection { courses, assignments, exams, notices }
 
+enum ChaoxingLibrarySeatKind {
+  short(
+    featureId: 'feature.library.seat.short',
+    label: '图书馆短约',
+    seatId: 4306,
+    appType: 0,
+  ),
+  long(
+    featureId: 'feature.library.seat.long',
+    label: '图书馆长约',
+    seatId: 4314,
+    appType: 1,
+  );
+
+  const ChaoxingLibrarySeatKind({
+    required this.featureId,
+    required this.label,
+    required this.seatId,
+    required this.appType,
+  });
+
+  final String featureId;
+  final String label;
+  final int seatId;
+  final int appType;
+}
+
+enum ChaoxingLibrarySeatStatus {
+  pending,
+  approvalPending,
+  inUse,
+  away,
+  supervised,
+  frozen,
+  unknown,
+}
+
+extension ChaoxingLibrarySeatStatusSemantics on ChaoxingLibrarySeatStatus {
+  String labelFor(ChaoxingLibrarySeatKind kind) => switch (this) {
+    ChaoxingLibrarySeatStatus.pending =>
+      kind == ChaoxingLibrarySeatKind.short ? '待履约' : '已预约',
+    ChaoxingLibrarySeatStatus.approvalPending => '待审批',
+    ChaoxingLibrarySeatStatus.inUse => '使用中',
+    ChaoxingLibrarySeatStatus.away => '暂离中',
+    ChaoxingLibrarySeatStatus.supervised => '被监督中',
+    ChaoxingLibrarySeatStatus.frozen => '已冻结',
+    ChaoxingLibrarySeatStatus.unknown => '未知状态',
+  };
+
+  bool get isPending =>
+      this == ChaoxingLibrarySeatStatus.pending ||
+      this == ChaoxingLibrarySeatStatus.approvalPending;
+
+  bool get isInProgress =>
+      this == ChaoxingLibrarySeatStatus.inUse ||
+      this == ChaoxingLibrarySeatStatus.away ||
+      this == ChaoxingLibrarySeatStatus.supervised;
+}
+
+@immutable
+class ChaoxingLibrarySeatReservation {
+  const ChaoxingLibrarySeatReservation({
+    required this.id,
+    required this.kind,
+    required this.status,
+    required this.location,
+    required this.seatLabel,
+    required this.startAt,
+    required this.endAt,
+    this.startDay,
+    this.endDay,
+    this.signInDeadline,
+  });
+
+  final String id;
+  final ChaoxingLibrarySeatKind kind;
+  final ChaoxingLibrarySeatStatus status;
+  final String location;
+  final String seatLabel;
+
+  /// 预约开始/结束的绝对时刻（UTC）。
+  final DateTime startAt;
+  final DateTime endAt;
+
+  /// 长约展示与有效性判断使用的东八区墙钟日期。
+  final DateTime? startDay;
+  final DateTime? endDay;
+
+  /// 签到截止的绝对时刻（UTC）；未知时为 null。
+  final DateTime? signInDeadline;
+}
+
 enum ChaoxingTimeQuality { exact, estimated, unknown }
 
 enum ChaoxingTaskStatus {

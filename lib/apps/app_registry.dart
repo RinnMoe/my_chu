@@ -23,6 +23,7 @@ import 'computer_clinic/computer_clinic_app.dart';
 import 'experiment_course_selection/experiment_course_selection_app.dart';
 import 'fitness_test/fitness_test_app.dart';
 import 'library/library_app.dart';
+import 'library/library_seat_apps.dart';
 import 'mail/mail_app.dart';
 import 'parcel_identity_code/parcel_identity_code_app.dart';
 import 'portal_notices/portal_notices_app.dart';
@@ -60,6 +61,7 @@ class AppRegistry {
     courseSpaceApp,
     commuterBusApp,
     libraryApp,
+    librarySeatApp,
     mailApp,
     chaoxingApp,
     academicWebApp,
@@ -88,9 +90,29 @@ class AppRegistry {
     aiAssistantApp,
   ];
 
-  static AppDefinition? builtInById(String id) {
+  /// All built-in definitions including child apps registered inside groups.
+  static Iterable<AppDefinition> get allBuiltIns sync* {
     for (final plugin in builtIns) {
+      yield plugin;
+      for (final entry in plugin.groupEntries) {
+        yield entry.app;
+      }
+    }
+  }
+
+  static AppDefinition? builtInById(String id) {
+    for (final plugin in allBuiltIns) {
       if (plugin.metadata.id == id) return plugin;
+    }
+    return null;
+  }
+
+  static AppDefinition? parentGroupOf(String id) {
+    for (final plugin in builtIns) {
+      if (!plugin.isGroup) continue;
+      for (final entry in plugin.groupEntries) {
+        if (entry.app.metadata.id == id) return plugin;
+      }
     }
     return null;
   }

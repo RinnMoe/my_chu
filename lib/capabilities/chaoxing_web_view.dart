@@ -136,6 +136,7 @@ class ChaoxingWebViewCapability {
     bool? useHybridComposition,
     List<UserScript>? initialUserScripts,
     String? onLoadStopScript,
+    VoidCallback? onClosed,
     ChaoxingSession? session,
   }) {
     _validateWebViewUri(url);
@@ -149,6 +150,7 @@ class ChaoxingWebViewCapability {
       useHybridComposition: useHybridComposition,
       initialUserScripts: initialUserScripts,
       onLoadStopScript: onLoadStopScript,
+      onClosed: onClosed,
     );
   }
 
@@ -244,7 +246,8 @@ class ChaoxingWebViewCapability {
 
   static Future<void> clearBrowserCookies() async {
     await WebViewCookieCoordinator.transaction((tx) async {
-      for (final uri in ChaoxingEndpoints.cookieHarvestUris) {
+      final deleted = <String>{};
+      for (final uri in ChaoxingEndpoints.cookieClearUris) {
         List<WebViewCookieValue> cookies;
         try {
           cookies = await tx.readCookies(uri);
@@ -253,6 +256,9 @@ class ChaoxingWebViewCapability {
           continue;
         }
         for (final cookie in cookies) {
+          final key =
+              '${cookie.domain.toLowerCase()}|${cookie.path}|${cookie.name}';
+          if (!deleted.add(key)) continue;
           try {
             await tx.deleteCookie(uri, cookie);
           } catch (error, stackTrace) {
@@ -281,6 +287,7 @@ class ChaoxingWebViewPage extends StatefulWidget {
     this.useHybridComposition,
     this.initialUserScripts,
     this.onLoadStopScript,
+    this.onClosed,
     this.popOnUnavailable = false,
   });
 
@@ -292,6 +299,7 @@ class ChaoxingWebViewPage extends StatefulWidget {
   final bool? useHybridComposition;
   final List<UserScript>? initialUserScripts;
   final String? onLoadStopScript;
+  final VoidCallback? onClosed;
   final bool popOnUnavailable;
 
   @override
@@ -324,6 +332,10 @@ class _ChaoxingWebViewPageState extends State<ChaoxingWebViewPage> {
 
   @override
   void dispose() {
+    final onClosed = widget.onClosed;
+    if (onClosed != null) {
+      scheduleMicrotask(onClosed);
+    }
     _prepareGeneration++;
     _session.state.removeListener(_onSessionStateChanged);
     super.dispose();

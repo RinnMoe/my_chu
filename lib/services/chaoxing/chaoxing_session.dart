@@ -107,6 +107,10 @@ class ChaoxingSession {
         'Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36',
     'X-Requested-With': 'XMLHttpRequest',
   };
+  static const _librarySeatHeaders = <String, String>{
+    ..._mobileHeaders,
+    'Accept': 'application/json, text/javascript, */*; q=0.01',
+  };
 
   final ValueNotifier<ChaoxingSessionState> state = ValueNotifier(
     ChaoxingSessionState.initial,
@@ -428,6 +432,172 @@ class ChaoxingSession {
       throw const ChaoxingException(ChaoxingFailure.notSignedIn);
     }
     return ChaoxingParser.noticeDetail(response.body);
+  }
+
+  /// 读取短约/长约首页的当前预约；预约域 Cookie 只在本会话内维护。
+  Future<List<ChaoxingLibrarySeatReservation>> loadLibrarySeatReservations(
+    ChaoxingLibrarySeatKind kind,
+  ) async {
+    await initialize();
+    await _requirePrivacyAccepted();
+    final stored = _stored;
+    if (stored == null) {
+      throw const ChaoxingException(ChaoxingFailure.notSignedIn);
+    }
+    final uid = stored.uid;
+    final epoch = _epoch;
+    final targetUri = ChaoxingEndpoints.librarySeatIndex(kind.seatId);
+    if (!_hasLibrarySeatSession(
+      stored.cookies,
+      targetUri: targetUri,
+      uid: uid,
+    )) {
+      await _bootstrapLibrarySeat(kind: kind, epoch: epoch, uid: uid);
+    }
+    try {
+      return await _fetchLibrarySeatReservations(kind, epoch: epoch, uid: uid);
+    } on ChaoxingException catch (error) {
+      if (error.kind != ChaoxingFailure.authentication) rethrow;
+      await _bootstrapLibrarySeat(kind: kind, epoch: epoch, uid: uid);
+      return _fetchLibrarySeatReservations(kind, epoch: epoch, uid: uid);
+    }
+  }
+
+  bool _hasLibrarySeatSession(
+    List<ChaoxingCookie> cookies, {
+    required Uri targetUri,
+    required String uid,
+  }) {
+    final now = _clock().toUtc();
+    bool has(String name, {String? value}) => cookies.any(
+      (cookie) =>
+          cookie.name == name &&
+          (value == null || cookie.value == value) &&
+          cookie.matches(targetUri, now),
+    );
+    return has('JSESSIONID') && has('oa_uid', value: uid) && has('oa_enc');
+  }
+
+  Future<void> _bootstrapLibrarySeat({
+    required ChaoxingLibrarySeatKind kind,
+    required int epoch,
+    required String uid,
+  }) async {
+    final targetUri = ChaoxingEndpoints.librarySeatIndex(kind.seatId);
+    var uri =
+        kind == ChaoxingLibrarySeatKind.short
+            ? ChaoxingEndpoints.libraryShortReservation
+            : ChaoxingEndpoints.libraryLongReservation;
+    for (var hop = 0; hop < 3; hop++) {
+      final cookies = _stored?.cookies;
+      if (cookies == null || !_isCurrentOwner(epoch, uid)) {
+        throw const ChaoxingException(ChaoxingFailure.notSignedIn);
+      }
+      final response = await _send(
+        'GET',
+        uri,
+        cookies,
+        now: _clock(),
+        extraHeaders: _librarySeatHeaders,
+      );
+      if (!_isCurrentOwner(epoch, uid)) {
+        throw const ChaoxingException(ChaoxingFailure.notSignedIn);
+      }
+      await _commitResponseCookies(
+        epoch: epoch,
+        uid: uid,
+        requestUri: uri,
+        headers: response.setCookieHeaders,
+      );
+      if (!_isCurrentOwner(epoch, uid)) {
+        throw const ChaoxingException(ChaoxingFailure.notSignedIn);
+      }
+      if (_hasLibrarySeatSession(
+        _stored?.cookies ?? const [],
+        targetUri: targetUri,
+        uid: uid,
+      )) {
+        return;
+      }
+      final location = response.location;
+      if (response.statusCode >= 300 &&
+          response.statusCode < 400 &&
+          location != null &&
+          location.isNotEmpty) {
+        final next = uri.resolve(location);
+        final lowerPath = next.path.toLowerCase();
+        if (next.host.toLowerCase().contains('passport2') ||
+            lowerPath.contains('/login')) {
+          throw const ChaoxingException(ChaoxingFailure.authentication);
+        }
+        if (!ChaoxingEndpoints.allowsApiUri(next)) {
+          throw const ChaoxingException(ChaoxingFailure.invalidResponse);
+        }
+        uri = next;
+        continue;
+      }
+      ChaoxingParser.checkResponse(
+        response.statusCode,
+        response.body,
+        location: response.location,
+      );
+      if (_hasLibrarySeatSession(
+        _stored?.cookies ?? const [],
+        targetUri: targetUri,
+        uid: uid,
+      )) {
+        return;
+      }
+      throw const ChaoxingException(ChaoxingFailure.authentication);
+    }
+    if (!_hasLibrarySeatSession(
+      _stored?.cookies ?? const [],
+      targetUri: targetUri,
+      uid: uid,
+    )) {
+      throw const ChaoxingException(ChaoxingFailure.authentication);
+    }
+  }
+
+  Future<List<ChaoxingLibrarySeatReservation>> _fetchLibrarySeatReservations(
+    ChaoxingLibrarySeatKind kind, {
+    required int epoch,
+    required String uid,
+  }) async {
+    final cookies = _stored?.cookies;
+    if (cookies == null || !_isCurrentOwner(epoch, uid)) {
+      throw const ChaoxingException(ChaoxingFailure.notSignedIn);
+    }
+    final uri = ChaoxingEndpoints.librarySeatIndex(kind.seatId);
+    final response = await _send(
+      'GET',
+      uri,
+      cookies,
+      now: _clock(),
+      extraHeaders: _librarySeatHeaders,
+    );
+    if (!_isCurrentOwner(epoch, uid)) {
+      throw const ChaoxingException(ChaoxingFailure.notSignedIn);
+    }
+    ChaoxingParser.checkResponse(
+      response.statusCode,
+      response.body,
+      location: response.location,
+    );
+    final reservations = ChaoxingParser.librarySeatReservations(
+      response.body,
+      kind: kind,
+    );
+    await _commitResponseCookies(
+      epoch: epoch,
+      uid: uid,
+      requestUri: uri,
+      headers: response.setCookieHeaders,
+    );
+    if (!_isCurrentOwner(epoch, uid)) {
+      throw const ChaoxingException(ChaoxingFailure.notSignedIn);
+    }
+    return reservations;
   }
 
   /// 仅由宿主 WebView 能力在播种受限详情页时读取当前会话 Cookie。
