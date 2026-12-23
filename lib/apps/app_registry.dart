@@ -35,6 +35,7 @@ import 'tronclass/tronclass_app.dart';
 import 'tronclass_mobile/tronclass_mobile_app.dart';
 import 'tronclass_rollcall/tronclass_rollcall_app.dart';
 import 'trusted_docs/trusted_docs_app.dart';
+import 'weishui_bus/weishui_bus_app.dart';
 import 'xuexin/xuexin_app.dart';
 import 'zhihuishu/zhihuishu_app.dart';
 
@@ -87,6 +88,7 @@ class AppRegistry {
     dormElectricityApp,
     computerClinicApp,
     chuxiaomaiApp,
+    weishuiBusApp,
     aiAssistantApp,
   ];
 

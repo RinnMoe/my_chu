@@ -117,6 +117,7 @@ flutter:
     - assets/data/public_holidays/2027.json
     - assets/models/ddddocr/
     - assets/charging_pile/charging_pile_catalog.json
+    - assets/weishui_bus/schedules.json
     - assets/dorm_electricity/changan_tree.json
     - assets/dorm_electricity/changan.json
     - assets/dorm_electricity/LICENSE
