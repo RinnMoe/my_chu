@@ -1,4 +1,5 @@
 import 'widgets/adaptive_feedback.dart';
+import 'widgets/debug_watermark_overlay.dart';
 import 'services/logging/runtime_error_reporter.dart';
 import 'services/host_auth_state.dart';
 import 'services/auth_service.dart';
@@ -210,7 +211,9 @@ class MyApp extends StatelessWidget {
         final theme = Theme.of(context);
         return AnnotatedRegion<SystemUiOverlayStyle>(
           value: appSystemUiOverlayStyleForTheme(theme),
-          child: ScaffoldMessenger(child: child ?? const SizedBox.shrink()),
+          child: DebugWatermarkOverlay(
+            child: ScaffoldMessenger(child: child ?? const SizedBox.shrink()),
+          ),
         );
       },
       themeMode: preferences.mode.materialThemeMode,

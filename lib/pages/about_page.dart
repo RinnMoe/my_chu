@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -9,6 +10,7 @@ import '../capabilities/typed/cmp_navigation_bridge.dart';
 import '../data/developers_catalog.dart';
 import '../models/developers_catalog.dart';
 import '../services/app_remote_services_service.dart';
+import '../services/development_mode_service.dart';
 import '../services/logging/logger.dart';
 import '../widgets/adaptive_settings.dart';
 import '../widgets/diagnostics_entries.dart';
@@ -339,27 +341,28 @@ class _AboutPageState extends State<AboutPage> {
         ]),
         _section(context, '修复', [
           const DiagnosticsEntries(),
-          DevOnly(
-            child: Column(
+          if (!kReleaseMode)
+            Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 const Divider(height: 1, indent: 16, endIndent: 16),
                 ListTile(
                   leading: const Icon(Icons.build_outlined),
                   title: const Text('开发者工具'),
-                  trailing: const Row(
+                  trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      DevBadge(),
-                      SizedBox(width: 8),
-                      Icon(Icons.chevron_right),
+                      if (DevelopmentModeService.isDev) ...[
+                        const DevBadge(),
+                        const SizedBox(width: 8),
+                      ],
+                      const Icon(Icons.chevron_right),
                     ],
                   ),
                   onTap: _openDeveloperTools,
                 ),
               ],
             ),
-          ),
         ]),
       ],
     );
