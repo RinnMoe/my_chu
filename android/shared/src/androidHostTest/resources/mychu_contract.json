@@ -389,6 +389,103 @@
       "kind": "malformed_response"
     }
   ],
+  "instant": [
+    {
+      "id": "epoch.ms.activity",
+      "raw": 1797138000000,
+      "epochMillis": 1797138000000
+    },
+    {
+      "id": "epoch.ms.zero",
+      "raw": 0,
+      "epochMillis": 0
+    },
+    {
+      "id": "epoch.seconds.rejected",
+      "raw": 1797138000,
+      "epochMillis": null
+    },
+    {
+      "id": "epoch.ms.string",
+      "raw": "1797138000000",
+      "epochMillis": 1797138000000
+    },
+    {
+      "id": "iso.z",
+      "raw": "2026-11-20T14:30:00Z",
+      "epochMillis": 1795185000000
+    },
+    {
+      "id": "iso.offset.plus8",
+      "raw": "2026-11-20T14:30:00+08:00",
+      "epochMillis": 1795156200000
+    },
+    {
+      "id": "iso.offset.plus9",
+      "raw": "2026-11-20T14:30:00+09:00",
+      "epochMillis": 1795152600000
+    },
+    {
+      "id": "iso.offset.minus5",
+      "raw": "2026-11-20T14:30:00-05:00",
+      "epochMillis": 1795203000000
+    },
+    {
+      "id": "iso.offset.noColon",
+      "raw": "2026-11-20T14:30:00.250+0800",
+      "epochMillis": 1795156200250
+    },
+    {
+      "id": "naive.space",
+      "raw": "2026-11-20 14:30:00",
+      "epochMillis": 1795156200000
+    },
+    {
+      "id": "naive.t",
+      "raw": "2026-11-20T14:30:00",
+      "epochMillis": 1795156200000
+    },
+    {
+      "id": "date.only",
+      "raw": "2026-11-20",
+      "epochMillis": 1795104000000
+    },
+    {
+      "id": "cross.day.start",
+      "raw": 1797185400000,
+      "epochMillis": 1797185400000
+    },
+    {
+      "id": "cross.day.end",
+      "raw": 1797220800000,
+      "epochMillis": 1797220800000
+    },
+    {
+      "id": "invalid.calendar",
+      "raw": "2026-02-30 10:00:00",
+      "epochMillis": null
+    },
+    {
+      "id": "invalid.time",
+      "raw": "2026-11-20 25:61:00",
+      "epochMillis": null
+    },
+    {
+      "id": "invalid.garbage",
+      "raw": "暂无",
+      "epochMillis": null
+    },
+    {
+      "id": "empty.string",
+      "raw": "",
+      "epochMillis": null
+    },
+    {
+      "id": "null.value",
+      "raw": null,
+      "epochMillis": null
+    }
+  ],
   "productionHolidayYears": [
     2024,
     2025,

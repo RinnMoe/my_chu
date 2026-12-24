@@ -24,6 +24,7 @@ import 'logging/logger.dart';
 import 'auth_service.dart';
 import 'mail/mail_focus_source.dart';
 import 'remote_feature_policy/feature_access_guard.dart';
+import 'second_classroom/second_classroom_focus_source.dart';
 import 'zhihuishu/zhihuishu_endpoints.dart';
 import 'zhihuishu/zhihuishu_focus_source.dart';
 
@@ -52,6 +53,7 @@ enum HomeFocusKind {
   chaoxing,
   librarySeat,
   zhihuishu,
+  secondClassroom,
 }
 
 enum HomeFocusPriority { p0, p1, p2, p3 }
@@ -183,6 +185,9 @@ class HomeFocusService {
     bool Function(ChaoxingLibrarySeatKind kind)? librarySeatVisible,
     Future<ZhihuishuFocusSnapshot?> Function()? zhihuishuLoader,
     bool Function()? zhihuishuVisible,
+    Future<SecondClassroomFocusSnapshot?> Function(bool force)?
+    secondClassroomLoader,
+    bool Function()? secondClassroomVisible,
     PublicHolidayProvider? publicHolidayProvider,
     DateTime Function()? clock,
   }) : _examsLoader =
@@ -222,6 +227,14 @@ class HomeFocusService {
            (() => FeatureEntryVisibility.isVisibleById(
              ZhihuishuEndpoints.featureId,
            )),
+       _secondClassroomLoader =
+           secondClassroomLoader ??
+           ((force) => SecondClassroomFocusSource.instance.load(force: force)),
+       _secondClassroomVisible =
+           secondClassroomVisible ??
+           (() => FeatureEntryVisibility.isVisibleById(
+             SecondClassroomFocusSource.featureId,
+           )),
        _publicHolidayProvider = publicHolidayProvider,
        _clock = clock ?? east8Now;
 
@@ -246,6 +259,9 @@ class HomeFocusService {
   final bool Function(ChaoxingLibrarySeatKind kind) _librarySeatVisible;
   final Future<ZhihuishuFocusSnapshot?> Function() _zhihuishuLoader;
   final bool Function() _zhihuishuVisible;
+  final Future<SecondClassroomFocusSnapshot?> Function(bool force)
+  _secondClassroomLoader;
+  final bool Function() _secondClassroomVisible;
   final PublicHolidayProvider? _publicHolidayProvider;
   final DateTime Function() _clock;
 
@@ -309,6 +325,13 @@ class HomeFocusService {
         code: 'home.focus.zhihuishu.failed',
         message: '首页智慧树焦点加载失败',
       ),
+      _capture<SecondClassroomFocusSnapshot?>(
+        _secondClassroomVisible()
+            ? () => _secondClassroomLoader(force)
+            : () async => null,
+        code: 'home.focus.second_classroom.failed',
+        message: '首页第二课堂焦点加载失败',
+      ),
     ]);
     final focus = results[0] as _FocusLoadResult<_FocusSourceSnapshot>;
     final notices = results[1] as _FocusLoadResult<List<PortalNotice>>;
@@ -318,6 +341,8 @@ class HomeFocusService {
     final librarySeat =
         results[5] as _FocusLoadResult<LibrarySeatFocusSnapshot?>;
     final zhihuishu = results[6] as _FocusLoadResult<ZhihuishuFocusSnapshot?>;
+    final secondClassroom =
+        results[7] as _FocusLoadResult<SecondClassroomFocusSnapshot?>;
     final mailItem = mail.value == null ? null : _fromMail(mail.value!, now);
     final items = <HomeFocusItem>[
       if (focus.value != null) ...focus.value!.candidates,
@@ -328,6 +353,8 @@ class HomeFocusService {
       if (librarySeat.value != null)
         ..._fromLibrarySeat(librarySeat.value!, now),
       if (zhihuishu.value != null) ..._fromZhihuishu(zhihuishu.value!, now),
+      if (secondClassroom.value != null)
+        ..._fromSecondClassroom(secondClassroom.value!, now),
     ];
     final unique = _deduplicate(items);
     final capped = _applyTypeCaps(unique);
@@ -991,6 +1018,43 @@ class HomeFocusService {
     ];
   }
 
+  List<HomeFocusItem> _fromSecondClassroom(
+    SecondClassroomFocusSnapshot snapshot,
+    DateTime now,
+  ) {
+    final nowUtc = east8WallClockToUtcInstant(now);
+    return [
+      for (final candidate in snapshot.items)
+        () {
+          final startWallClock = east8WallClock(candidate.startTime);
+          final isSoon =
+              candidate.isOngoing ||
+              candidate.startTime.toUtc().difference(nowUtc) <=
+                  const Duration(hours: 24);
+          return HomeFocusItem(
+            id: 'second_classroom:${candidate.id}',
+            kind: HomeFocusKind.secondClassroom,
+            title: candidate.title,
+            subtitle:
+                candidate.address.trim().isNotEmpty
+                    ? candidate.address.trim()
+                    : '第二课堂已报名活动',
+            tertiaryText:
+                candidate.isOngoing
+                    ? '进行中'
+                    : '${_actionDeadline(startWallClock, now)} 开始',
+            priority: isSoon ? HomeFocusPriority.p1 : HomeFocusPriority.p2,
+            eventTime: startWallClock,
+            createdAt: now,
+            source: '第二课堂',
+            destination: const HomeFocusAppDestination(
+              appId: SecondClassroomFocusSource.featureId,
+            ),
+          );
+        }(),
+    ];
+  }
+
   List<HomeFocusItem> _deduplicate(List<HomeFocusItem> items) {
     final result = <HomeFocusItem>[];
     final seenIds = <String>{};
@@ -1013,6 +1077,7 @@ class HomeFocusService {
     HomeFocusKind.chaoxing: 2,
     HomeFocusKind.librarySeat: 2,
     HomeFocusKind.zhihuishu: 2,
+    HomeFocusKind.secondClassroom: 2,
   };
 
   List<HomeFocusItem> _applyTypeCaps(List<HomeFocusItem> items) {

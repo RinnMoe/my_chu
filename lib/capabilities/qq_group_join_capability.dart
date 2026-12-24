@@ -17,17 +17,24 @@ class QqGroupJoinCapability {
 
   /// 手机 QQ 的群卡片页；`card_type=group` 直接落在加群入口，
   /// 已加群时显示群资料，未加群时显示“申请加群”。
-  static final Uri groupUri = Uri.parse(
+  static Uri groupUriFor(String number) => Uri.parse(
     'mqqapi://card/show_pslcard'
-    '?src_type=internal&version=1&uin=$groupNumber'
+    '?src_type=internal&version=1&uin=$number'
     '&card_type=group&source=qrcode',
   );
 
-  Future<bool> joinGroup() async {
+  static final Uri groupUri = groupUriFor(groupNumber);
+
+  Future<bool> joinGroup() => joinGroupByNumber(groupNumber);
+
+  Future<bool> joinGroupByNumber(String number) async {
+    final trimmed = number.trim();
+    if (!RegExp(r'^\d{5,12}$').hasMatch(trimmed)) return false;
+    final uri = groupUriFor(trimmed);
     final launcher = _launcher ?? _launchExternally;
     try {
-      final opened = await launcher(groupUri);
-      if (!opened) AppLogger.warn('QQ 交流群入口未能打开\n$groupUri');
+      final opened = await launcher(uri);
+      if (!opened) AppLogger.warn('QQ 交流群入口未能打开\n$uri');
       return opened;
     } on Object catch (diagnosticError, diagnosticStack) {
       AppLogger.error(diagnosticError, stackTrace: diagnosticStack);

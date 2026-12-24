@@ -15,6 +15,8 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlin.test.Test
@@ -32,6 +34,28 @@ class SharedCoreContractTest {
             assertEquals(case.text("wall"), wall?.let(::timestamp), case.id)
             val utc = wall?.let(East8Time::toUtcInstant)?.toLocalDateTime(TimeZone.UTC)
             assertEquals(case.text("utc"), utc?.let { timestamp(it) + "Z" }, case.id)
+        }
+    }
+
+    @Test
+    fun matchesStrictInstantParsing() {
+        for (case in cases("instant")) {
+            val raw = case.getValue("raw")
+            val instant = if (raw is JsonNull) {
+                null
+            } else {
+                val primitive = raw.jsonPrimitive
+                if (primitive.isString) {
+                    East8Time.parseInstant(primitive.content)
+                } else {
+                    East8Time.parseInstant(primitive.long)
+                }
+            }
+            assertEquals(
+                case.getValue("epochMillis").jsonPrimitive.longOrNull,
+                instant?.toEpochMilliseconds(),
+                case.id,
+            )
         }
     }
 

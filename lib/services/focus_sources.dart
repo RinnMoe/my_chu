@@ -2,12 +2,14 @@ import 'package:flutter/foundation.dart';
 
 import 'app_content/app_content_service.dart';
 import 'focus_inbox.dart';
+import 'second_classroom/second_classroom_reminder_source.dart';
 import 'zhihuishu/zhihuishu_reminder_source.dart';
 
 /// 铃铛消息源在此静态注册，独立于首页摘要候选。
 final focusInbox = FocusInbox([
   AnnouncementSource(AppContentService.shared),
   ZhihuishuReminderSource(),
+  SecondClassroomReminderSource(),
 ]);
 
 class AnnouncementSource implements FocusSource {
