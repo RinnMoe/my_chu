@@ -316,7 +316,7 @@ class ChargingPileRepository extends ChangeNotifier {
   /// 站点自己的口径是「没采到 = 未知」，不是「占用」。
   ///
   /// 源站新增分区或某个分区临时缺数据时，未覆盖的设备由 `/api/pile` 补齐。
-  Future<void> refreshSnapshot({bool force = false}) async {
+  Future<void> refreshSnapshot({bool force = false, String? areaKey}) async {
     if (_disposed) return;
     final runtime = _runtime;
     if (runtime.isCancelled) return;
@@ -329,7 +329,10 @@ class ChargingPileRepository extends ChangeNotifier {
     _failure = null;
     _emit();
     try {
-      final snapshot = await _snapshotClient.fetch(force: force);
+      final snapshot = await _snapshotClient.fetch(
+        force: force,
+        areaKey: areaKey,
+      );
       if (_disposed || runtime.isCancelled) return;
       final catalogs = _catalogs;
       if (catalogs != null &&
@@ -349,8 +352,17 @@ class ChargingPileRepository extends ChangeNotifier {
       _emit();
       await _persistCache();
       // 快照没覆盖到的设备（源站的采样范围之外）改用逐台查询补齐。
+      final Iterable<ChargingPileDevice> scope;
+      if (areaKey == null) {
+        scope = _catalog;
+      } else {
+        final area = _areas.where((a) => a.key == areaKey).firstOrNull;
+        scope = area == null
+            ? const <ChargingPileDevice>[]
+            : devicesInArea(area.areaId);
+      }
       final uncovered = <ChargingPileDevice>[
-        for (final device in _catalog)
+        for (final device in scope)
           if (!covered.contains(device.id)) device,
       ];
       if (uncovered.isNotEmpty && !_disposed && !runtime.isCancelled) {

@@ -64,6 +64,11 @@ class ChargingPileSnapshotClient {
     'https://chd-charge.pages.dev/api/snap?area=all',
   );
 
+  /// 单个分区的快照地址；首屏与切换分区时按需请求。
+  static Uri endpointFor(String areaKey) => Uri.parse(
+        'https://chd-charge.pages.dev/api/snap?area=${Uri.encodeQueryComponent(areaKey)}',
+      );
+
   final ChargingPileHttpClient _http;
   final bool _ownsClient;
   final Uri _uri;
@@ -72,28 +77,40 @@ class ChargingPileSnapshotClient {
 
   ChargingPileSnapshot? _cached;
   DateTime? _cachedAt;
+  String? _cachedAreaKey;
 
-  Future<ChargingPileSnapshot> fetch({bool force = false}) async {
+  /// [areaKey] 为空时保持原全校快照行为；传入时只请求该分区的快照。
+  Future<ChargingPileSnapshot> fetch({
+    bool force = false,
+    String? areaKey,
+  }) async {
     final cached = _cached;
     final at = _cachedAt;
     if (!force &&
         cached != null &&
         at != null &&
+        areaKey == _cachedAreaKey &&
         DateTime.now().difference(at) < ttl) {
       return cached;
     }
-    final response = await _http.get(_uri, timeout: timeout);
+    final response = await _http.get(
+      areaKey == null ? _uri : endpointFor(areaKey),
+      timeout: timeout,
+    );
     if (response.statusCode == 429) {
       throw const ChargingPileException(ChargingPileFailure.rateLimited);
     }
     if (response.statusCode != 200) {
       throw const ChargingPileException(ChargingPileFailure.network);
     }
-    final parsed = parse(
-      const Utf8Decoder(allowMalformed: true).convert(response.bodyBytes),
-    );
+    final body =
+        const Utf8Decoder(allowMalformed: true).convert(response.bodyBytes);
+    final parsed = areaKey == null
+        ? parse(body)
+        : parseArea(body, areaKey: areaKey);
     _cached = parsed;
     _cachedAt = DateTime.now();
+    _cachedAreaKey = areaKey;
     return parsed;
   }
 
@@ -175,6 +192,51 @@ class ChargingPileSnapshotClient {
     return ChargingPileSnapshot(
       areas: List<ChargingPileSnapshotArea>.unmodifiable(areas),
     );
+  }
+
+  /// 解析单区 `/api/snap?area=<key>` 响应，包装成只含一个分区的快照。
+  static ChargingPileSnapshot parseArea(
+    String body, {
+    required String areaKey,
+  }) {
+    final decoded = jsonDecode(body);
+    if (decoded is! Map) {
+      throw const ChargingPileException(ChargingPileFailure.malformed);
+    }
+    final raw = decoded['snapshot'];
+    final devices = <String, List<ChargingPileSlot>>{};
+    final rawDevices = raw is Map ? raw['devices'] : null;
+    if (rawDevices is Map) {
+      for (final entry in rawDevices.entries) {
+        final id = entry.key;
+        final value = entry.value;
+        if (id is! String || value is! Map) continue;
+        final slots = _decodePorts(value['p'], _asInt(value['n']));
+        if (slots == null) continue;
+        devices[id] = slots;
+      }
+    }
+    final expected = raw is Map
+        ? (_asInt(raw['piles']) ?? _asInt(raw['checked']) ?? 0)
+        : 0;
+    final error = raw is Map ? raw['error'] : null;
+    final sampledAt = raw is Map ? _asInt(raw['at']) : null;
+    final area = ChargingPileSnapshotArea(
+      key: raw is Map ? (_asString(raw['area']) ?? areaKey) : areaKey,
+      name: raw is Map ? (_asString(raw['name']) ?? areaKey) : areaKey,
+      expectedDevices: expected,
+      devices: devices,
+      sampledAt: sampledAt == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(sampledAt * 1000),
+      partial: (error is Map && error['code'] == 'partial') ||
+          (expected > 0 && devices.length < expected),
+      degraded: raw is! Map || devices.isEmpty,
+    );
+    if (decoded['ok'] != true && !area.hasData) {
+      throw const ChargingPileException(ChargingPileFailure.network);
+    }
+    return ChargingPileSnapshot(areas: [area]);
   }
 
   /// `p` 是「一个字符一个插座」的紧凑串：`0` 空闲，其余一律非空闲。
