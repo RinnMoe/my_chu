@@ -150,11 +150,13 @@ class _ChargingPilePageState extends State<ChargingPilePage>
         _campusId = fallback.campusId;
       }
     });
-    // 首屏用全校快照铺满：1 个请求换全部设备的状态，比逐台查便宜一个量级。
+    // 首屏只拉当前分区的快照：1 个请求换这一个分区的状态，不碰其余分区。
     // 无条件拉一次（客户端 60 秒内自己去重）：本机缓存可能已经是几小时前的，
     // 只在「没有任何状态」时才拉，会让冷启动停在一份旧数据上。
-    if (_visible && _foreground) {
-      unawaited(_repository.refreshSnapshot());
+    // 其余刷新/重试逻辑沿用上游。
+    final area = _area;
+    if (_visible && _foreground && area != null && area.key.isNotEmpty) {
+      unawaited(_repository.refreshSnapshot(areaKey: area.key));
     }
   }
 
@@ -428,6 +430,7 @@ class _ChargingPilePageState extends State<ChargingPilePage>
         _hasMemorizedSelection) {
       return;
     }
+    final areaChanged = selection.area != _area;
     setState(() {
       _campusId = selection.campusId;
       _area = selection.area;
@@ -435,6 +438,13 @@ class _ChargingPilePageState extends State<ChargingPilePage>
       _areaHintShown = false;
     });
     await _rememberSelection(selection.campusId, selection.area);
+    // 切到新分区时按需补拉该区快照（客户端 60 秒按分区去重）。
+    if (areaChanged &&
+        _visible &&
+        _foreground &&
+        selection.area.key.isNotEmpty) {
+      unawaited(_repository.refreshSnapshot(areaKey: selection.area.key));
+    }
   }
 
   void _changed() {
