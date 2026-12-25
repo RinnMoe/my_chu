@@ -673,44 +673,64 @@ class YearlyBridge {
     final nextJanPrefix = '${year + 1}-01-';
     final datePattern = RegExp(r'\b(\d{4}-\d{2}-\d{2})\b');
     var partial = false;
-    await Future.wait(
-      targetTerms.map((term) async {
+    // Fetch exam semesters sequentially with a short gap and one retry:
+    // Shuwei EAMS rate-limits concurrent requests on the same session with an
+    // HTTP 200 "点击过快" page, which would otherwise drop later semesters.
+    for (var i = 0; i < targetTerms.length; i++) {
+      final term = targetTerms[i];
+      if (!_active() || clock.elapsed >= const Duration(seconds: 55)) {
+        partial = true;
+        break;
+      }
+      _check();
+      if (i > 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 350));
         if (!_active() || clock.elapsed >= const Duration(seconds: 55)) {
           partial = true;
-          return;
+          break;
         }
         _check();
+      }
+      List<AcademicExam>? exams;
+      for (var attempt = 0; attempt < 2; attempt++) {
         try {
-          final exams = await _academic.fetchAllExams(term.id, false);
-          for (final e in exams) {
-            final match = datePattern.firstMatch(e.examDate);
-            final normalized = match?.group(1);
-            if (normalized != null && normalized.startsWith('$year-')) {
-              rows.add({
-                'name': e.courseName,
-                'date': normalized,
-                'type': e.examType,
-              });
-            } else if (normalized != null &&
-                normalized.startsWith(nextJanPrefix)) {
-              nextJanRows.add({
-                'name': e.courseName,
-                'date': normalized,
-                'type': e.examType,
-              });
-            } else if (normalized == null && e.examDate.contains('$year')) {
-              rows.add({
-                'name': e.courseName,
-                'date': e.examDate,
-                'type': e.examType,
-              });
-            }
+          exams = await _academic.fetchAllExams(term.id, false, true);
+          break;
+        } on Object {
+          if (attempt == 0 &&
+              _active() &&
+              clock.elapsed < const Duration(seconds: 50)) {
+            await Future<void>.delayed(const Duration(milliseconds: 900));
+            continue;
           }
-        } catch (_) {
           partial = true;
         }
-      }),
-    );
+      }
+      if (exams == null) continue;
+      for (final e in exams) {
+        final match = datePattern.firstMatch(e.examDate);
+        final normalized = match?.group(1);
+        if (normalized != null && normalized.startsWith('$year-')) {
+          rows.add({
+            'name': e.courseName,
+            'date': normalized,
+            'type': e.examType,
+          });
+        } else if (normalized != null && normalized.startsWith(nextJanPrefix)) {
+          nextJanRows.add({
+            'name': e.courseName,
+            'date': normalized,
+            'type': e.examType,
+          });
+        } else if (normalized == null && e.examDate.contains('$year')) {
+          rows.add({
+            'name': e.courseName,
+            'date': e.examDate,
+            'type': e.examType,
+          });
+        }
+      }
+    }
     return {
       ...records(rows, partial: partial),
       if (nextJanRows.isNotEmpty) 'nextJanRecords': nextJanRows,

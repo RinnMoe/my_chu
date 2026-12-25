@@ -881,6 +881,9 @@ class AcademicAffairsService {
           statusCode: response.statusCode,
         );
       }
+      if (_looksLikeRateLimitPage(responseBody)) {
+        throw const AcademicAffairsException('教务请求过于频繁，请稍后重试');
+      }
       return html_parser.parse(responseBody);
     } on FormatException catch (diagnosticError, diagnosticStack) {
       AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
@@ -939,6 +942,9 @@ class AcademicAffairsService {
           statusCode: response.statusCode,
         );
       }
+      if (_looksLikeRateLimitPage(responseBody)) {
+        throw const AcademicAffairsException('教务请求过于频繁，请稍后重试');
+      }
       return html_parser.parse(responseBody);
     } on FormatException catch (diagnosticError, diagnosticStack) {
       AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
@@ -961,4 +967,10 @@ class AcademicAffairsService {
         lower.contains('统一身份认证') ||
         lower.contains('cas login');
   }
+
+  bool _looksLikeRateLimitPage(String body) =>
+      body.contains('请不要过快点击') ||
+      body.contains('点击过快') ||
+      body.contains('操作过于频繁') ||
+      body.contains('请勿频繁');
 }
