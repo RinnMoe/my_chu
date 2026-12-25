@@ -320,7 +320,9 @@ dependencies {
     // Native home-screen widgets.
     implementation("androidx.glance:glance-appwidget:1.2.0")
     // LeakCanary 只用于 Android Debug 生命周期泄漏检查，不进入 Profile/Release。
-    debugImplementation("com.squareup.leakcanary:leakcanary-android:2.14")
+    // 3.0 alpha 修复了 2.14 在 Android 14 上读取 WebView 原生下拉弹窗资源时崩溃的问题；
+    // alpha-9 要求 minSdk 26，当前 minSdk 24 固定使用兼容的 alpha-8。
+    debugImplementation("com.squareup.leakcanary:leakcanary-android:3.0-alpha-8")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")
 }

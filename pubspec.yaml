@@ -1,7 +1,7 @@
 name: mychu
 description: 长安大学第三方校园助手
 publish_to: 'none'
-version: 1.5.7+37
+version: 1.6.0+38
 
 environment:
   sdk: ^3.7.0
@@ -126,6 +126,8 @@ flutter:
     - assets/data/open_source/cmp_apache_2_0.LICENSE
     # chat-demo 静态产物；版本与哈希由 assets/chat_demo/build-info.json、
     # manifest.json 记录，页面通过 WebViewAssetLoader 读取同源本地资源。
+    - assets/icon/app_icon.png
+    - assets/yearly_report/
     - assets/chat_demo/
     - assets/chat_demo/static/
     - assets/chat_demo/static/css/

@@ -1,6 +1,6 @@
-/// Trusted local document and protocol version shared by the host and bridge.
-const String chatDemoAssetOrigin = 'https://appassets.androidplatform.net';
-const String chatDemoAssetPath =
-    '/assets/flutter_assets/assets/chat_demo/index.html';
-const String chatDemoAssetUrl = '$chatDemoAssetOrigin$chatDemoAssetPath';
+import '../bundled_web_app.dart';
+
+String get chatDemoAssetOrigin => BundledWebApp.yui.origin;
+String get chatDemoAssetPath => BundledWebApp.yui.path;
+String get chatDemoAssetUrl => BundledWebApp.yui.url;
 const int chatDemoBridgeProtocol = 1;

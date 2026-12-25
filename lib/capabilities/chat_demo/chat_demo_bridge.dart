@@ -9,6 +9,7 @@ import '../../services/deepseek_speech_service.dart';
 import '../../services/file_save_service.dart';
 
 import '../../services/logging/logger.dart';
+import '../bundled_web_app.dart';
 import '../yui_query/runner.dart';
 import 'chat_demo_feedback_tool.dart';
 import 'chat_demo_protocol.dart';
@@ -19,7 +20,6 @@ import 'chat_demo_protocol.dart';
 class ChatDemoBridge {
   ChatDemoBridge({
     required this.controller,
-    required this.origin,
     required this.onClose,
     required this.onOpenSettings,
     this.feedbackToolHandler,
@@ -28,7 +28,6 @@ class ChatDemoBridge {
   });
 
   final InAppWebViewController controller;
-  final String origin;
   final Future<bool> Function() onClose;
   final bool Function() onOpenSettings;
   final ChatDemoFeedbackToolHandler? feedbackToolHandler;
@@ -40,13 +39,7 @@ class ChatDemoBridge {
   Future<bool> attach() async {
     if (!Platform.isAndroid) return false;
     try {
-      final listener = WebMessageListener(
-        jsObjectName: 'MyCHUBridge',
-        allowedOriginRules: {origin},
-        onPostMessage: _onPostMessage,
-      );
-      await controller.addWebMessageListener(listener);
-      _listener = listener;
+      _listener = await BundledWebApp.yui.attach(controller, _onPostMessage);
       return true;
     } on Object catch (diagnosticError, diagnosticStack) {
       AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
@@ -60,11 +53,6 @@ class ChatDemoBridge {
     bool isMainFrame,
     dynamic replyProxy,
   ) {
-    final source = sourceOrigin?.toString().replaceFirst(RegExp(r'/$'), '');
-    if (!isMainFrame || source != origin) {
-      _reply(replyProxy, null, error: 'untrusted_source');
-      return;
-    }
     final data = message?.data;
     if (data is! String) {
       _reply(replyProxy, null, error: 'invalid_message');

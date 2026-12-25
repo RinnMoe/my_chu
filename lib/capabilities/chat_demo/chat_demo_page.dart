@@ -16,6 +16,7 @@ import '../../pages/deepseek_api_settings_page.dart';
 import '../../services/host_permission_service.dart';
 import '../../theme/system_ui_style.dart';
 import '../academic_schedule/academic_schedule_navigation.dart';
+import '../bundled_web_app.dart';
 import '../yui_query/registry.dart';
 import '../yui_query/permission_widgets.dart';
 import '../yui_query/runner.dart';
@@ -29,7 +30,7 @@ import 'chat_demo_protocol.dart';
 import 'chat_demo_storage.dart';
 import 'chat_demo_theme.dart';
 
-const String aiAssistantFeatureId = 'feature.ai.assistant';
+String get aiAssistantFeatureId => BundledWebApp.yui.featureId;
 const EventChannel _keyboardInsetsChannel = EventChannel(
   'mychu/keyboard_insets',
 );
@@ -379,32 +380,6 @@ return true;
     return 'window.__MYCHU__ = ${jsonEncode(config)};';
   }
 
-  InAppWebViewSettings _webViewSettings() {
-    return InAppWebViewSettings(
-      javaScriptEnabled: true,
-      domStorageEnabled: true,
-      databaseEnabled: true,
-      allowFileAccess: false,
-      allowContentAccess: false,
-      allowFileAccessFromFileURLs: false,
-      allowUniversalAccessFromFileURLs: false,
-      mixedContentMode: MixedContentMode.MIXED_CONTENT_NEVER_ALLOW,
-      // 页面加载前的 WebView 默认白底会在深色主题下闪现；透明后露出 Scaffold 主题底色。
-      transparentBackground: true,
-      supportMultipleWindows: false,
-      javaScriptCanOpenWindowsAutomatically: false,
-      thirdPartyCookiesEnabled: false,
-      mediaPlaybackRequiresUserGesture: true,
-      useOnDownloadStart: true,
-      useOnRenderProcessGone: true,
-      useShouldOverrideUrlLoading: true,
-      webViewAssetLoader: WebViewAssetLoader(
-        domain: 'appassets.androidplatform.net',
-        pathHandlers: [AssetsPathHandler(path: '/assets/')],
-      ),
-    );
-  }
-
   Future<void> _bootstrap(InAppWebViewController controller) async {
     if (!_showOnboarding && _bridgeMode == 'full') {
       await _attachBridge(controller);
@@ -432,7 +407,6 @@ return true;
         ModalRoute.of(context)?.isCurrent == true;
     final bridge = ChatDemoBridge(
       controller: controller,
-      origin: chatDemoAssetOrigin,
       onClose: _closePage,
       onOpenSettings: _openSettingsFromBridge,
       feedbackToolHandler: feedbackHandler,
@@ -587,7 +561,7 @@ return await window.__MYCHU_SETTINGS__?.clearHistory();
           ? NavigationActionPolicy.ALLOW
           : NavigationActionPolicy.CANCEL;
     }
-    if (value.startsWith('$chatDemoAssetOrigin$chatDemoAssetPath')) {
+    if (BundledWebApp.yui.allows(value)) {
       return NavigationActionPolicy.ALLOW;
     }
     if (value.startsWith('http://') || value.startsWith('https://')) {
@@ -631,7 +605,7 @@ return await window.__MYCHU_SETTINGS__?.clearHistory();
               children: [
                 InAppWebView(
                   key: ValueKey(_webViewGeneration),
-                  initialSettings: _webViewSettings(),
+                  initialSettings: BundledWebApp.yui.settings(),
                   initialUserScripts: UnmodifiableListView<UserScript>([
                     UserScript(
                       source: _hostConfigScript(showBack: showBack),

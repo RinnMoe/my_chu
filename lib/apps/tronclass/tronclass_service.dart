@@ -341,6 +341,348 @@ class TronclassService {
     );
   }
 
+  /// Reads the signed-in student's activity history, never scores or answer text.
+  Future<Map<String, Object?>> yearlyRecords(
+    int year,
+    bool Function() active, {
+    void Function(int, int)? progress,
+  }) async {
+    final clock = Stopwatch()..start();
+    const budget = Duration(seconds: 285);
+    var retries = 0;
+    Future<Map<String, dynamic>> get(
+      String path, [
+      Map<String, String>? query,
+    ]) async {
+      if (!active()) throw StateError('cancelled');
+      final uri = Uri.parse(
+        '$baseUrl/api/$path',
+      ).replace(queryParameters: query);
+      for (var attempt = 0; ; attempt++) {
+        if (!active()) throw StateError('cancelled');
+        if (clock.elapsed >= budget) {
+          throw TimeoutException('yearly');
+        }
+        final response = await _client.request(
+          'GET',
+          uri.toString(),
+          extraHeaders: _headers(),
+          requestTimeout: _requestTimeout,
+          responseTimeout: _requestTimeout,
+          throwOnHttpError: false,
+        );
+        if (response.statusCode != 200) {
+          throw TronclassException('请求失败', statusCode: response.statusCode);
+        }
+        // Some successful HTTP responses contain a transient non-JSON page.
+        // Retry only this read, before adding any activity to the snapshot.
+        try {
+          final body = response.body.trim();
+          return jsonDecode(
+                body.startsWith('\uFEFF') ? body.substring(1) : body,
+              )
+              as Map<String, dynamic>;
+        } on FormatException {
+          if (attempt >= 2 || !active()) rethrow;
+          retries++;
+          await Future<void>.delayed(
+            Duration(milliseconds: 500 * (attempt + 1)),
+          );
+        }
+      }
+    }
+
+    final records = <Map<String, Object?>>[];
+    final failed = <String>{};
+    final fetched = <String, int>{};
+    final unknownRollcallSources = <String, int>{};
+    var completed = 0;
+    final errors = <String, int>{};
+    final initResults = await Future.wait([get('profile'), get('my-semesters')]);
+    final profile = initResults[0];
+    final user = int.parse(profile['id'].toString());
+    final courses = <int, String>{};
+    final terms = initResults[1]['semesters'] as List;
+    final matchingTerms = terms.whereType<Map>().where((term) {
+      final name = term['name'].toString();
+      return name.contains('$year') &&
+          !RegExp('$year[-/]${year + 1}.*第?2学期').hasMatch(name);
+    }).toList(growable: false);
+
+    await Future.wait(
+      matchingTerms.map((term) async {
+        for (var page = 1; page <= 10; page++) {
+          final list =
+              (await get('users/$user/courses', {
+                    'page': '$page',
+                    'page_size': '50',
+                    'sort': 'all',
+                    'fields': 'id,name',
+                    'conditions': jsonEncode({
+                      'semester_id': ['${term['id']}'],
+                      'academic_year_id': ['${term['academic_year_id']}'],
+                      'display_studio_list': false,
+                    }),
+                  }))['courses']
+                  as List;
+          for (final c in list.whereType<Map>()) {
+            courses[int.parse(c['id'].toString())] = c['name'].toString();
+          }
+          if (list.length < 50) break;
+          if (page == 10) failed.add('courses');
+        }
+      }),
+    );
+
+    final tasks = <({int id, String name, String key, String path})>[];
+    final remainingByCourse = <int, int>{};
+    for (final entry in courses.entries) {
+      final id = entry.key;
+      final name = entry.value;
+      remainingByCourse[id] = 3;
+      tasks.add((id: id, name: name, key: 'rollcalls', path: 'course/$id/student/$user/rollcalls'));
+      tasks.add((id: id, name: name, key: 'homework_activities', path: 'courses/$id/homework-activities'));
+      tasks.add((id: id, name: name, key: 'exams', path: 'courses/$id/exam-list'));
+    }
+    final queue = tasks.iterator;
+    progress?.call(0, courses.length);
+
+    Future<void> worker() async {
+      while (active() && queue.moveNext()) {
+        final task = queue.current;
+        final key = task.key;
+        final remaining = budget - clock.elapsed;
+        if (remaining <= Duration.zero) {
+          failed.add('timeout');
+          return;
+        }
+        try {
+          final response = await get(task.path, {
+            'page': '1',
+            'page_size': '100',
+          }).timeout(remaining);
+          final items = response[key] as List;
+          fetched.update(key, (n) => n + 1, ifAbsent: () => 1);
+          if (items.length >= 100) failed.add(key);
+          for (final item in items.whereType<Map>()) {
+            final stamp =
+                (key == 'homework_activities' ? item['end_time'] : null) ??
+                item['rollcall_time'] ??
+                (key == 'rollcalls' ? item['published_at'] : null) ??
+                item['start_time'] ??
+                item['created_at'] ??
+                item['end_time'];
+            if (stamp is! String) {
+              failed.add('undated_$key');
+              continue;
+            }
+            final date = parseEast8(stamp);
+            if (date == null) {
+              failed.add('undated_$key');
+              continue;
+            }
+            if (date.year != year) continue;
+            final rollcallMethod =
+                key == 'rollcalls' ? resolveRollcallMethod(item) : null;
+            if (key == 'rollcalls' && rollcallMethod == null) {
+              final rawSource = item['source'];
+              final label =
+                  rawSource == null
+                      ? 'null'
+                      : rawSource is String &&
+                          RegExp(r'^[A-Za-z0-9_-]{1,32}$').hasMatch(rawSource)
+                      ? rawSource
+                      : 'other';
+              unknownRollcallSources.update(label, (n) => n + 1, ifAbsent: () => 1);
+            }
+            records.add({
+              'course': task.name,
+              'kind': key,
+              'date': date.toIso8601String(),
+              if (item['end_time'] is String)
+                'end': parseEast8(item['end_time'])?.toIso8601String(),
+              if (rollcallMethod != null) 'method': rollcallMethod,
+              if (key == 'rollcalls' && item['status'] is String)
+                'status': item['status'],
+              if (key == 'homework_activities' && item['submitted'] is bool)
+                'submitted': item['submitted'],
+              if (key == 'homework_activities' &&
+                  item['submitted_at'] is String)
+                'submittedAt':
+                    parseEast8(item['submitted_at'])?.toIso8601String(),
+              if (key == 'exams' && item['submission_count'] is num)
+                'submitted': item['submission_count'] > 0,
+            });
+          }
+        } on TimeoutException {
+          failed.add('timeout');
+          failed.add(key);
+        } catch (e) {
+          final reason =
+              e is TronclassException && e.statusCode != null
+                  ? 'http_${e.statusCode}'
+                  : e is FormatException
+                  ? 'response'
+                  : e is TypeError
+                  ? 'format'
+                  : 'network';
+          errors.update('$key.$reason', (n) => n + 1, ifAbsent: () => 1);
+          failed.add(key);
+        } finally {
+          final left = (remainingByCourse[task.id] ?? 1) - 1;
+          remainingByCourse[task.id] = left;
+          if (left == 0 && active()) {
+            progress?.call(++completed, courses.length);
+          }
+        }
+      }
+    }
+
+    final workerCount = tasks.isEmpty ? 0 : (tasks.length < 10 ? tasks.length : 10);
+    await Future.wait(List.generate(workerCount, (_) => worker()));
+    records.sort(
+      (a, b) => (a['date'] as String).compareTo(b['date'] as String),
+    );
+    return {
+      'status':
+          failed.isNotEmpty
+              ? 'partial'
+              : records.isEmpty
+              ? 'empty'
+              : 'ok',
+      'courseCount': courses.length,
+      'summary': activitySummary(records, east8Now()),
+      'completeKinds': [
+        for (final key in ['rollcalls', 'exams', 'homework_activities'])
+          if (fetched[key] == courses.length &&
+              !failed.contains('courses') &&
+              !failed.contains(key) &&
+              !failed.contains('undated_$key'))
+            key,
+      ],
+      'retries': retries,
+      'fetched': fetched,
+      'errors': errors,
+      if (unknownRollcallSources.isNotEmpty)
+        'unknownRollcallSources': unknownRollcallSources,
+      'records': records,
+      'missing': failed.toList(),
+    };
+  }
+
+  // Measured `source` values from `/api/course/:id/student/:uid/rollcalls`.
+  // `merged` rollcalls wrap actual child rollcalls inside `children`.
+  static const _rollcallMethods = {'number', 'radar', 'qr', 'manual'};
+
+  @visibleForTesting
+  static String? resolveRollcallMethod(Map<Object?, Object?> item) {
+    final direct = _directRollcallMethod(item);
+    if (direct != null) return direct;
+    if (item['source'] == 'merged') {
+      final children = item['children'];
+      if (children is List) {
+        for (final child in children) {
+          if (child is Map) {
+            final resolved = _directRollcallMethod(child);
+            if (resolved != null) return resolved;
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  static String? _directRollcallMethod(Map<Object?, Object?> item) {
+    final source = item['source'];
+    if (source is String && _rollcallMethods.contains(source)) return source;
+    if (item['is_number'] == true) return 'number';
+    if (item['is_radar'] == true) return 'radar';
+    return null;
+  }
+
+  /// Rates cover closed activities with an explicit participation flag only.
+  static Map<String, Object?> activitySummary(
+    List<Map<String, Object?>> rows,
+    DateTime now,
+  ) {
+    final summary = <String, Object?>{};
+    final calls = rows.where((r) => r['kind'] == 'rollcalls').toList();
+    if (calls.isNotEmpty) {
+      Map<String, Object?> attendance(List<Map<String, Object?>> list) {
+        final present = list.where((r) => r['status'] == 'on_call_fine').length;
+        final absent = list.where((r) => r['status'] == 'absent').length;
+        final leave =
+            list
+                .where(
+                  (r) => const {
+                    'on_sick_leave',
+                    'on_personal_leave',
+                  }.contains(r['status']),
+                )
+                .length;
+        final known = present + absent;
+        return {
+          'count': list.length,
+          'methods': {
+            for (final method in _rollcallMethods)
+              method: list.where((r) => r['method'] == method).length,
+          },
+          'present': present,
+          'absent': absent,
+          'leave': leave,
+          'unknown': list.length - known - leave,
+          if (known > 0 && known + leave == list.length)
+            'rate': present / known,
+        };
+      }
+
+      summary['rollcalls'] = {
+        ...attendance(calls),
+        'byCourse': {
+          for (final name in calls.map((r) => r['course'] as String).toSet())
+            name: attendance(calls.where((r) => r['course'] == name).toList()),
+        },
+      };
+    }
+    for (final kind in ['homework_activities', 'exams']) {
+      final items = rows.where((row) => row['kind'] == kind).toList();
+      if (items.isEmpty) continue;
+      final closed =
+          items.where((row) {
+            final end = parseEast8(row['end'] as String?);
+            return end != null && !end.isAfter(now) && row['submitted'] is bool;
+          }).toList();
+      Map<String, Object?> stats(List<Map<String, Object?>> list) {
+        final submitted = list.where((row) => row['submitted'] == true).length;
+        return {
+          'closed': list.length,
+          'submitted': submitted,
+          'unsubmitted': list.length - submitted,
+          if (list.isNotEmpty) 'rate': submitted / list.length,
+        };
+      }
+
+      summary[kind] = {
+        'count': items.length,
+        'submittedTotal': items.where((r) => r['submitted'] == true).length,
+        'excluded': items.length - closed.length,
+        'noDeadline': items.where((r) => r['end'] == null).length,
+        'open':
+            items
+                .where(
+                  (r) => parseEast8(r['end'] as String?)?.isAfter(now) == true,
+                )
+                .length,
+        ...stats(closed),
+        'byCourse': {
+          for (final name in closed.map((r) => r['course'] as String).toSet())
+            name: stats(closed.where((r) => r['course'] == name).toList()),
+        },
+      };
+    }
+    return summary;
+  }
+
   Future<Map<String, dynamic>> _requestJson(String method, String url) async {
     final response = await _client.request(
       method,

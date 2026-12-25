@@ -7,7 +7,15 @@ export '../services/development_mode_service.dart' show DevelopmentFlag;
 
 /// User-facing catalog categories. Values are host-defined;
 /// Labels belong to the host so applications use consistent names.
-enum AppCategory { learning, academic, campus, life, development, other }
+enum AppCategory {
+  learning,
+  academic,
+  campus,
+  life,
+  development,
+  other,
+  workshop,
+}
 
 extension AppCategoryLabel on AppCategory {
   String get label {
@@ -24,6 +32,8 @@ extension AppCategoryLabel on AppCategory {
         return 'DEV';
       case AppCategory.other:
         return '其他';
+      case AppCategory.workshop:
+        return '创意工坊';
     }
   }
 }
