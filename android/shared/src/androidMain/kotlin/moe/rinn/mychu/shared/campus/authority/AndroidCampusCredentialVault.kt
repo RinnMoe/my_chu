@@ -42,7 +42,12 @@ class AndroidCampusCredentialVault(
     private val cipher: CampusVaultCipher,
     private val maxPlaintextBytes: Int = 64 * 1024,
     private val directorySync: CampusDirectorySync = CampusAuthorityFileIo.defaultDirectorySync,
+    private val namespaceTag: String = "campus",
 ) : CampusCredentialVault {
+    init {
+        require(isValidVaultNamespaceTag(namespaceTag)) { "invalid namespaceTag" }
+    }
+
     private val recordDirectory = File(isolatedDirectory, "records")
 
     override suspend fun put(record: CampusVaultRecord): CampusVaultWriteResult {
@@ -419,7 +424,7 @@ class AndroidCampusCredentialVault(
     }
 
     private fun recordFile(key: CampusVaultKey): File {
-        val hash = sha256Hex(key.canonicalString())
+        val hash = sha256Hex(key.canonicalKey(namespaceTag))
         return File(recordDirectory, "v1-$hash.vault")
     }
 

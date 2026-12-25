@@ -43,6 +43,7 @@ import moe.rinn.mychu.shared.session.core.SessionConcurrencyGovernor
 import moe.rinn.mychu.shared.session.core.SessionCookieIdentity
 import moe.rinn.mychu.shared.session.core.SessionCookieJar
 import moe.rinn.mychu.shared.session.core.SessionDurableStateStore
+import moe.rinn.mychu.shared.session.core.SessionGlobalPrivacyGate
 import moe.rinn.mychu.shared.session.core.SessionGovernorSnapshot
 import moe.rinn.mychu.shared.session.core.SessionHttpRequest
 import moe.rinn.mychu.shared.session.core.SessionHttpResponse
@@ -87,6 +88,7 @@ internal data class CampusIsolatedHostConfig(
     val beforeAuthCommitForTest: (suspend () -> Unit)? = null,
     val accountInstallValidator: ((accountKey: String, rootSecret: String) -> Boolean)? = null,
     val rootRefreshValidator: ((currentAccountKey: String?, rootSecret: String) -> Boolean)? = null,
+    val globalPrivacyGate: SessionGlobalPrivacyGate? = null,
 )
 
 internal data class CampusWebViewDrainStatus(
@@ -296,6 +298,9 @@ internal class CampusIsolatedHostComposition(
 
     suspend fun grantConsent(version: String, hash: String): CampusAuthorityCommandResult =
         host.grantConsent(version, hash)
+
+    suspend fun upgradeConsent(version: String, hash: String): CampusAuthorityCommandResult =
+        host.upgradeConsent(version, hash)
 
     suspend fun installAccount(
         accountKey: String,
@@ -598,6 +603,7 @@ internal class CampusIsolatedHostComposition(
             onAfterAbandonLocked = {
                 internalBinding.pendingCookieSettlement = null
             },
+            globalPrivacyGate = config.globalPrivacyGate,
         )
         val engine = SessionRequestEngine(
             providerId = CampusSessionProvider.id,
@@ -724,6 +730,13 @@ internal class CampusIsolatedHostComposition(
                 return@linearize CampusTypedHostResult.Failed(
                     service.id,
                     SessionRequestFailureReason.GUARD_NOT_CURRENT,
+                    0,
+                )
+            }
+            if (config.globalPrivacyGate?.isBlocked() == true) {
+                return@linearize CampusTypedHostResult.Failed(
+                    service.id,
+                    SessionRequestFailureReason.PRIVACY_BLOCKED,
                     0,
                 )
             }
@@ -885,7 +898,12 @@ internal class CampusIsolatedHostComposition(
         binding: CampusComposedBinding,
         request: CampusWebViewLeaseRequest,
     ): CampusWebViewLeaseResult {
+        var privacyBlocked = false
         val parentCheck = host.linearize { authority ->
+            if (config.globalPrivacyGate?.isBlocked() == true) {
+                privacyBlocked = true
+                return@linearize null
+            }
             if (closed) return@linearize null
             val internal = activeBindings[binding.hostLeaseId] ?: return@linearize null
             if (internal.revoked ||
@@ -906,7 +924,9 @@ internal class CampusIsolatedHostComposition(
                         activeBindings[binding.hostLeaseId] === internal
                 },
             )
-        } ?: return CampusWebViewLeaseResult.Rejected("PARENT_LEASE_INACTIVE")
+        } ?: return CampusWebViewLeaseResult.Rejected(
+            if (privacyBlocked) "PRIVACY_BLOCKED" else "PARENT_LEASE_INACTIVE",
+        )
         return webViewBroker.acquireBound(parentCheck, binding.guard, request)
     }
 
@@ -915,7 +935,12 @@ internal class CampusIsolatedHostComposition(
         bindingLeaseId: String,
         request: CampusWebViewLeaseRequest,
     ): Pair<CampusComposedBinding?, CampusWebViewLeaseResult> {
+        var privacyBlocked = false
         val resolved = host.linearize { authority ->
+            if (config.globalPrivacyGate?.isBlocked() == true) {
+                privacyBlocked = true
+                return@linearize null
+            }
             if (closed) return@linearize null
             val internal = activeBindings[bindingLeaseId] ?: return@linearize null
             if (internal.revoked ||
@@ -935,7 +960,9 @@ internal class CampusIsolatedHostComposition(
                         activeBindings[bindingLeaseId] === internal
                 },
             )
-        } ?: return null to CampusWebViewLeaseResult.Rejected("PARENT_LEASE_INACTIVE")
+        } ?: return null to CampusWebViewLeaseResult.Rejected(
+            if (privacyBlocked) "PRIVACY_BLOCKED" else "PARENT_LEASE_INACTIVE",
+        )
         val (binding, parentCheck) = resolved
         return binding to webViewBroker.acquireBound(parentCheck, binding.guard, request)
     }
@@ -956,7 +983,7 @@ internal class CampusIsolatedHostComposition(
 
     internal suspend fun isGuardCurrentForTrustedSeed(guard: SessionScopeGuard): Boolean =
         host.linearize { authority ->
-            if (closed) return@linearize false
+            if (closed || config.globalPrivacyGate?.isBlocked() == true) return@linearize false
             val snap = authority.snapshot()
             if (snap.privacyState != null && snap.privacyState != CampusPrivacyState.GRANTED) {
                 return@linearize false

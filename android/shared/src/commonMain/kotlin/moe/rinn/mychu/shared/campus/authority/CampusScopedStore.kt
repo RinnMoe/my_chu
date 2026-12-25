@@ -48,12 +48,17 @@ class CampusScopedStore internal constructor(
     ): CampusAuthorityCommandResult = authority.scopedRemove(guard, key)
 }
 
-internal fun campusScopedStorageKey(guard: CampusScopeGuard, key: String): String {
+internal fun campusScopedStorageKey(
+    guard: CampusScopeGuard,
+    key: String,
+    namespaceTag: String = "campus",
+): String {
+    require(isValidVaultNamespaceTag(namespaceTag)) { "invalid namespace tag" }
     val out = StringBuilder()
     fun append(value: String) {
         out.append(value.length).append(':').append(value).append('|')
     }
-    append("campus-scoped-v1")
+    append("$namespaceTag-scoped-v1")
     append(guard.processBootId)
     append(guard.owner.name)
     append(guard.ownerGeneration.toString())

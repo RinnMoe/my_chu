@@ -64,6 +64,7 @@ data class CampusPrivacyJournal(
 enum class CampusCleanupKind {
     OWNER_SWITCH,
     PRIVACY_WITHDRAWAL,
+    ACCOUNT_SIGN_OUT,
 }
 
 /**
@@ -177,7 +178,10 @@ sealed interface CampusAuthorityJournalDecodeResult {
 object CampusAuthorityJournalCodec {
     fun encode(journal: CampusAuthorityJournal): String = journal.toJsonObject().toString()
 
-    fun decode(raw: String): CampusAuthorityJournalDecodeResult {
+    fun decode(
+        raw: String,
+        expectedRootServiceId: String = CAMPUS_ROOT_SERVICE_ID,
+    ): CampusAuthorityJournalDecodeResult {
         val root = try {
             CampusAuthorityJson.parseToJsonElement(raw) as? JsonObject
         } catch (_: Exception) {
@@ -194,7 +198,9 @@ object CampusAuthorityJournalCodec {
         } catch (_: Exception) {
             null
         } ?: return CampusAuthorityJournalDecodeResult.Invalid("JOURNAL_MALFORMED")
-        validate(journal)?.let { return CampusAuthorityJournalDecodeResult.Invalid(it) }
+        validate(journal, expectedRootServiceId)?.let {
+            return CampusAuthorityJournalDecodeResult.Invalid(it)
+        }
         return CampusAuthorityJournalDecodeResult.Valid(journal)
     }
 
@@ -202,7 +208,10 @@ object CampusAuthorityJournalCodec {
      * Checks invariants that must hold for any journal this build will use.
      * Returns null when valid, or a stable non-secret reason code.
      */
-    fun validate(journal: CampusAuthorityJournal): String? {
+    fun validate(
+        journal: CampusAuthorityJournal,
+        expectedRootServiceId: String = CAMPUS_ROOT_SERVICE_ID,
+    ): String? {
         if (journal.journalSeq < 1L) return "JOURNAL_SEQ_INVALID"
         if (journal.ownerGeneration < 1L) return "OWNER_GENERATION_INVALID"
         if (journal.routeGeneration < 0L || journal.cacheGeneration < 0L) return "GENERATION_INVALID"
@@ -231,11 +240,24 @@ object CampusAuthorityJournalCodec {
         journal.cleanup?.let { cleanup ->
             if (cleanup.stepsDone < 0) return "CLEANUP_STEPS_INVALID"
             if (cleanup.id != null && cleanup.kind == null) return "CLEANUP_KIND_MISSING"
-            if (cleanup.kind != null && cleanup.kind != CampusCleanupKind.OWNER_SWITCH) {
-                return "CLEANUP_KIND_INVALID"
-            }
-            if ((cleanup.stepsDone and CAMPUS_OWNER_SWITCH_ALL_STEPS.inv()) != 0) {
-                return "CLEANUP_STEPS_INVALID"
+            if (cleanup.kind == CampusCleanupKind.ACCOUNT_SIGN_OUT) {
+                if (journal.phase != CampusAuthorityPhase.BLOCKED ||
+                    journal.targetOwner != null ||
+                    journal.switchId != null ||
+                    journal.account != null ||
+                    journal.pendingTransaction != null
+                ) {
+                    return "SIGN_OUT_CLEANUP_STATE_INVALID"
+                }
+                if (cleanup.id.isNullOrBlank()) return "SIGN_OUT_CLEANUP_ID_MISSING"
+                if (cleanup.stepsDone != 0) return "CLEANUP_STEPS_INVALID"
+            } else {
+                if (cleanup.kind != null && cleanup.kind != CampusCleanupKind.OWNER_SWITCH) {
+                    return "CLEANUP_KIND_INVALID"
+                }
+                if ((cleanup.stepsDone and CAMPUS_OWNER_SWITCH_ALL_STEPS.inv()) != 0) {
+                    return "CLEANUP_STEPS_INVALID"
+                }
             }
         }
         journal.privacy.cleanup?.let { cleanup ->
@@ -332,7 +354,7 @@ object CampusAuthorityJournalCodec {
             if (rootKey != null) {
                 if (!validateVaultKey(rootKey) ||
                     rootKey.id.kind != CampusVaultRecordKind.ROOT_COOKIE ||
-                    rootKey.id.serviceId != CAMPUS_ROOT_SERVICE_ID ||
+                    rootKey.id.serviceId != expectedRootServiceId ||
                     rootKey.id.scopeKey != CAMPUS_ROOT_SCOPE_KEY
                 ) {
                     return "PENDING_TRANSACTION_ROOT_INVALID"
@@ -519,7 +541,10 @@ internal fun encodeCampusAuthorityJournalEnvelope(journal: CampusAuthorityJourna
     }.toString()
 }
 
-internal fun decodeCampusAuthorityJournalEnvelope(raw: String): CampusAuthorityJournalDecodeResult {
+internal fun decodeCampusAuthorityJournalEnvelope(
+    raw: String,
+    expectedRootServiceId: String = CAMPUS_ROOT_SERVICE_ID,
+): CampusAuthorityJournalDecodeResult {
     val root = try {
         CampusAuthorityJson.parseToJsonElement(raw) as? JsonObject
     } catch (_: Exception) {
@@ -536,7 +561,7 @@ internal fun decodeCampusAuthorityJournalEnvelope(raw: String): CampusAuthorityJ
     if (sha256Hex(body) != checksum) {
         return CampusAuthorityJournalDecodeResult.Invalid("JOURNAL_CHECKSUM_MISMATCH")
     }
-    return CampusAuthorityJournalCodec.decode(body)
+    return CampusAuthorityJournalCodec.decode(body, expectedRootServiceId)
 }
 
 private fun CampusAuthorityJournal.toJsonObject(): JsonObject = buildJsonObject {

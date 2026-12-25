@@ -16,17 +16,17 @@ internal data class SessionOperationContract(
     val method: SessionHttpMethod,
     val target: SessionUrl,
     val allowAuthRecoveryForReadOnlyPost: Boolean = false,
+    val allowReadOnlyPost: Boolean = allowAuthRecoveryForReadOnlyPost,
 ) {
     init {
         when (effect) {
             SessionOperationEffect.READ_ONLY -> {
                 require(
-                    method == SessionHttpMethod.GET ||
-                        method == SessionHttpMethod.HEAD ||
-                        (method == SessionHttpMethod.POST && allowAuthRecoveryForReadOnlyPost),
+                    method.isReadSafeMethod ||
+                        (method == SessionHttpMethod.POST && allowReadOnlyPost),
                 ) { "read-only operation has an unapproved method" }
-                require(allowAuthRecoveryForReadOnlyPost == (method == SessionHttpMethod.POST)) {
-                    "auth recovery for read-only POST must be explicitly declared only for POST"
+                require(!allowAuthRecoveryForReadOnlyPost || (allowReadOnlyPost && method == SessionHttpMethod.POST)) {
+                    "auth recovery for read-only POST requires allowReadOnlyPost and POST"
                 }
             }
             SessionOperationEffect.NON_IDEMPOTENT_WRITE -> {
@@ -36,7 +36,7 @@ internal data class SessionOperationContract(
                         method == SessionHttpMethod.PATCH ||
                         method == SessionHttpMethod.DELETE,
                 ) { "write operation method cannot be a replay-safe read method" }
-                require(!allowAuthRecoveryForReadOnlyPost)
+                require(!allowAuthRecoveryForReadOnlyPost && !allowReadOnlyPost)
             }
         }
     }

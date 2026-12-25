@@ -95,6 +95,9 @@ internal class CampusAuthorityHost(
     suspend fun grantConsent(version: String, hash: String): CampusAuthorityCommandResult =
         linearize { it.grantConsent(version, hash) }
 
+    suspend fun upgradeConsent(version: String, hash: String): CampusAuthorityCommandResult =
+        linearize { it.upgradeConsent(version, hash) }
+
     suspend fun switchOwner(
         targetOwner: CampusAuthorityOwner,
         onAfterLocked: suspend (CampusAuthorityCommandResult, Boolean) -> Unit = { _, _ -> },

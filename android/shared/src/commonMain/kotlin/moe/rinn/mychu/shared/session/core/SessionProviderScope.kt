@@ -243,6 +243,12 @@ internal class SessionGlobalPrivacyGate {
         epoch
     }
 
+    suspend fun grant(): Long = mutex.withLock {
+        blocked = false
+        epoch += 1L
+        epoch
+    }
+
     suspend fun isBlocked(): Boolean = mutex.withLock { blocked }
 
     suspend fun currentEpoch(): Long = mutex.withLock { epoch }

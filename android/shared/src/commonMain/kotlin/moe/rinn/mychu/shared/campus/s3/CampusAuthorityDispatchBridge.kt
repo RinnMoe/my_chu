@@ -13,6 +13,7 @@ import moe.rinn.mychu.shared.session.core.SessionAdmissionDecision
 import moe.rinn.mychu.shared.session.core.SessionDispatchAdmission
 import moe.rinn.mychu.shared.session.core.SessionDispatchAuthority
 import moe.rinn.mychu.shared.session.core.SessionDispatchReservation
+import moe.rinn.mychu.shared.session.core.SessionGlobalPrivacyGate
 import moe.rinn.mychu.shared.session.core.SessionHttpRequest
 import moe.rinn.mychu.shared.session.core.SessionOperationContract
 import moe.rinn.mychu.shared.session.core.SessionProviderId
@@ -41,6 +42,7 @@ internal class CampusAuthorityDispatchBridge(
     private val hostLeaseId: String,
     private val onAfterSettlementLocked: (suspend (SessionDispatchAdmission) -> Unit)? = null,
     private val onAfterAbandonLocked: (suspend (SessionDispatchAdmission) -> Unit)? = null,
+    private val globalPrivacyGate: SessionGlobalPrivacyGate? = null,
 ) : SessionDispatchAuthority {
     init {
         require(providerId == CampusSessionProvider.id) { "bridge is bound to the campus provider" }
@@ -50,9 +52,12 @@ internal class CampusAuthorityDispatchBridge(
     private val active = mutableMapOf<Long, ActiveAdmission>()
     private var nextAdmissionId = 0L
 
-    override suspend fun isBlocked(): Boolean = host.linearize { authority ->
-        val snapshot = authority.snapshot()
-        snapshot.admissionBlocked || snapshot.privacyState != CampusPrivacyState.GRANTED
+    override suspend fun isBlocked(): Boolean {
+        if (globalPrivacyGate?.isBlocked() == true) return true
+        return host.linearize { authority ->
+            val snapshot = authority.snapshot()
+            snapshot.admissionBlocked || snapshot.privacyState != CampusPrivacyState.GRANTED
+        }
     }
 
     override suspend fun admitDispatch(
@@ -60,7 +65,11 @@ internal class CampusAuthorityDispatchBridge(
         contract: SessionOperationContract,
         request: SessionHttpRequest,
         reservation: suspend () -> SessionDispatchReservation,
-    ): SessionAdmissionDecision = host.linearize { authority ->
+    ): SessionAdmissionDecision {
+        if (globalPrivacyGate?.isBlocked() == true) {
+            return SessionAdmissionDecision.Rejected(SessionRequestFailureReason.PRIVACY_BLOCKED)
+        }
+        return host.linearize { authority ->
         if (guard.providerId != providerId || contract.key != guard.operationKey ||
             !contract.matches(request)
         ) {
@@ -103,12 +112,21 @@ internal class CampusAuthorityDispatchBridge(
             cookieTicket = reserved.cookieTicket,
             reconciliationRecordId = reserved.reconciliationRecordId,
         )
+        }
     }
 
     override suspend fun <T> settleDispatch(
         admission: SessionDispatchAdmission,
         settlement: suspend () -> T,
-    ): SessionSettlementOutcome<T> = host.linearize { authority ->
+    ): SessionSettlementOutcome<T> {
+        if (globalPrivacyGate?.isBlocked() == true) {
+            host.linearize {
+                val record = active[admission.admissionId]
+                if (record?.admission == admission) active.remove(admission.admissionId)
+            }
+            return SessionSettlementOutcome.PrivacyBlocked
+        }
+        return host.linearize { authority ->
         val record = active.remove(admission.admissionId)
         if (record == null || record.admission != admission) {
             return@linearize SessionSettlementOutcome.WaiterNotLive
@@ -126,6 +144,7 @@ internal class CampusAuthorityDispatchBridge(
             }
         }
         SessionSettlementOutcome.Applied(outcome)
+        }
     }
 
     override suspend fun abandonDispatch(admission: SessionDispatchAdmission) {
@@ -154,6 +173,9 @@ internal class CampusAuthorityDispatchBridge(
         authority: CampusSessionAuthority,
         fence: CampusOperationFence,
     ): BridgeState {
+        if (globalPrivacyGate?.isBlocked() == true) {
+            return BridgeState.PRIVACY_BLOCKED
+        }
         val snapshot = authority.snapshot()
         if (snapshot.privacyState != null &&
             snapshot.privacyState != CampusPrivacyState.GRANTED

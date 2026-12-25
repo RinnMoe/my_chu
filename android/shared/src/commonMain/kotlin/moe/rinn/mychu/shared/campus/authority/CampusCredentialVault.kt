@@ -48,7 +48,34 @@ data class CampusVaultRecordId(
 data class CampusVaultKey(
     val binding: CampusVaultBinding,
     val id: CampusVaultRecordId,
-)
+) {
+    /**
+     * Canonical length-prefixed key string. With the default [namespaceTag] of
+     * `"campus"` the prefix is byte-identical to the historical
+     * `"campus-vault-key-v1"` value; other namespaces use `"$namespaceTag-vault-key-v1"`.
+     */
+    fun canonicalKey(namespaceTag: String = "campus"): String {
+        require(isValidVaultNamespaceTag(namespaceTag)) { "invalid namespace tag" }
+        val out = StringBuilder()
+        fun append(value: String) {
+            out.append(value.length).append(':').append(value).append('|')
+        }
+        append("$namespaceTag-vault-key-v1")
+        append(binding.owner.name)
+        append(binding.ownerGeneration.toString())
+        append(binding.accountKey)
+        append(binding.identityEpoch)
+        append(id.kind.name)
+        append(id.serviceId)
+        append(id.scopeKey)
+        return out.toString()
+    }
+}
+
+private val VAULT_NAMESPACE_TAG_REGEX = Regex("[a-z0-9_-]+")
+
+internal fun isValidVaultNamespaceTag(tag: String): Boolean =
+    tag.isNotEmpty() && tag.length <= 64 && VAULT_NAMESPACE_TAG_REGEX.matches(tag)
 
 data class CampusVaultRecord(
     val key: CampusVaultKey,
@@ -68,11 +95,12 @@ fun campusRootVaultKey(
     ownerGeneration: Long,
     accountKey: String,
     identityEpoch: String,
+    rootServiceId: String = CAMPUS_ROOT_SERVICE_ID,
 ): CampusVaultKey = CampusVaultKey(
     binding = CampusVaultBinding(owner, ownerGeneration, accountKey, identityEpoch),
     id = CampusVaultRecordId(
         kind = CampusVaultRecordKind.ROOT_COOKIE,
-        serviceId = CAMPUS_ROOT_SERVICE_ID,
+        serviceId = rootServiceId,
         scopeKey = CAMPUS_ROOT_SCOPE_KEY,
     ),
 )
@@ -157,21 +185,7 @@ interface CampusCredentialVault {
     suspend fun deleteAllExcept(keep: Set<CampusVaultKey>): CampusVaultDeleteAllResult
 }
 
-internal fun CampusVaultKey.canonicalString(): String {
-    val out = StringBuilder()
-    fun append(value: String) {
-        out.append(value.length).append(':').append(value).append('|')
-    }
-    append("campus-vault-key-v1")
-    append(binding.owner.name)
-    append(binding.ownerGeneration.toString())
-    append(binding.accountKey)
-    append(binding.identityEpoch)
-    append(id.kind.name)
-    append(id.serviceId)
-    append(id.scopeKey)
-    return out.toString()
-}
+internal fun CampusVaultKey.canonicalString(): String = canonicalKey("campus")
 
 internal fun CampusVaultKey.toJournalJson(): JsonObject = buildJsonObject {
     put("owner", binding.owner.name)

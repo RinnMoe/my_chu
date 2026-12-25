@@ -19,6 +19,7 @@ class AndroidCampusAuthorityJournalStore(
     private val isolatedDirectory: File,
     private val maxJournalBytes: Int = 512 * 1024,
     private val directorySync: CampusDirectorySync = CampusAuthorityFileIo.defaultDirectorySync,
+    private val expectedRootServiceId: String = CAMPUS_ROOT_SERVICE_ID,
 ) : CampusAuthorityJournalStore {
     private val journalFile = File(isolatedDirectory, JOURNAL_FILE_NAME)
 
@@ -37,7 +38,7 @@ class AndroidCampusAuthorityJournalStore(
             } catch (_: Exception) {
                 return CampusAuthorityJournalRead.Invalid("JOURNAL_NOT_UTF8")
             }
-            when (val decoded = decodeCampusAuthorityJournalEnvelope(raw)) {
+            when (val decoded = decodeCampusAuthorityJournalEnvelope(raw, expectedRootServiceId)) {
                 is CampusAuthorityJournalDecodeResult.Valid ->
                     CampusAuthorityJournalRead.Present(decoded.journal)
                 is CampusAuthorityJournalDecodeResult.Invalid ->

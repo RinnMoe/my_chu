@@ -37,7 +37,14 @@ class CampusSessionAuthority(
     private val leasePort: CampusAuthorityLeasePort = UnavailableCampusAuthorityLeasePort,
     private val ids: CampusAuthorityIdSource = DefaultCampusAuthorityIdSource(),
     private val nowMs: () -> Long = ::campusDefaultNowMs,
+    private val rootServiceId: String = CAMPUS_ROOT_SERVICE_ID,
+    private val namespaceTag: String = "campus",
 ) {
+    init {
+        require(rootServiceId.isNotBlank()) { "rootServiceId must not be blank" }
+        require(isValidVaultNamespaceTag(namespaceTag)) { "invalid namespaceTag" }
+    }
+
     private data class LeaseRecord(
         val leaseId: String,
         val guard: CampusScopeGuard,
@@ -123,7 +130,7 @@ class CampusSessionAuthority(
         when (read) {
             CampusAuthorityJournalRead.Missing -> bootstrapLocked()
             is CampusAuthorityJournalRead.Present -> {
-                val validation = CampusAuthorityJournalCodec.validate(read.journal)
+                val validation = CampusAuthorityJournalCodec.validate(read.journal, rootServiceId)
                 if (validation != null) {
                     fatalBlock = CampusAuthorityCode.JOURNAL_CORRUPT
                     journal = null
@@ -215,7 +222,7 @@ class CampusSessionAuthority(
         if (fatalBlock != null) return false
         if (syncLeaseLocked() != null) return false
         val next = transform(current).copy(journalSeq = current.journalSeq + 1)
-        if (CampusAuthorityJournalCodec.validate(next) != null) {
+        if (CampusAuthorityJournalCodec.validate(next, rootServiceId) != null) {
             fatalBlock = CampusAuthorityCode.INVALID_STATE
             return false
         }
@@ -271,6 +278,10 @@ class CampusSessionAuthority(
             val legacyPrivacyPending = isLegacyPrivacyCleanup(current.privacy)
             val code = when {
                 legacyPrivacyPending -> convergeLegacyPrivacyWithdrawal()
+                current.cleanup?.kind == CampusCleanupKind.ACCOUNT_SIGN_OUT &&
+                    current.phase == CampusAuthorityPhase.BLOCKED &&
+                    current.targetOwner == null &&
+                    current.pendingTransaction == null -> runAccountSignOutCleanup()
                 current.pendingTransaction != null -> resolvePendingTransaction()
                 current.cleanup?.kind == CampusCleanupKind.OWNER_SWITCH &&
                     current.targetOwner != null &&
@@ -392,6 +403,46 @@ class CampusSessionAuthority(
             // Local gate only: restore GRANTED with fresh epoch/version/hash. Retains the
             // account record and existing requiresRelogin value (no forced re-login),
             // and is never blocked by external WebView cleanup failures.
+            val next = j.copy(
+                privacy = CampusPrivacyJournal(
+                    state = CampusPrivacyState.GRANTED,
+                    privacyEpoch = j.privacy.privacyEpoch + 1,
+                    consentVersion = version,
+                    consentHash = hash,
+                    cleanup = null,
+                ),
+            )
+            CampusAuthorityCommandResult(
+                if (commitLocked { next }) CampusAuthorityCode.OK else (fatalBlock ?: CampusAuthorityCode.STALE_AUTHORITY),
+            )
+        }
+
+    /**
+     * In-place consent version upgrade while already in [CampusPrivacyState.GRANTED].
+     * Updates [version]/[hash] and bumps `privacyEpoch`, preserving the active account
+     * and `requiresRelogin` (no forced re-login). Does not alter [grantConsent].
+     */
+    suspend fun upgradeConsent(version: String, hash: String): CampusAuthorityCommandResult =
+        mailbox.withLock {
+            val j = journal ?: return@withLock CampusAuthorityCommandResult(
+                fatalBlock ?: CampusAuthorityCode.NOT_OPENED,
+            )
+            if (!opened) return@withLock CampusAuthorityCommandResult(CampusAuthorityCode.NOT_OPENED)
+            if (fatalBlock != null) return@withLock CampusAuthorityCommandResult(fatalBlock!!)
+            syncLeaseLocked()?.let { return@withLock CampusAuthorityCommandResult(it) }
+            if (closing) return@withLock CampusAuthorityCommandResult(CampusAuthorityCode.AUTHORITY_CLOSING)
+            if (version.isBlank() || hash.isBlank()) {
+                return@withLock CampusAuthorityCommandResult(CampusAuthorityCode.INVALID_ARGUMENT)
+            }
+            if (j.phase != CampusAuthorityPhase.ACTIVE || j.pendingTransaction != null) {
+                return@withLock CampusAuthorityCommandResult(CampusAuthorityCode.INVALID_STATE)
+            }
+            if (j.privacy.state != CampusPrivacyState.GRANTED) {
+                return@withLock CampusAuthorityCommandResult(CampusAuthorityCode.INVALID_STATE)
+            }
+            if (j.privacy.consentVersion == version && j.privacy.consentHash == hash) {
+                return@withLock CampusAuthorityCommandResult(CampusAuthorityCode.OK)
+            }
             val next = j.copy(
                 privacy = CampusPrivacyJournal(
                     state = CampusPrivacyState.GRANTED,
@@ -538,6 +589,135 @@ class CampusSessionAuthority(
         }
     }
 
+    /**
+     * Explicit single-account sign-out as a recoverable WAL transaction:
+     *  1. Durably persists `phase = BLOCKED` + `cleanup(kind = ACCOUNT_SIGN_OUT)`
+     *     with `account = null` and bumped generations before touching the vault;
+     *  2. Outside the mailbox (still under `recoveryGate`), deletes and verifies
+     *     vault records, then commits `phase = ACTIVE, cleanup = null`.
+     *
+     * Failures in `vault.deleteAll()` never set `fatalBlock`: the persisted WAL
+     * marker remains retryable via `recover()`, `signOutAccount()`, or restart
+     * `open()`. Unlike [beginPrivacyWithdrawal], this method deletes credentials
+     * and does NOT change `privacy` state. Never touches `OWNER_SWITCH` journals.
+     */
+    suspend fun signOutAccount(): CampusAuthorityCommandResult {
+        recoveryGate.lock()
+        try {
+            val start: Pair<CampusAuthorityCode, Boolean> = mailbox.withLock {
+                val j = journal ?: return@withLock Pair(
+                    fatalBlock ?: CampusAuthorityCode.NOT_OPENED,
+                    false,
+                )
+                if (!opened) return@withLock Pair(CampusAuthorityCode.NOT_OPENED, false)
+                if (closing) return@withLock Pair(CampusAuthorityCode.AUTHORITY_CLOSING, false)
+                if (fatalBlock != null) return@withLock Pair(fatalBlock!!, false)
+                syncLeaseLocked()?.let { return@withLock Pair(it, false) }
+                if (!leaseHeld) return@withLock Pair(CampusAuthorityCode.AUTHORITY_LEASE_LOST, false)
+
+                // Retry an already persisted sign-out WAL marker.
+                if (j.phase == CampusAuthorityPhase.BLOCKED &&
+                    j.cleanup?.kind == CampusCleanupKind.ACCOUNT_SIGN_OUT
+                ) {
+                    return@withLock Pair(CampusAuthorityCode.OK, true)
+                }
+                if (j.pendingTransaction != null) {
+                    return@withLock Pair(CampusAuthorityCode.PENDING_TRANSACTION, false)
+                }
+                if (j.phase != CampusAuthorityPhase.ACTIVE || j.cleanup != null) {
+                    return@withLock Pair(CampusAuthorityCode.BLOCKED, false)
+                }
+                if (j.owner != CampusAuthorityOwner.KMP) {
+                    return@withLock Pair(CampusAuthorityCode.NOT_OWNER, false)
+                }
+                if (j.privacy.state != CampusPrivacyState.GRANTED) {
+                    return@withLock Pair(CampusAuthorityCode.PRIVACY_NOT_GRANTED, false)
+                }
+                // Idempotent when already signed out with no residual cleanup.
+                if (j.account == null) {
+                    return@withLock Pair(CampusAuthorityCode.OK, false)
+                }
+
+                val next = j.copy(
+                    phase = CampusAuthorityPhase.BLOCKED,
+                    account = null,
+                    serviceGenerations = emptyList(),
+                    requiresRelogin = true,
+                    cacheGeneration = j.cacheGeneration + 1L,
+                    academicRoute = CampusAcademicRoute.OFFLINE,
+                    routeGeneration = j.routeGeneration + 1L,
+                    cleanup = CampusCleanupJournal(
+                        kind = CampusCleanupKind.ACCOUNT_SIGN_OUT,
+                        id = ids.nextHex(16),
+                        stepsDone = 0,
+                        startedAtEpochMs = nowMs(),
+                        lastErrorCode = null,
+                        accountKey = j.account.accountKey,
+                        nonRebuildablePolicyPending = false,
+                    ),
+                )
+                if (!commitLocked { next }) {
+                    return@withLock Pair(fatalBlock ?: CampusAuthorityCode.STALE_AUTHORITY, false)
+                }
+                revokeAllRuntimeLocked(CampusAuthorityCode.FLIGHT_STALE)
+                Pair(CampusAuthorityCode.OK, true)
+            }
+            if (start.first != CampusAuthorityCode.OK || !start.second) {
+                return CampusAuthorityCommandResult(start.first)
+            }
+            return CampusAuthorityCommandResult(runAccountSignOutCleanup())
+        } finally {
+            recoveryGate.unlock()
+        }
+    }
+
+    /** Caller must hold [recoveryGate]. Runs outside the mailbox. */
+    private suspend fun runAccountSignOutCleanup(): CampusAuthorityCode {
+        mailbox.withLock { syncLeaseLocked() }?.let { return it }
+        val cur = mailbox.withLock { journal } ?: return CampusAuthorityCode.NOT_OPENED
+        if (cur.cleanup?.kind != CampusCleanupKind.ACCOUNT_SIGN_OUT ||
+            cur.phase != CampusAuthorityPhase.BLOCKED
+        ) {
+            return CampusAuthorityCode.BLOCKED
+        }
+        val cleanup = try {
+            vault.deleteAll()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            CampusVaultDeleteAllResult(verified = false, code = "SIGN_OUT_DELETE_ALL_EXCEPTION")
+        }
+        if (!cleanup.verified) {
+            val persisted = mailbox.withLock {
+                commitLocked { latest ->
+                    val c = latest.cleanup
+                    if (c == null || c.kind != CampusCleanupKind.ACCOUNT_SIGN_OUT) {
+                        latest
+                    } else {
+                        latest.copy(
+                            cleanup = c.copy(
+                                lastErrorCode = cleanup.code ?: "VAULT_DELETE_ALL_UNVERIFIED",
+                            ),
+                        )
+                    }
+                }
+            }
+            if (!persisted) return fatalBlock ?: CampusAuthorityCode.STALE_AUTHORITY
+            return CampusAuthorityCode.VAULT_FAILED
+        }
+        return mailbox.withLock {
+            val latest = journal ?: return@withLock (fatalBlock ?: CampusAuthorityCode.NOT_OPENED)
+            val c = latest.cleanup ?: return@withLock CampusAuthorityCode.OK
+            if (c.kind != CampusCleanupKind.ACCOUNT_SIGN_OUT) return@withLock CampusAuthorityCode.OK
+            val next = latest.copy(phase = CampusAuthorityPhase.ACTIVE, cleanup = null)
+            if (!commitLocked { next }) {
+                return@withLock (fatalBlock ?: CampusAuthorityCode.STALE_AUTHORITY)
+            }
+            revokeAllRuntimeLocked(CampusAuthorityCode.FLIGHT_STALE)
+            CampusAuthorityCode.OK
+        }
+    }
+
     // ------------------------------------------------------------------
     // Journal + vault staged transactions
     // ------------------------------------------------------------------
@@ -575,6 +755,7 @@ class CampusSessionAuthority(
                     ownerGeneration = j.ownerGeneration,
                     accountKey = account.accountKey,
                     identityEpoch = account.identityEpoch,
+                    rootServiceId = rootServiceId,
                 )
                 if (newRootRecord.key != expectedKey || newRootRecord.secret.isBlank()) {
                     return@withLock CampusAuthorityCommandResult(CampusAuthorityCode.INVALID_ARGUMENT)
@@ -673,6 +854,7 @@ class CampusSessionAuthority(
                     ownerGeneration = j.ownerGeneration,
                     accountKey = accountKey,
                     identityEpoch = identityEpoch,
+                    rootServiceId = rootServiceId,
                 )
                 if (rootRecord.key != expectedKey || rootRecord.secret.isBlank()) {
                     return@withLock CampusAuthorityCommandResult(CampusAuthorityCode.INVALID_ARGUMENT)
@@ -919,6 +1101,7 @@ class CampusSessionAuthority(
                 txn.ownerGeneration,
                 oldAccountKey,
                 oldEpoch,
+                rootServiceId,
             )
             val oldRoot = try {
                 vault.get(oldRootKey)
@@ -1427,7 +1610,7 @@ class CampusSessionAuthority(
             // linearized commit under the same authority mailbox lock.
             val stored = try {
                 scopedPort.write(
-                    campusScopedStorageKey(record.key.guard, publication.key),
+                    campusScopedStorageKey(record.key.guard, publication.key, namespaceTag),
                     publication.value,
                 )
             } catch (_: Exception) {
@@ -1568,7 +1751,7 @@ class CampusSessionAuthority(
         }
         // Validation and the storage write share this mailbox critical section:
         // a lifecycle transition cannot interleave between check and publish.
-        val storageKey = campusScopedStorageKey(guard, key)
+        val storageKey = campusScopedStorageKey(guard, key, namespaceTag)
         val stored = try {
             scopedPort.write(storageKey, value)
         } catch (_: Exception) {
@@ -1595,7 +1778,7 @@ class CampusSessionAuthority(
             return@withLock CampusScopedReadResult(CampusAuthorityCode.STALE_GUARD)
         }
         val value = try {
-            scopedPort.read(campusScopedStorageKey(guard, key))
+            scopedPort.read(campusScopedStorageKey(guard, key, namespaceTag))
         } catch (_: Exception) {
             null
         }
@@ -1618,7 +1801,7 @@ class CampusSessionAuthority(
             return@withLock CampusAuthorityCommandResult(CampusAuthorityCode.STALE_GUARD)
         }
         val removed = try {
-            scopedPort.delete(campusScopedStorageKey(guard, key))
+            scopedPort.delete(campusScopedStorageKey(guard, key, namespaceTag))
         } catch (_: Exception) {
             false
         }
