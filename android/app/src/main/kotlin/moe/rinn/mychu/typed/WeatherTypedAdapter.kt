@@ -223,7 +223,7 @@ internal class WeatherTypedAdapter(
                     service.read(authorization, force).toDto()
                 } catch (cancelled: CancellationException) {
                     failureDto(WeatherResultCodeDto.CANCELLED)
-                } catch (_: Throwable) {
+                } catch (_: Exception) {
                     failureDto(WeatherResultCodeDto.UNAVAILABLE)
                 }
                 settleRequest(request, result)

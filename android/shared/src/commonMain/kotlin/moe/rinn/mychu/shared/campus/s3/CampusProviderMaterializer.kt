@@ -347,7 +347,9 @@ internal class CampusMaterialStateRegistry {
             if (!effectiveGuard.matchesRequestScope(syntheticRequest)) continue
             val ticket = try {
                 cookieJar.issueDispatchTicket(effectiveGuard, syntheticRequest)
-            } catch (_: Throwable) {
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
                 continue
             }
             try {
@@ -744,7 +746,9 @@ internal class CampusProviderMaterializer(
             if (!guard.matchesRequestScope(syntheticRequest)) return false
             val ticket = try {
                 cookieJar.issueDispatchTicket(guard, syntheticRequest)
-            } catch (_: Throwable) {
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
                 return false
             }
             val result = try {

@@ -1,9 +1,20 @@
 package moe.rinn.mychu.shared
 
+import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
+import moe.rinn.mychu.shared.weather.CampusWeatherService
+import moe.rinn.mychu.shared.weather.WeatherCampusGrant
+import moe.rinn.mychu.shared.weather.WeatherReadFailure
+import moe.rinn.mychu.shared.weather.WeatherTransport
+import moe.rinn.mychu.shared.weather.WeatherTransportResult
 
 /**
  * M1.1 acceptance for the shared container: it must keep the M0.1 bootstrap
@@ -55,5 +66,43 @@ class SharedAppContainerTest {
         assertTrue(first.close())
         assertFalse(second.isClosed)
         assertTrue(second.close())
+    }
+
+    @OptIn(ExperimentalAtomicApi::class)
+    @Test
+    fun concurrentWeatherInitAndCloseCreatesAtMostOnceAndClosesEveryInstanceOnce() = runBlocking {
+        repeat(50) {
+            val createdCount = AtomicInt(0)
+            val closedCount = AtomicInt(0)
+            val container = SharedAppContainer(
+                weatherFactory = {
+                    createdCount.addAndFetch(1)
+                    CampusWeatherService(
+                        object : WeatherTransport {
+                            override suspend fun fetchForecast(grant: WeatherCampusGrant): WeatherTransportResult =
+                                WeatherTransportResult.Failure(WeatherReadFailure.UNAVAILABLE)
+
+                            override fun close() {
+                                closedCount.addAndFetch(1)
+                            }
+                        },
+                    )
+                },
+            )
+            val jobs = (0 until 8).map { index ->
+                async(Dispatchers.Default) {
+                    if (index == 4) {
+                        container.close()
+                    } else {
+                        container.weather
+                    }
+                }
+            }
+            jobs.awaitAll()
+            container.close()
+            val created = createdCount.load()
+            assertTrue(created <= 1, "expected factory called at most once, got $created")
+            assertEquals(created, closedCount.load(), "expected every created instance closed exactly once")
+        }
     }
 }

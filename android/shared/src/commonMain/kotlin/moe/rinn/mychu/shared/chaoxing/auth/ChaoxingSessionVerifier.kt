@@ -322,7 +322,9 @@ internal class ChaoxingSessionVerifier(
         internal fun hasExactResultOneAndChannelList(body: String): Boolean {
             val root = try {
                 Json.parseToJsonElement(body) as? JsonObject
-            } catch (_: Exception) {
+            } catch (_: kotlinx.serialization.SerializationException) {
+                null
+            } catch (_: IllegalArgumentException) {
                 null
             } ?: return false
             val result = root["result"] as? JsonPrimitive ?: return false

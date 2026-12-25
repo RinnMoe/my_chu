@@ -168,7 +168,7 @@ internal fun decodeCampusRootCookieSeedJson(
     val normalizedAllowed = allowedDomains.map { it.lowercase() }.toSet()
     val element = try {
         Json.parseToJsonElement(raw)
-    } catch (_: Throwable) {
+    } catch (_: Exception) {
         return null
     }
     val array = element as? JsonArray ?: return null

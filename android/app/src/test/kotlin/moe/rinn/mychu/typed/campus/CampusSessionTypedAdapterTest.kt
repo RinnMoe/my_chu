@@ -3,6 +3,7 @@ package moe.rinn.mychu.typed.campus
 import io.flutter.plugin.common.BinaryMessenger
 import java.io.File
 import java.nio.ByteBuffer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +44,7 @@ private class FakeCampusHostPort(
     var acquireCalls = 0
     var revokeCalls = 0
     var detachedEngines = mutableListOf<String>()
+    var throwOnSummary: Throwable? = null
     var throwOnRead: Throwable? = null
     var readGate: CompletableDeferred<Unit>? = null
     var onReadEntered: CompletableDeferred<Unit>? = null
@@ -57,14 +59,17 @@ private class FakeCampusHostPort(
     val activeHandles = mutableSetOf<String>()
     val revokedHandles = mutableListOf<String>()
 
-    override fun availabilitySummary() = CampusHostAvailabilitySummary(
-        enabled = isEnabled,
-        totalServices = 18,
-        typedServiceCount = 4,
-        webViewServiceCount = 3,
-        rootOnlyServiceCount = 1,
-        unavailableServiceCount = 10,
-    )
+    override fun availabilitySummary(): CampusHostAvailabilitySummary {
+        throwOnSummary?.let { throw it }
+        return CampusHostAvailabilitySummary(
+            enabled = isEnabled,
+            totalServices = 18,
+            typedServiceCount = 4,
+            webViewServiceCount = 3,
+            rootOnlyServiceCount = 1,
+            unavailableServiceCount = 10,
+        )
+    }
 
     override suspend fun executeTypedRead(
         engineBindingId: String,
@@ -239,6 +244,73 @@ class CampusSessionTypedAdapterTest {
         assertEquals(0, port.readCalls)
         adapter.close()
         lifecycle.detach()
+    }
+
+    @Test
+    fun getGateStatusThrowsHostErrorInsteadOfFakeZeroDto(): Unit = runBlocking {
+        val lifecycle = HostEngineLifecycle()
+        val binding = lifecycle.attach {}
+        val port = FakeCampusHostPort().apply {
+            throwOnSummary = IllegalStateException("summary unavailable")
+        }
+        val adapter = CampusSessionTypedAdapter(
+            port = port,
+            lifecycle = lifecycle,
+            binding = binding,
+            replies = PendingReplyRegistry(),
+            workerScope = this,
+            revocationScope = this,
+            engineBindingId = "eng-summary-err",
+            ioDispatcher = Dispatchers.Unconfined,
+        )
+        try {
+            var caught: FlutterError? = null
+            try {
+                adapter.getGateStatus()
+            } catch (error: FlutterError) {
+                caught = error
+            }
+            assertNotNull(caught)
+            assertEquals("HOST_ERROR", caught?.code)
+        } finally {
+            adapter.close()
+            lifecycle.detach()
+        }
+    }
+
+    @Test
+    fun readCancellationPropagatesAndDoesNotEmitHostError(): Unit = runBlocking {
+        val lifecycle = HostEngineLifecycle()
+        val binding = lifecycle.attach {}
+        val port = FakeCampusHostPort().apply {
+            throwOnRead = CancellationException("upstream cancelled")
+        }
+        val workerScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val revocationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val adapter = CampusSessionTypedAdapter(
+            port = port,
+            lifecycle = lifecycle,
+            binding = binding,
+            replies = PendingReplyRegistry(),
+            workerScope = workerScope,
+            revocationScope = revocationScope,
+            engineBindingId = "eng-cancel-prop",
+            ioDispatcher = Dispatchers.Default,
+        )
+        try {
+            val callbackCalled = CompletableDeferred<CampusTypedReadResultDto>()
+            adapter.executeTypedRead(50, 1, "lease-1", "information-portal.current-user") {
+                callbackCalled.complete(it.getOrThrow())
+            }
+            // Wait briefly for the coroutine to finish; CancellationException must not be converted to HOST_ERROR.
+            val gotCallback = kotlinx.coroutines.withTimeoutOrNull(150L) { callbackCalled.await() }
+            assertNull(gotCallback)
+        } finally {
+            adapter.close()
+            workerScope.cancel()
+            revocationScope.cancel()
+            lifecycle.detach()
+        }
     }
 
     @Test

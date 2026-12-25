@@ -139,10 +139,14 @@ class WeatherKmpClient {
   int _requestSequence = 0;
   WeatherCampusAuthorizationDto? _authorizedAuthorization;
   int? _authorizedEpoch;
-  Future<bool>? _authorizationFlight;
-  WeatherCampusAuthorizationDto? _authorizationFlightAuthorization;
-  int? _authorizationFlightEpoch;
+  ({WeatherCampusAuthorizationDto dto, int epoch, Future<bool> future})?
+  _authorizationFlight;
   bool _disposed = false;
+
+  bool _isStale(int epoch, int revision) =>
+      _disposed ||
+      epoch != _authorizationEpoch ||
+      revision != PrivacyAgreementService.authorizationRevision.value;
 
   Future<WeatherObservation> fetchWeather({
     required WeatherCampusAuthorization authorization,
@@ -156,14 +160,12 @@ class WeatherKmpClient {
     final revision = PrivacyAgreementService.authorizationRevision.value;
     final epoch = _authorizationEpoch;
     final accepted = await PrivacyAgreementService.isAccepted();
-    if (_disposed ||
-        epoch != _authorizationEpoch ||
-        revision != PrivacyAgreementService.authorizationRevision.value) {
+    if (_isStale(epoch, revision)) {
       throw const WeatherKmpException(WeatherKmpFailure.cancelled);
     }
     _throwIfCancelled(cancellation);
     if (!accepted) {
-      unawaited(_enqueueAuthorization(null));
+      unawaited(_enqueueAuthorization(null).catchError((Object _) => false));
       throw const WeatherKmpException(WeatherKmpFailure.authorizationRequired);
     }
     final dto = WeatherCampusAuthorizationDto(
@@ -172,10 +174,13 @@ class WeatherKmpClient {
       latitude: authorization.latitude,
       longitude: authorization.longitude,
     );
-    final granted = await _ensureAuthorization(dto, epoch);
-    if (_disposed ||
-        epoch != _authorizationEpoch ||
-        revision != PrivacyAgreementService.authorizationRevision.value) {
+    final bool granted;
+    try {
+      granted = await _ensureAuthorization(dto, epoch);
+    } catch (_) {
+      throw const WeatherKmpException(WeatherKmpFailure.unavailable);
+    }
+    if (_isStale(epoch, revision)) {
       throw const WeatherKmpException(WeatherKmpFailure.cancelled);
     }
     _throwIfCancelled(cancellation);
@@ -264,8 +269,8 @@ class WeatherKmpClient {
           authorization,
         );
         if (!result.isCompleted) result.complete(accepted);
-      } catch (_) {
-        if (!result.isCompleted) result.complete(false);
+      } catch (error, stackTrace) {
+        if (!result.isCompleted) result.completeError(error, stackTrace);
       }
     });
     return result.future;
@@ -281,9 +286,9 @@ class WeatherKmpClient {
     }
     final existing = _authorizationFlight;
     if (existing != null &&
-        _authorizationFlightAuthorization == authorization &&
-        _authorizationFlightEpoch == epoch) {
-      return existing;
+        existing.dto == authorization &&
+        existing.epoch == epoch) {
+      return existing.future;
     }
     late final Future<bool> flight;
     flight = _enqueueAuthorization(authorization).then((accepted) {
@@ -294,17 +299,15 @@ class WeatherKmpClient {
       }
       return false;
     });
-    _authorizationFlight = flight;
-    _authorizationFlightAuthorization = authorization;
-    _authorizationFlightEpoch = epoch;
+    _authorizationFlight = (dto: authorization, epoch: epoch, future: flight);
     unawaited(
-      flight.whenComplete(() {
-        if (identical(_authorizationFlight, flight)) {
-          _authorizationFlight = null;
-          _authorizationFlightAuthorization = null;
-          _authorizationFlightEpoch = null;
-        }
-      }),
+      flight
+          .then<void>((_) {}, onError: (Object _, StackTrace __) {})
+          .whenComplete(() {
+            if (identical(_authorizationFlight?.future, flight)) {
+              _authorizationFlight = null;
+            }
+          }),
     );
     return flight;
   }
@@ -315,13 +318,11 @@ class WeatherKmpClient {
     _authorizedAuthorization = null;
     _authorizedEpoch = null;
     _authorizationFlight = null;
-    _authorizationFlightAuthorization = null;
-    _authorizationFlightEpoch = null;
     final pending = _pending.values.toList(growable: false);
     for (final request in pending) {
       request.cancelLocal?.call();
     }
-    unawaited(_enqueueAuthorization(null));
+    unawaited(_enqueueAuthorization(null).catchError((Object _) => false));
   }
 
   void _throwIfCancelled(WeatherReadCancellation? cancellation) {
@@ -394,8 +395,6 @@ class WeatherKmpClient {
     _authorizedAuthorization = null;
     _authorizedEpoch = null;
     _authorizationFlight = null;
-    _authorizationFlightAuthorization = null;
-    _authorizationFlightEpoch = null;
     PrivacyAgreementService.authorizationRevision.removeListener(
       _onAuthorizationChanged,
     );

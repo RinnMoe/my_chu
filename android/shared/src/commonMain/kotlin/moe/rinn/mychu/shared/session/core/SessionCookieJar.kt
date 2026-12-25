@@ -144,7 +144,7 @@ internal class SessionCookieJar(
             store.load()
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             loaded = false
             return@withLock false
         }
@@ -426,7 +426,7 @@ internal class SessionCookieJar(
             store.commit(persistedState, next)
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             false
         }
         if (saved) {

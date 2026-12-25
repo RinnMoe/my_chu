@@ -236,7 +236,7 @@ internal class CampusWebViewLeaseBroker(
         } catch (cancelled: CancellationException) {
             cleanupLease(leaseId)
             throw cancelled
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             cleanupLease(leaseId)
             return CampusWebViewLeaseResult.Unavailable("ROOT_SEED_LOAD_FAILED")
         }
@@ -282,7 +282,7 @@ internal class CampusWebViewLeaseBroker(
         } catch (cancelled: CancellationException) {
             cleanupLease(leaseId)
             throw cancelled
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             cleanupLease(leaseId)
             CampusWebViewLeaseResult.Unavailable("LEASE_PUBLISH_FAILED")
         }

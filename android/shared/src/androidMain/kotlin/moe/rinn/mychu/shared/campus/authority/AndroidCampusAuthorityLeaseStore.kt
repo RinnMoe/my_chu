@@ -47,7 +47,7 @@ class AndroidCampusAuthorityLeaseStore(
             }
             val lock = try {
                 randomAccessFile.channel.tryLock()
-            } catch (_: Throwable) {
+            } catch (_: Exception) {
                 null
             }
             if (lock == null) {

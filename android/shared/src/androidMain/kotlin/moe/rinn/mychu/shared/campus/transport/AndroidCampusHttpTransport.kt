@@ -203,7 +203,7 @@ internal class AndroidCampusHttpTransport(
                 SessionTransportFailureKind.CONNECTION,
                 definitelyNotSent = false,
             )
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             SessionTransportOutcome.Failure(
                 SessionTransportFailureKind.UNAVAILABLE,
                 definitelyNotSent = false,

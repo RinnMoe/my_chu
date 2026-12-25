@@ -7,6 +7,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -17,6 +18,10 @@ private class MemoryPort : CourseRecordFilePort {
     var failWrite = false
     var failDelete = false
     var corruptNextRename = false
+    var cancelNextWrite = false
+    var cancelNextList = false
+    var cancelNextRead = false
+    var cancelNextRename = false
     var renameOverride: RenameOutcome? = null
     var onWriteTemp: (() -> Unit)? = null
     var onRename: ((String, String) -> Unit)? = null
@@ -24,14 +29,28 @@ private class MemoryPort : CourseRecordFilePort {
     private fun dir(accountHash: String): MutableMap<String, ByteArray> =
         files.getOrPut(accountHash) { mutableMapOf() }
 
-    override fun listFileNames(accountHash: String): List<String> =
-        dir(accountHash).keys.toList()
+    override fun listFileNames(accountHash: String): List<String> {
+        if (cancelNextList) {
+            cancelNextList = false
+            throw CancellationException("injected list cancel")
+        }
+        return dir(accountHash).keys.toList()
+    }
 
-    override fun readBytes(accountHash: String, fileName: String): ByteArray? =
-        dir(accountHash)[fileName]?.copyOf()
+    override fun readBytes(accountHash: String, fileName: String): ByteArray? {
+        if (cancelNextRead) {
+            cancelNextRead = false
+            throw CancellationException("injected read cancel")
+        }
+        return dir(accountHash)[fileName]?.copyOf()
+    }
 
     override fun writeTempSynced(accountHash: String, tempName: String, bytes: ByteArray) {
         onWriteTemp?.invoke()
+        if (cancelNextWrite) {
+            cancelNextWrite = false
+            throw CancellationException("injected write cancel")
+        }
         if (failWrite) throw IllegalStateException("injected write failure")
         dir(accountHash)[tempName] = bytes.copyOf()
     }
@@ -44,6 +63,10 @@ private class MemoryPort : CourseRecordFilePort {
         tempName: String,
         targetName: String,
     ): RenameOutcome {
+        if (cancelNextRename) {
+            cancelNextRename = false
+            throw CancellationException("injected rename cancel")
+        }
         renameOverride?.let {
             renameOverride = null
             return it
@@ -898,7 +921,7 @@ class CourseRecordStoragePilotTest {
         val service = CourseRecordPilotService(port, maxNotes = 1)
         val lease = grant(service)
         port.corruptNextRename = true
-        val unknown = service.mutate(
+        val committed = service.mutate(
             lease.leaseId,
             "engine-a",
             "op-readback",
@@ -906,8 +929,9 @@ class CourseRecordStoragePilotTest {
             null,
             CourseRecordMutation.Save(note("n1")),
         )
-        assertEquals(CourseRecordStorageStatus.OUTCOME_UNKNOWN, unknown.status)
-        assertEquals(CourseRecordCodes.READBACK_FAILED, unknown.code)
+        // Commit trusts fsynced temp write + atomic no-replace rename without redundant full readback.
+        assertEquals(CourseRecordStorageStatus.COMMITTED, committed.status)
+        assertEquals(1L, committed.revision)
         assertTrue(port.exists(lease.accountHash, "course_records.1.json"))
         assertEquals(
             CourseRecordStorageStatus.STORAGE_CORRUPT,
@@ -1012,5 +1036,58 @@ class CourseRecordStoragePilotTest {
             CourseRecordMutation.Save(note("n1")),
         )
         assertEquals(CourseRecordCodes.REVISION_CONFLICT, expectedConflict.code)
+    }
+
+    @Test
+    fun cancellationPropagatesTransparentlyFromPort() = runBlocking {
+        val port = MemoryPort()
+        val service = CourseRecordPilotService(port)
+        val lease = grant(service)
+
+        // Commit path: writeTempSynced cancellation propagates and cleans up temp file.
+        port.cancelNextWrite = true
+        var caughtWriteCancel = false
+        try {
+            service.mutate(lease.leaseId, "engine-a", "op-cancel-write", false, null, CourseRecordMutation.Save(note("n1")))
+        } catch (_: CancellationException) {
+            caughtWriteCancel = true
+        }
+        assertTrue(caughtWriteCancel)
+        assertTrue(port.files[lease.accountHash].orEmpty().keys.none { it.endsWith(".tmp") })
+
+        // Load path: listFileNames cancellation propagates.
+        port.cancelNextList = true
+        var caughtListCancel = false
+        try {
+            service.listNotes(lease.leaseId, "engine-a")
+        } catch (_: CancellationException) {
+            caughtListCancel = true
+        }
+        assertTrue(caughtListCancel)
+
+        // Commit a valid revision, then verify readBytes cancellation propagates on load.
+        assertEquals(
+            CourseRecordStorageStatus.COMMITTED,
+            service.mutate(lease.leaseId, "engine-a", "op-ok", false, null, CourseRecordMutation.Save(note("n1"))).status,
+        )
+        port.cancelNextRead = true
+        var caughtReadCancel = false
+        try {
+            service.listNotes(lease.leaseId, "engine-a")
+        } catch (_: CancellationException) {
+            caughtReadCancel = true
+        }
+        assertTrue(caughtReadCancel)
+
+        // Commit path: renameNoReplace cancellation propagates and cleans up temp file.
+        port.cancelNextRename = true
+        var caughtRenameCancel = false
+        try {
+            service.mutate(lease.leaseId, "engine-a", "op-cancel-rename", false, null, CourseRecordMutation.Save(note("n2")))
+        } catch (_: CancellationException) {
+            caughtRenameCancel = true
+        }
+        assertTrue(caughtRenameCancel)
+        assertTrue(port.files[lease.accountHash].orEmpty().keys.none { it.endsWith(".tmp") })
     }
 }

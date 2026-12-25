@@ -349,7 +349,7 @@ internal class CampusIsolatedPlatformBridge(
                 }
             }
             throw cancelled
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             withContext(NonCancellable) {
                 if (registeredToken == null) {
                     rollbackUnregisteredHandle(engineBindingId, service, handle, "acquire_failed_before_register")
@@ -434,7 +434,9 @@ internal class CampusIsolatedPlatformBridge(
                     reason = "engine_detached",
                     drainTimeoutMs = detachDrainTimeoutMs,
                 )
-            } catch (_: Throwable) {
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
                 CampusWebViewTeardownResult(
                     revoked = true,
                     cleanupVerified = false,
@@ -468,7 +470,9 @@ internal class CampusIsolatedPlatformBridge(
                 reason = reason,
                 drainTimeoutMs = detachDrainTimeoutMs,
             )
-        } catch (_: Throwable) {
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
             CampusWebViewTeardownResult(
                 revoked = true,
                 cleanupVerified = false,

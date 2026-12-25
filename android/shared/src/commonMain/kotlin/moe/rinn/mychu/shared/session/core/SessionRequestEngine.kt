@@ -165,7 +165,7 @@ internal class SessionReconciliationLedger(
             store.load()
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             loaded = false
             return@withLock false
         }
@@ -262,7 +262,7 @@ internal class SessionReconciliationLedger(
             store.commit(persistedState, next)
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             false
         }
         if (saved) {
@@ -375,7 +375,7 @@ internal class SessionRequestEngine(
                             cookieJar.abandonTicket(ticket)
                         }
                         throw cancelled
-                    } catch (_: Throwable) {
+                    } catch (_: Exception) {
                         SessionTransportOutcome.Failure(SessionTransportFailureKind.UNAVAILABLE, false)
                     }
                     admittedCall = AdmittedReadCall(admitted.admission, ticket, outcome)
@@ -427,7 +427,7 @@ internal class SessionRequestEngine(
                             cookieJar.abandonTicket(call.ticket)
                         }
                         throw cancelled
-                    } catch (_: Throwable) {
+                    } catch (_: Exception) {
                         withContext(NonCancellable) {
                             dispatchAuthority.abandonDispatch(call.admission)
                             cookieJar.abandonTicket(call.ticket)
@@ -547,7 +547,7 @@ internal class SessionRequestEngine(
                         cookieJar.abandonTicket(ticket)
                     }
                     throw cancelled
-                } catch (_: Throwable) {
+                } catch (_: Exception) {
                     SessionTransportOutcome.Failure(SessionTransportFailureKind.UNAVAILABLE, false)
                 }
                 admittedCall = AdmittedWriteCall(admitted.admission, ticket, recordId, outcome)
@@ -591,7 +591,7 @@ internal class SessionRequestEngine(
                             cookieJar.abandonTicket(call.ticket)
                         }
                         throw cancelled
-                    } catch (_: Throwable) {
+                    } catch (_: Exception) {
                         withContext(NonCancellable) {
                             dispatchAuthority.abandonDispatch(call.admission)
                             cookieJar.abandonTicket(call.ticket)
@@ -645,7 +645,7 @@ internal class SessionRequestEngine(
                         cookieJar.abandonTicket(call.ticket)
                     }
                     throw cancelled
-                } catch (_: Throwable) {
+                } catch (_: Exception) {
                     withContext(NonCancellable) {
                         dispatchAuthority.abandonDispatch(call.admission)
                         cookieJar.abandonTicket(call.ticket)
@@ -689,7 +689,7 @@ internal class SessionRequestEngine(
             events()
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             return false
         }
         return try {
@@ -697,7 +697,7 @@ internal class SessionRequestEngine(
             result is SessionCookieCommitResult.Applied
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             false
         }
     }
@@ -707,7 +707,7 @@ internal class SessionRequestEngine(
             block()
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             false
         }
 
@@ -729,7 +729,7 @@ internal class SessionRequestEngine(
             classifier(response)
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             SessionReadClassification.Fatal(SessionRequestFailureReason.RESPONSE_CLASSIFICATION_FAILED)
         }
     }
@@ -758,7 +758,7 @@ internal class SessionRequestEngine(
             classifier(response)
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             SessionWriteClassification.Unknown
         }
     }

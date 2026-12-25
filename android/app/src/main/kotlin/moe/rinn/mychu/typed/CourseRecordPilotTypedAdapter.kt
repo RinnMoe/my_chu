@@ -278,7 +278,7 @@ internal class CourseRecordPilotTypedAdapter(
                 complete(null)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Throwable) {
+            } catch (_: Exception) {
                 outcome = Result.failure(error(CourseRecordCodes.IO_FAILURE))
                 complete(null)
             } finally {

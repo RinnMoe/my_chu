@@ -99,15 +99,8 @@ internal class CampusSessionTypedAdapter(
     override fun getGateStatus(): CampusAvailabilitySummaryDto {
         val summary: CampusHostAvailabilitySummary = try {
             port.availabilitySummary()
-        } catch (_: Throwable) {
-            return CampusAvailabilitySummaryDto(
-                enabled = false,
-                totalServices = 0L,
-                typedServiceCount = 0L,
-                webViewServiceCount = 0L,
-                rootOnlyServiceCount = 0L,
-                unavailableServiceCount = 0L,
-            )
+        } catch (_: IllegalStateException) {
+            throw FlutterError("HOST_ERROR", "availability summary unavailable", null)
         }
         return CampusAvailabilitySummaryDto(
             enabled = port.isEnabled && summary.enabled && isCurrent(),
@@ -126,9 +119,9 @@ internal class CampusSessionTypedAdapter(
         operationId: String,
         callback: (Result<CampusTypedReadResultDto>) -> Unit,
     ) {
-        val rejection = validateReadEnvelope(requestId, protocolVersion, bindingLeaseId, operationId)
+        val rejection = validateEnvelope(requestId, protocolVersion, bindingLeaseId, operationId)
         if (rejection != null) {
-            callback(Result.success(rejection))
+            callback(Result.success(readDto(rejection.first, rejection.second, operationId)))
             return
         }
         submitRead(
@@ -150,9 +143,9 @@ internal class CampusSessionTypedAdapter(
         operationId: String,
         callback: (Result<CampusTypedReadResultDto>) -> Unit,
     ) {
-        val rejection = validateReadEnvelope(requestId, protocolVersion, bindingLeaseId, operationId)
+        val rejection = validateEnvelope(requestId, protocolVersion, bindingLeaseId, operationId)
         if (rejection != null) {
-            callback(Result.success(rejection))
+            callback(Result.success(readDto(rejection.first, rejection.second, operationId)))
             return
         }
         callback(
@@ -173,9 +166,9 @@ internal class CampusSessionTypedAdapter(
         service: CampusWebViewServiceDto,
         callback: (Result<CampusWebViewLeaseDto>) -> Unit,
     ) {
-        val rejection = validateLeaseEnvelope(requestId, protocolVersion, bindingLeaseId, service)
+        val rejection = validateEnvelope(requestId, protocolVersion, bindingLeaseId)
         if (rejection != null) {
-            callback(Result.success(rejection))
+            callback(Result.success(leaseDto(rejection.first, rejection.second, service)))
             return
         }
         submitAcquireWebViewLease(
@@ -193,9 +186,9 @@ internal class CampusSessionTypedAdapter(
         service: CampusWebViewServiceDto,
         callback: (Result<CampusWebViewLeaseDto>) -> Unit,
     ) {
-        val rejection = validateLeaseEnvelope(requestId, protocolVersion, leaseHandle, service)
+        val rejection = validateEnvelope(requestId, protocolVersion, leaseHandle)
         if (rejection != null) {
-            callback(Result.success(rejection))
+            callback(Result.success(leaseDto(rejection.first, rejection.second, service)))
             return
         }
         submitRead(
@@ -236,16 +229,14 @@ internal class CampusSessionTypedAdapter(
         val cleanup = revocationScope.launch {
             withContext(NonCancellable) {
                 for (job in inFlight) {
-                    try {
-                        job.join()
-                    } catch (_: Throwable) {
-                        // Proceed to retry unverified rollbacks and detach engine.
-                    }
+                    job.join()
                 }
                 val rollbacksClean = retryUnverifiedRollbacks()
                 val hostDrained = try {
                     port.detachEngine(engineBindingId)
-                } catch (_: Throwable) {
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
                     false
                 }
                 synchronized(lock) {
@@ -280,7 +271,9 @@ internal class CampusSessionTypedAdapter(
                 val rollbacksClean = retryUnverifiedRollbacks()
                 val hostDrained = try {
                     port.detachEngine(engineBindingId)
-                } catch (_: Throwable) {
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
                     false
                 }
                 rollbacksClean && hostDrained
@@ -304,7 +297,9 @@ internal class CampusSessionTypedAdapter(
         for ((handle, service) in pending) {
             val ok = try {
                 port.revokeWebViewLease(engineBindingId, handle, service).status == CampusHostStatusCode.OK
-            } catch (_: Throwable) {
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
                 false
             }
             if (ok) {
@@ -318,50 +313,26 @@ internal class CampusSessionTypedAdapter(
         return allClean
     }
 
-    private fun validateReadEnvelope(
-        requestId: Long,
-        protocolVersion: Long,
-        bindingLeaseId: String,
-        operationId: String,
-    ): CampusTypedReadResultDto? {
-        if (!port.isEnabled) {
-            return readDto(CampusSessionStatusDto.DISABLED, "CAMPUS_SESSION_DISABLED", operationId)
-        }
-        if (!isCurrent()) {
-            return readDto(CampusSessionStatusDto.ENGINE_DETACHED, "ENGINE_DETACHED", operationId)
-        }
-        if (protocolVersion != CampusSessionHostGate.PROTOCOL_VERSION) {
-            return readDto(CampusSessionStatusDto.PROTOCOL_MISMATCH, "PROTOCOL_MISMATCH", operationId)
-        }
-        if (requestId <= 0L || bindingLeaseId.isBlank() || operationId.isBlank()) {
-            return readDto(CampusSessionStatusDto.INVALID_REQUEST, "INVALID_REQUEST", operationId)
-        }
-        if (synchronized(lock) { requests.containsKey(requestId) || requests.size >= MAX_PENDING }) {
-            return readDto(CampusSessionStatusDto.INVALID_REQUEST, "REQUEST_REJECTED", operationId)
-        }
-        return null
-    }
-
-    private fun validateLeaseEnvelope(
+    private fun validateEnvelope(
         requestId: Long,
         protocolVersion: Long,
         handleOrLeaseId: String,
-        service: CampusWebViewServiceDto,
-    ): CampusWebViewLeaseDto? {
+        operationId: String? = null,
+    ): Pair<CampusSessionStatusDto, String>? {
         if (!port.isEnabled) {
-            return leaseDto(CampusSessionStatusDto.DISABLED, "CAMPUS_SESSION_DISABLED", service)
+            return CampusSessionStatusDto.DISABLED to "CAMPUS_SESSION_DISABLED"
         }
         if (!isCurrent()) {
-            return leaseDto(CampusSessionStatusDto.ENGINE_DETACHED, "ENGINE_DETACHED", service)
+            return CampusSessionStatusDto.ENGINE_DETACHED to "ENGINE_DETACHED"
         }
         if (protocolVersion != CampusSessionHostGate.PROTOCOL_VERSION) {
-            return leaseDto(CampusSessionStatusDto.PROTOCOL_MISMATCH, "PROTOCOL_MISMATCH", service)
+            return CampusSessionStatusDto.PROTOCOL_MISMATCH to "PROTOCOL_MISMATCH"
         }
-        if (requestId <= 0L || handleOrLeaseId.isBlank()) {
-            return leaseDto(CampusSessionStatusDto.INVALID_REQUEST, "INVALID_REQUEST", service)
+        if (requestId <= 0L || handleOrLeaseId.isBlank() || (operationId != null && operationId.isBlank())) {
+            return CampusSessionStatusDto.INVALID_REQUEST to "INVALID_REQUEST"
         }
         if (synchronized(lock) { requests.containsKey(requestId) || requests.size >= MAX_PENDING }) {
-            return leaseDto(CampusSessionStatusDto.INVALID_REQUEST, "REQUEST_REJECTED", service)
+            return CampusSessionStatusDto.INVALID_REQUEST to "REQUEST_REJECTED"
         }
         return null
     }
@@ -417,7 +388,7 @@ internal class CampusSessionTypedAdapter(
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Throwable) {
+            } catch (_: Exception) {
                 val shouldDeliver = synchronized(lock) {
                     val valid = !closed &&
                         lifecycle.isCurrent(binding) &&
@@ -446,7 +417,9 @@ internal class CampusSessionTypedAdapter(
                                 handleToRollback,
                                 service.toHost(),
                             ).status == CampusHostStatusCode.OK
-                        } catch (_: Throwable) {
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
                             false
                         }
                         if (rollbackClean) {
@@ -516,7 +489,7 @@ internal class CampusSessionTypedAdapter(
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Throwable) {
+            } catch (_: Exception) {
                 outcome = failedDto()
                 if (!cancelledLocally) {
                     complete(null)

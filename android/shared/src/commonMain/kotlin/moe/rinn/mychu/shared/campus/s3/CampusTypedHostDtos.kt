@@ -1,6 +1,6 @@
 package moe.rinn.mychu.shared.campus.s3
 
-import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -55,9 +55,9 @@ internal object CampusTypedHostDtoParser {
         }
         val element = try {
             Json.parseToJsonElement(trimmed)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Throwable) {
+        } catch (_: SerializationException) {
+            return CampusDtoParseResult.Failed("NOT_JSON")
+        } catch (_: IllegalArgumentException) {
             return CampusDtoParseResult.Failed("NOT_JSON")
         }
         val obj = element as? JsonObject
@@ -73,18 +73,18 @@ internal object CampusTypedHostDtoParser {
             } ?: CampusDtoParseResult.Failed("MISSING_NAME")
 
             "graduate-academic.schedule" ->
-                graduateCollection(obj, "courses", "courseCount", "MISSING_COURSES")?.let {
-                    CampusDtoParseResult.Success(CampusGraduateScheduleDto(requiredText(obj, "term")!!, it))
+                graduateCollection(obj, "courses", "courseCount")?.let { (term, count) ->
+                    CampusDtoParseResult.Success(CampusGraduateScheduleDto(term, count))
                 } ?: CampusDtoParseResult.Failed("INVALID_COURSES")
 
             "graduate-academic.exams" ->
-                graduateCollection(obj, "exams", "examCount", "MISSING_EXAMS")?.let {
-                    CampusDtoParseResult.Success(CampusGraduateExamsDto(requiredText(obj, "term")!!, it))
+                graduateCollection(obj, "exams", "examCount")?.let { (term, count) ->
+                    CampusDtoParseResult.Success(CampusGraduateExamsDto(term, count))
                 } ?: CampusDtoParseResult.Failed("INVALID_EXAMS")
 
             "graduate-academic.grades" ->
-                graduateCollection(obj, "grades", "gradeCount", "MISSING_GRADES")?.let {
-                    CampusDtoParseResult.Success(CampusGraduateGradesDto(requiredText(obj, "term")!!, it))
+                graduateCollection(obj, "grades", "gradeCount")?.let { (term, count) ->
+                    CampusDtoParseResult.Success(CampusGraduateGradesDto(term, count))
                 } ?: CampusDtoParseResult.Failed("INVALID_GRADES")
 
             "roomis-schedule.self" -> roomisCount(element)?.let {
@@ -95,6 +95,7 @@ internal object CampusTypedHostDtoParser {
         }
     }
 
+    // Compatible with mobile_campus_user_service / portal_identity_service profile shapes.
     private fun name(obj: JsonObject?): String? {
         val value = requiredText(obj, "name") ?: requiredText(obj, "displayName") ?: requiredText(obj, "loginName")
         return value?.takeIf { it.isNotBlank() }
@@ -104,18 +105,17 @@ internal object CampusTypedHostDtoParser {
         obj: JsonObject?,
         arrayKey: String,
         countKey: String,
-        missingCode: String,
-    ): Int? {
-        if (obj == null || requiredText(obj, "term").isNullOrBlank()) return null
-        val array = obj[arrayKey]
+    ): Pair<String, Int>? {
+        val term = requiredText(obj, "term")?.takeIf { it.isNotBlank() } ?: return null
+        val array = obj?.get(arrayKey)
         if (array != null) {
-            if (array is JsonArray) return array.size
-            return null
+            return if (array is JsonArray) term to array.size else null
         }
-        val count = obj[countKey] ?: return null
-        return nonNegativeInt(count)
+        val count = obj?.get(countKey)?.let(::nonNegativeInt) ?: return null
+        return term to count
     }
 
+    // Roomis schedule endpoint returns either a bare JSON array or an object wrapping data/schedules/scheduleCount.
     private fun roomisCount(element: JsonElement): Int? {
         if (element is JsonArray) return element.size
         val obj = element as? JsonObject ?: return null

@@ -261,7 +261,7 @@ internal class SessionAuthFlightRegistry(
             finalizeFailure(flight, SessionAuthFlightFailureReason.TIMEOUT)
         } catch (_: CancellationException) {
             finalizeFailure(flight, SessionAuthFlightFailureReason.CANCELLED)
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             finalizeFailure(flight, SessionAuthFlightFailureReason.EXECUTION_FAILED)
         }
     }

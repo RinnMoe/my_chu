@@ -135,6 +135,7 @@ internal class SessionConcurrencyGovernor(
         suspend fun acquire() {
             updateCounts { waiting += 1 }
             var acquired = false
+            var completed = false
             try {
                 semaphore.acquire()
                 acquired = true
@@ -142,10 +143,12 @@ internal class SessionConcurrencyGovernor(
                     waiting -= 1
                     active += 1
                 }
-            } catch (e: Throwable) {
-                updateCounts { waiting -= 1 }
-                if (acquired) semaphore.release()
-                throw e
+                completed = true
+            } finally {
+                if (!completed) {
+                    updateCounts { waiting -= 1 }
+                    if (acquired) semaphore.release()
+                }
             }
         }
 

@@ -37,7 +37,7 @@ internal object CampusAuthorityFileIo {
         try {
             FileChannel.open(directory.toPath(), StandardOpenOption.READ).use { it.force(true) }
             true
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             false
         }
     }
@@ -105,7 +105,7 @@ internal object CampusAuthorityFileIo {
                 StandardCopyOption.REPLACE_EXISTING,
             )
             true
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             false
         }
         if (nioMoved) return true

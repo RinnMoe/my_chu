@@ -250,7 +250,7 @@ class CampusWeatherService internal constructor(
             return WeatherReadResult.Failure(WeatherReadFailure.TIMEOUT)
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             return WeatherReadResult.Failure(WeatherReadFailure.UNAVAILABLE)
         }
         return when (transportResult) {
@@ -310,7 +310,7 @@ class CampusWeatherService internal constructor(
                 temperatureC = temperature,
                 weatherCode = codeValue.toInt(),
             )
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             null
         }
     }

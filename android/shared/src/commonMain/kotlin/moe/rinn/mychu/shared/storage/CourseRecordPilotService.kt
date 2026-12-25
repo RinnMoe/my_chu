@@ -1,6 +1,7 @@
 package moe.rinn.mychu.shared.storage
 
 import kotlin.time.Clock
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.buildJsonObject
@@ -642,26 +643,16 @@ class CourseRecordPilotService(
         val finalRevision = document.revision
         val finalName = revisionFileName(finalRevision)
         val tempName = tempFileName(finalRevision, tokens.nextHex(8))
-        val bytes = try {
-            document.toJsonObject().toString().encodeToByteArray()
-        } catch (_: Exception) {
-            return CommitResult.NotCommitted(CourseRecordCodes.IO_FAILURE)
-        }
+        val bytes = document.toJsonObject().toString().encodeToByteArray()
         if (bytes.size > maxDocumentBytes) {
             return CommitResult.NotCommitted(CourseRecordCodes.SIZE_EXCEEDED)
         }
         try {
             port.writeTempSynced(lease.accountHash, tempName, bytes)
-        } catch (_: Exception) {
+        } catch (cancelled: CancellationException) {
             cleanupTemp(lease.accountHash, tempName)
-            return CommitResult.NotCommitted(CourseRecordCodes.IO_FAILURE)
-        }
-        val tempReadback = try {
-            port.readBytes(lease.accountHash, tempName)
+            throw cancelled
         } catch (_: Exception) {
-            null
-        }
-        if (tempReadback == null || !tempReadback.contentEquals(bytes)) {
             cleanupTemp(lease.accountHash, tempName)
             return CommitResult.NotCommitted(CourseRecordCodes.IO_FAILURE)
         }
@@ -672,6 +663,9 @@ class CourseRecordPilotService(
             }
             val names = try {
                 port.listFileNames(lease.accountHash)
+            } catch (cancelled: CancellationException) {
+                cleanupTemp(lease.accountHash, tempName)
+                throw cancelled
             } catch (_: Exception) {
                 cleanupTemp(lease.accountHash, tempName)
                 return@withLock CommitResult.NotCommitted(CourseRecordCodes.IO_FAILURE)
@@ -687,6 +681,9 @@ class CourseRecordPilotService(
             }
             val rename = try {
                 port.renameNoReplace(lease.accountHash, tempName, finalName)
+            } catch (cancelled: CancellationException) {
+                cleanupTemp(lease.accountHash, tempName)
+                throw cancelled
             } catch (_: Exception) {
                 RenameOutcome.FAILED
             }
@@ -700,26 +697,9 @@ class CourseRecordPilotService(
                     CommitResult.NotCommitted(CourseRecordCodes.IO_FAILURE)
                 }
                 RenameOutcome.RENAMED -> {
-                    // The rename is the commit linearization point.
-                    val readback = try {
-                        port.readBytes(lease.accountHash, finalName)
-                    } catch (_: Exception) {
-                        null
-                    }
-                    val parsed = if (readback == null) {
-                        Loaded.Invalid(CourseRecordCodes.READBACK_FAILED)
-                    } else {
-                        validateFile(readback, lease.accountHash, finalRevision)
-                    }
-                    when (parsed) {
-                        is Loaded.Valid -> {
-                            pruneOlderRevisions(lease.accountHash, finalRevision)
-                            CommitResult.Committed(finalRevision)
-                        }
-                        is Loaded.Invalid -> CommitResult.OutcomeUnknown(CourseRecordCodes.READBACK_FAILED)
-                        is Loaded.Unsupported -> CommitResult.OutcomeUnknown(CourseRecordCodes.UNSUPPORTED_SCHEMA)
-                        is Loaded.None -> CommitResult.OutcomeUnknown(CourseRecordCodes.READBACK_FAILED)
-                    }
+                    // The fsynced write + no-replace rename is the commit linearization point.
+                    pruneOlderRevisions(lease.accountHash, finalRevision)
+                    CommitResult.Committed(finalRevision)
                 }
             }
         }
@@ -728,6 +708,8 @@ class CourseRecordPilotService(
     private suspend fun loadCurrent(accountHash: String): Loaded {
         val names = try {
             port.listFileNames(accountHash)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
             return Loaded.Invalid(CourseRecordCodes.IO_FAILURE)
         }
@@ -744,6 +726,8 @@ class CourseRecordPilotService(
         val highestName = revisions.first { it.first == highestRevision }.second
         val bytes = try {
             port.readBytes(accountHash, highestName)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
             return Loaded.Invalid(CourseRecordCodes.IO_FAILURE)
         } ?: return Loaded.Invalid(CourseRecordCodes.STORAGE_CORRUPT)

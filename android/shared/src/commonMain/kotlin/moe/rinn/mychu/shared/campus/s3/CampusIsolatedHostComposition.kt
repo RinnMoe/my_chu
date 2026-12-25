@@ -774,7 +774,7 @@ internal class CampusIsolatedHostComposition(
                         ),
                     )
                     throw cancelled
-                } catch (_: Throwable) {
+                } catch (_: Exception) {
                     req.deferred.complete(
                         CampusTypedHostResult.Failed(
                             service.id,
@@ -1267,7 +1267,7 @@ internal class CampusIsolatedHostComposition(
             } catch (cancelled: CancellationException) {
                 allowed = false
                 throw cancelled
-            } catch (_: Throwable) {
+            } catch (_: Exception) {
                 allowed = false
             } finally {
                 val currentJob = kotlin.coroutines.coroutineContext[Job]

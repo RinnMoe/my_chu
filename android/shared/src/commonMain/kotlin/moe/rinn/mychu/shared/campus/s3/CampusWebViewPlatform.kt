@@ -347,7 +347,7 @@ internal class CampusWebViewPlatformController(
                 }
             }
             throw cancelled
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             if (registeredSession == null) {
                 withContext(NonCancellable) {
                     composition.revokeWebViewLease(handle, "open_failed_before_register")
@@ -424,7 +424,7 @@ internal class CampusWebViewPlatformController(
                 rollbackSession(session, "open_cancelled")
             }
             throw cancelled
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             rollbackSession(session, "open_exception")
             val blocked = composition.linearizePlatformState { cleanupFailed }
             CampusWebViewOpenResult(
@@ -533,7 +533,7 @@ internal class CampusWebViewPlatformController(
                     rollbackSession(session, "injection_cancelled")
                 }
                 throw cancelled
-            } catch (_: Throwable) {
+            } catch (_: Exception) {
                 false
             }
             if (ok == null || !isSessionUsable(session, allowOpening = false) ||
@@ -723,7 +723,7 @@ internal class CampusWebViewPlatformController(
                     val leaseRevokedOk = try {
                         composition.revokeWebViewLease(session.handle, "platform_session_teardown")
                         true
-                    } catch (_: Throwable) {
+                    } catch (_: Exception) {
                         false
                     }
                     clean = driverClean && leaseRevokedOk
@@ -842,8 +842,10 @@ internal class CampusWebViewPlatformController(
     private suspend fun runCleanupStep(block: suspend () -> Boolean): Boolean =
         try {
             block()
-        } catch (_: Throwable) {
-            // Includes CancellationException thrown by a driver API during NonCancellable teardown.
+        } catch (_: Exception) {
+            // NonCancellable teardown boundary: a single step failure/cancellation must not
+            // skip subsequent cookie/storage clearing and lease revocation; the caller's finally
+            // sets cleanupFailed = true when failClosedOnCleanupError is enabled.
             false
         }
 
@@ -852,7 +854,7 @@ internal class CampusWebViewPlatformController(
             block()
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             false
         }
 

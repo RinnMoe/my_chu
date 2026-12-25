@@ -134,7 +134,7 @@ internal class KtorWeatherTransport(
             WeatherTransportResult.Failure(WeatherReadFailure.CONNECTION)
         } catch (_: IOException) {
             WeatherTransportResult.Failure(WeatherReadFailure.CONNECTION)
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             WeatherTransportResult.Failure(WeatherReadFailure.UNAVAILABLE)
         }
     }

@@ -88,7 +88,7 @@ internal class CampusAuthorityDispatchBridge(
             reservation()
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             return@linearize SessionAdmissionDecision.Rejected(
                 SessionRequestFailureReason.PERSISTENCE_FAILED,
             )

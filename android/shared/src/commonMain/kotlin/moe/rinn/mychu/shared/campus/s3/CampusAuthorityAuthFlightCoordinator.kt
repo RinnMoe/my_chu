@@ -288,7 +288,7 @@ internal class CampusAuthorityAuthFlightCoordinator(
                         shared.onCommitLocked.invoke(authority, value, payloadForCommit, deliveredFences)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
-                    } catch (_: Throwable) {
+                    } catch (_: Exception) {
                         false
                     }
                 } else {
@@ -317,7 +317,7 @@ internal class CampusAuthorityAuthFlightCoordinator(
             failFlight(shared, SessionAuthFlightFailureReason.TIMEOUT)
         } catch (_: CancellationException) {
             failFlight(shared, SessionAuthFlightFailureReason.CANCELLED)
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             failFlight(shared, SessionAuthFlightFailureReason.EXECUTION_FAILED)
         } finally {
             stagedPayload = null
