@@ -14,6 +14,7 @@ import '../../services/academic_affairs_backend.dart';
 import '../../services/auth_service.dart';
 import '../../services/file_save_service.dart';
 import '../../services/host_auth_state.dart';
+import '../../services/ip_status_service.dart';
 import '../../services/logging/logger.dart';
 import '../../services/privacy_agreement_service.dart';
 import '../../theme/system_ui_style.dart';
@@ -60,6 +61,7 @@ class YearlyReportPage extends StatefulWidget {
     this.shareCard,
     this.isWebMessageSupported,
     this.backendResolver,
+    this.networkStatusFetcher,
     this.targetYearProvider,
     this.debugModeOverride,
   });
@@ -71,6 +73,7 @@ class YearlyReportPage extends StatefulWidget {
   final YearlyCardSharer? shareCard;
   final Future<bool> Function()? isWebMessageSupported;
   final Future<AcademicAffairsBackend?> Function()? backendResolver;
+  final Future<CampusNetworkStatus?> Function()? networkStatusFetcher;
   final int Function()? targetYearProvider;
   final bool? debugModeOverride;
 
@@ -89,6 +92,7 @@ class _YearlyReportPageState extends State<YearlyReportPage> {
   bool _disposed = false;
   bool _collecting = false;
   bool _submittingPk = false;
+  bool _campusNetworkPrompted = false;
   int _collectToken = 0;
   int _pkSubmitToken = 0;
   String? _loadError;
@@ -186,6 +190,35 @@ class _YearlyReportPageState extends State<YearlyReportPage> {
       _bridgeSupported = supported;
       _checkingBridge = false;
     });
+    if (gateMessage == null && supported) {
+      unawaited(_checkCampusNetwork());
+    }
+  }
+
+  Future<void> _checkCampusNetwork() async {
+    if (_campusNetworkPrompted || !_valid) return;
+    CampusNetworkStatus? status;
+    try {
+      final accepted = await PrivacyAgreementService.isAccepted();
+      if (!accepted || !mounted || _disposed || !_valid) return;
+      status =
+          widget.networkStatusFetcher != null
+              ? await widget.networkStatusFetcher!()
+              : await IpStatusService().fetchStatus(force: true);
+    } on Object catch (error, stackTrace) {
+      AppLogger.error(error, stackTrace: stackTrace);
+      return;
+    }
+    if (!mounted || _disposed || !_valid || _campusNetworkPrompted) return;
+    if (status != null && !status.inWhiteList) {
+      _campusNetworkPrompted = true;
+      await showAdaptiveMessageDialog(
+        context,
+        title: '提示',
+        message: '当前未连接校园网，部分数据可能加载较慢或失败。建议连接校园网使用本功能。',
+        confirmLabel: '知道了',
+      );
+    }
   }
 
   void _checkAuth() {
@@ -326,6 +359,9 @@ class _YearlyReportPageState extends State<YearlyReportPage> {
     YearlyBridgeRequest request,
     dynamic reply,
   ) async {
+    if (mounted && _pageLoading) {
+      setState(() => _pageLoading = false);
+    }
     final year = _targetYear;
     final accountKey = _owner.accountKey!;
     final results = await Future.wait<Object?>([
@@ -460,7 +496,12 @@ class _YearlyReportPageState extends State<YearlyReportPage> {
       final bridge =
           widget.bridgeFactory != null
               ? widget.bridgeFactory!(accountKey, active, onProgress)
-              : YearlyBridge(accountKey, active, onProgress: onProgress);
+              : YearlyBridge(
+                accountKey,
+                active,
+                onProgress: onProgress,
+                cache: _cache,
+              );
       final snapshot = await bridge.collect(year);
       if (!active()) return;
       final report = YearlyReportPayload.fromSnapshot(snapshot);

@@ -128,7 +128,10 @@ function applyFontMode(id) {
 let reqSeq = 0;
 const pendingCalls = new Map();
 let hostProgress = {};
+let hostLastSource = '';
+let hostLastDetail = '';
 let hostCachedReport = null;
+let hostPrefetchedReport = null;
 let hostLatestReport = null;
 let hostPartialNotice = [];
 let hostForceRefresh = false;
@@ -276,7 +279,7 @@ const originalPages = [], originalChapters = [], originalNames = [];
 let real = null, freshman = false, days = [], peak = null, subjects = [], mornings = [], nights = [], times = [], week = [];
 let selectedDay = 0, powerMonth = 6, power = [], building = 0, guesses = [], rate = () => '—';
 let periods = 0, calls = 0;
-const crew = ['企划-Rinn', '制作-GPT-6.3 Astra', 'MyCHU Wrapped制作委员会'];
+const crew = ['企划-Rinn', '制作-GPT-6.3 Astra'];
 // Independent fixture: no courses or totals are taken from the user's annual snapshot.
 function freshmanPreview() {
   const slots = [['08:30',1,2], ['10:25',3,4], ['14:00',5,6], ['15:55',7,8], ['19:00',9,11]];
@@ -2052,8 +2055,8 @@ function openLoading(swipe = 0) {
     const done = jobs.length - pending.length;
     const percent = Math.round((done / jobs.length) * 100);
     // Reserve the rows up front; stagger credits even if the data was ready before OP.
-    const target = [20, 60, 80].filter((threshold) => percent >= threshold).length;
-    while (revealed < target && now - entered >= 1100 + revealed * 380) {
+    const target = [20, 60].filter((threshold) => percent >= threshold).length;
+    while (revealed < target && revealed < credits.length && now - entered >= 1100 + revealed * 380) {
       const row = credits[revealed++];
       row.setAttribute('aria-hidden', 'false');
       row.classList.add('reveal');
@@ -2116,14 +2119,7 @@ function openLoading(swipe = 0) {
   ticker = setInterval(update, 150);
   update();
 }
-function onHostProgress(msg) {
-  if (msg.source) {
-    hostProgress[msg.source] = {
-      status: msg.status,
-      detail: msg.detail || '',
-    };
-  }
-  if (!loading || !inApp || !hostCollecting) return;
+function renderHostProgress(source = hostLastSource, detail = hostLastDetail) {
   const otherKeys = ['schedule', 'calendar', 'notes', 'exams', 'electricity', 'friends'];
   const otherDone = otherKeys.filter((k) => hostProgress[k] && hostProgress[k].status !== 'loading').length;
   let tronRatio = 0;
@@ -2144,15 +2140,46 @@ function onHostProgress(msg) {
   if (out) out.textContent = percent + '%';
   if (bar) bar.value = percent;
   if (phase) {
-    const label = sourceLabels[msg.source] || '年度数据';
-    phase.textContent = msg.detail || ('正在读取' + label);
+    const label = sourceLabels[source] || '年度数据';
+    phase.textContent = detail || (source ? '正在读取' + label : '正在准备年度数据…');
   }
   const credits = [...view.querySelectorAll('.staff > div')];
-  const target = [20, 50, 80].filter((t) => percent >= t).length;
+  const target = [25, 65].filter((t) => percent >= t).length;
   for (let i = 0; i < target && i < credits.length; i++) {
     credits[i].setAttribute('aria-hidden', 'false');
     credits[i].classList.add('reveal');
   }
+}
+function onHostProgress(msg) {
+  if (msg.source) {
+    hostLastSource = msg.source;
+    hostLastDetail = msg.detail || '';
+    hostProgress[msg.source] = {
+      status: msg.status,
+      detail: msg.detail || '',
+    };
+  }
+  if (!loading || !inApp || !hostCollecting) return;
+  renderHostProgress(msg.source, msg.detail || '');
+}
+function startHostCollect(force = false) {
+  if (!inFlightCollect) {
+    hostProgress = {};
+    hostLastSource = '';
+    hostLastDetail = '';
+    inFlightCollect = bridgeCall('yearly.collect', { force })
+      .then((report) => {
+        if (report && Array.isArray(report.rows) && report.rows.length) {
+          hostCachedReport = report;
+          hostPrefetchedReport = report;
+        }
+        return report;
+      })
+      .finally(() => {
+        inFlightCollect = null;
+      });
+  }
+  return inFlightCollect;
 }
 function finalizeHostReport(report, allowAutoAdvance = true) {
   hostLatestReport = report;
@@ -2240,6 +2267,11 @@ async function openHostLoading(swipe = 0) {
     await hostInitPromise;
     if (!loading) return;
   }
+  if (hostPrefetchedReport && !hostForceRefresh) {
+    const prefetched = hostPrefetchedReport;
+    hostPrefetchedReport = null;
+    return finalizeHostReport(prefetched, true);
+  }
   if (hostCachedReport && !hostForceRefresh) {
     hostCollecting = false;
     const phase = $('#phase');
@@ -2264,22 +2296,22 @@ async function openHostLoading(swipe = 0) {
   }
   const force = hostForceRefresh;
   hostForceRefresh = false;
+  hostPrefetchedReport = null;
   hostCollecting = true;
   const seq = ++collectSeq;
-  if (!inFlightCollect) {
-    hostProgress = {};
-    inFlightCollect = bridgeCall('yearly.collect', { force }).finally(() => {
-      inFlightCollect = null;
-    });
-  }
+  const activeCollect = startHostCollect(force);
   const phase = $('#phase');
   const rec = $('#recovery');
-  if (phase) phase.textContent = '正在准备年度数据…';
+  if (Object.keys(hostProgress).length > 0) {
+    renderHostProgress();
+  } else if (phase) {
+    phase.textContent = '正在准备年度数据…';
+  }
   if (rec) rec.innerHTML = '<p class="note">加载中......建议通过校园网访问</p>';
-  inFlightCollect
+  activeCollect
     .then((report) => {
       if (!loading || seq !== collectSeq) return;
-      hostCachedReport = report && Array.isArray(report.rows) && report.rows.length ? report : hostCachedReport;
+      hostPrefetchedReport = null;
       finalizeHostReport(report, true);
     })
     .catch(() => {
@@ -2300,6 +2332,7 @@ function loadingAction(key) {
   if (inApp) {
     if (key === 'retryAll') {
       hostForceRefresh = true;
+      hostPrefetchedReport = null;
       return openHostLoading(0);
     }
     if (key === 'useCached' && hostCachedReport) {
@@ -3241,6 +3274,9 @@ if (inApp) {
       }
       if (init.cached) {
         hostCachedReport = init.cached;
+      } else if (!inFlightCollect) {
+        // Prefetch while the user views the cover and enters a nickname.
+        startHostCollect(false).catch(() => {});
       }
       if (init.pk) {
         if (typeof init.pk.status === 'string') pkStatus = init.pk.status;
@@ -3268,6 +3304,14 @@ if (inApp) {
     if (location.hash === '#debug') debugPanel();
   }
 }
-preloadFonts().then(() => {
-  if ($('#poster')) poster();
-});
+// Defer remote webfont preloading until after initial load so CDN fonts
+// never delay WebView first paint or onLoadStop.
+const kickFontPreload = () => {
+  setTimeout(() => {
+    preloadFonts().then(() => {
+      if ($('#poster')) poster();
+    });
+  }, 0);
+};
+if (document.readyState === 'complete') kickFontPreload();
+else window.addEventListener('load', kickFontPreload, { once: true });

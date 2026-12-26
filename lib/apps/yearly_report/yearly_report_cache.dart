@@ -30,6 +30,18 @@ class YearlyPkState {
   final String? submittedAt;
 }
 
+class YearlyCachedTermExams {
+  const YearlyCachedTermExams({
+    required this.termId,
+    required this.rows,
+    required this.nextJanRows,
+  });
+
+  final String termId;
+  final List<Map<String, Object?>> rows;
+  final List<Map<String, Object?>> nextJanRows;
+}
+
 /// Account-scoped atomic disk cache for annual report snapshots and view data.
 class YearlyReportCache {
   YearlyReportCache({AccountFileCache? files})
@@ -46,6 +58,71 @@ class YearlyReportCache {
   Future<File> _pkStateFile(String accountKey, int year) async {
     final dir = await _files.accountDirectory(accountKey);
     return File('${dir.path}${Platform.pathSeparator}wrapped_pk_$year.json');
+  }
+
+  Future<File> _termExamsFile(
+    String accountKey,
+    int year,
+    String termId,
+  ) async {
+    final dir = await _files.accountDirectory(accountKey);
+    final safeTerm = termId.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+    return File(
+      '${dir.path}${Platform.pathSeparator}wrapped_exams_${year}_$safeTerm.json',
+    );
+  }
+
+  Future<YearlyCachedTermExams?> readTermExams(
+    String accountKey,
+    int year,
+    String termId,
+  ) async {
+    if (accountKey.trim().isEmpty || termId.trim().isEmpty) return null;
+    try {
+      final file = await _termExamsFile(accountKey, year, termId);
+      if (!await file.exists()) return null;
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is! Map) return null;
+      if (decoded['cacheVersion'] != _cacheVersion ||
+          decoded['year'] != year ||
+          decoded['termId'] != termId) {
+        return null;
+      }
+      final rawRows = decoded['rows'];
+      final rawNextJan = decoded['nextJanRows'];
+      if (rawRows is! List || rawNextJan is! List) return null;
+      return YearlyCachedTermExams(
+        termId: termId,
+        rows: [
+          for (final item in rawRows)
+            if (item is Map) _stringKeyMap(item),
+        ],
+        nextJanRows: [
+          for (final item in rawNextJan)
+            if (item is Map) _stringKeyMap(item),
+        ],
+      );
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<void> writeTermExams(
+    String accountKey,
+    int year,
+    String termId, {
+    required List<Map<String, Object?>> rows,
+    required List<Map<String, Object?>> nextJanRows,
+  }) async {
+    if (accountKey.trim().isEmpty || termId.trim().isEmpty) return;
+    final file = await _termExamsFile(accountKey, year, termId);
+    await _files.writeJson(file, <String, dynamic>{
+      'cacheVersion': _cacheVersion,
+      'year': year,
+      'termId': termId,
+      'rows': rows,
+      'nextJanRows': nextJanRows,
+    });
   }
 
   Future<YearlyPkState?> readPkState(String accountKey, int year) async {

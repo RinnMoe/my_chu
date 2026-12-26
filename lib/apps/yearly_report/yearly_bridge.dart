@@ -20,6 +20,7 @@ import '../academic_web/shuwei_schedule_importer.dart';
 import '../dorm_electricity/dorm_electricity_period.dart';
 import '../dorm_electricity/dorm_electricity_repository.dart';
 import '../tronclass/tronclass_service.dart';
+import 'yearly_report_cache.dart';
 import 'yearly_report_payload.dart';
 
 typedef Json = Map<String, Object?>;
@@ -61,8 +62,10 @@ class YearlyBridge {
     this.onProgress,
     Future<int?> Function()? readEnrollmentYear,
     Future<YearlyStudentProfile?> Function()? readStudentProfile,
+    YearlyReportCache? cache,
   }) : _readEnrollmentYear = readEnrollmentYear,
-       _readStudentProfile = readStudentProfile;
+       _readStudentProfile = readStudentProfile,
+       _cache = cache ?? YearlyReportCache();
 
   static const _portalProfileCardId = 'CUS_CARD_CHU_DATA_INTER';
   static const _portalProfileCardWid = '8323608899385005';
@@ -72,6 +75,7 @@ class YearlyBridge {
   final void Function(YearlyCollectProgress)? onProgress;
   final Future<int?> Function()? _readEnrollmentYear;
   final Future<YearlyStudentProfile?> Function()? _readStudentProfile;
+  final YearlyReportCache _cache;
   final String _owner;
   final bool Function() _active;
   final _calendar = AcademicCalendarService();
@@ -313,8 +317,14 @@ class YearlyBridge {
       _check();
     }
 
-    // Run independent campus/local services in parallel from t=0 while keeping
-    // teaching-system imports (schedule -> exams) ordered on the same session.
+    // Run independent campus/local services in parallel from t=0.
+    // Exams only wait for schedule's Shuwei EAMS HTTP phase (not calendar
+    // lookup or schedule expansion), so cached schedules start exams at t=0.
+    final eamsScheduleDone = Completer<void>();
+    void signalEamsScheduleDone() {
+      if (!eamsScheduleDone.isCompleted) eamsScheduleDone.complete();
+    }
+
     late ({int? undergraduateYear, int? studentYear, String? college})
     identitySummary;
     await Future.wait([
@@ -335,27 +345,34 @@ class YearlyBridge {
         gate: 'feature.tronclass.portal',
       ),
       () async {
-        await run('schedule', _schedule, gate: 'feature.academic.calendar');
-        await Future.wait([
-          run('exams', _exams, gate: 'feature.academic.exams'),
-          () async {
-            if (sources['schedule']?['status'] == 'ok' ||
-                sources['schedule']?['status'] == 'partial') {
-              await run('friends', _friends);
-              if (sources['schedule']?['status'] == 'partial' &&
-                  sources['friends']?['status'] == 'ok') {
-                sources['friends']!['status'] = 'partial';
-              }
-            } else {
-              sources['friends'] = {
-                'status': 'unavailable',
-                'reason': 'schedule_unavailable',
-              };
-              doneSources++;
-              emit('friends', 'unavailable');
-            }
-          }(),
-        ]);
+        try {
+          await run(
+            'schedule',
+            () => _schedule(onEamsDone: signalEamsScheduleDone),
+            gate: 'feature.academic.calendar',
+          );
+        } finally {
+          signalEamsScheduleDone();
+        }
+        if (sources['schedule']?['status'] == 'ok' ||
+            sources['schedule']?['status'] == 'partial') {
+          await run('friends', _friends);
+          if (sources['schedule']?['status'] == 'partial' &&
+              sources['friends']?['status'] == 'ok') {
+            sources['friends']!['status'] = 'partial';
+          }
+        } else {
+          sources['friends'] = {
+            'status': 'unavailable',
+            'reason': 'schedule_unavailable',
+          };
+          doneSources++;
+          emit('friends', 'unavailable');
+        }
+      }(),
+      () async {
+        await eamsScheduleDone.future;
+        await run('exams', _exams, gate: 'feature.academic.exams');
       }(),
     ]);
 
@@ -477,7 +494,7 @@ class YearlyBridge {
         start.month,
         start.day + (week - 1) * 7 + weekday - start.weekday,
       );
-  Future<Json> _schedule() async {
+  Future<Json> _schedule({void Function()? onEamsDone}) async {
     final clock = Stopwatch()..start();
     bool canFetch() => _active() && clock.elapsed < const Duration(seconds: 74);
     final bell = teachingScheduleFor(
@@ -495,127 +512,149 @@ class YearlyBridge {
           : ShuweiScheduleImporter().importSemester(id);
     }
 
-    AcademicScheduleFetchResult? fallback;
-    var partial = false;
-    if (current == null || catalog == null || catalog.semesters.isEmpty) {
-      try {
-        fallback = await fetch(null);
-      } catch (_) {
-        if (current == null && catalog == null) rethrow;
-      }
-    }
-    final terms =
-        fallback?.semesters ??
-        catalog?.semesters ??
-        const <AcademicSemesterOption>[];
     final data = <Json>[];
     final seen = <(String, String, String, int, int)>{};
     var duplicates = 0;
     final coverage = <String>[];
     final missing = <String>[];
-    final cached = {
-      for (final s in [current, fallback?.schedule])
-        if (s != null) s.semesterId: s,
-    };
-    final ids = {
-      for (final s in cached.values)
-        if (overlapsYear(s.semesterLabel, year)) s.semesterId,
-      for (final t in terms)
-        if (overlapsYear(t.label, year)) t.id,
-    };
-    for (final id in ids) {
-      if (!canFetch()) {
-        partial = true;
-        break;
+    var partial = false;
+    final fetchedSchedules = <AcademicPersonalSchedule>[];
+    late Set<String> ids;
+
+    try {
+      AcademicScheduleFetchResult? fallback;
+      if (current == null || catalog == null || catalog.semesters.isEmpty) {
+        try {
+          fallback = await fetch(null);
+        } catch (_) {
+          if (current == null && catalog == null) rethrow;
+        }
       }
-      _check();
-      try {
-        AcademicPersonalSchedule? saved = cached[id];
-        if (saved == null) {
-          try {
-            saved = await store.readCachedSchedule(_owner, id);
-          } catch (_) {
-            _check();
-          }
-        }
-        _check();
-        AcademicPersonalSchedule schedule;
-        if (saved != null) {
-          schedule = saved;
-        } else {
-          try {
-            schedule = (await fetch(id)).schedule;
-          } catch (_) {
-            if (!canFetch()) rethrow;
-            await Future<void>.delayed(const Duration(milliseconds: 500));
-            _check();
-            schedule = (await fetch(id)).schedule;
-          }
-        }
-        if (schedule.semesterId != id) {
-          missing.add("semester_mismatch");
+      final terms =
+          fallback?.semesters ??
+          catalog?.semesters ??
+          const <AcademicSemesterOption>[];
+      final cached = {
+        for (final s in [current, fallback?.schedule])
+          if (s != null) s.semesterId: s,
+      };
+      ids = {
+        for (final s in cached.values)
+          if (overlapsYear(s.semesterLabel, year)) s.semesterId,
+        for (final t in terms)
+          if (overlapsYear(t.label, year)) t.id,
+      };
+      for (final id in ids) {
+        if (!canFetch()) {
           partial = true;
-          continue;
+          break;
         }
         _check();
-        final start = await _calendar.ensureTermStartDateForSemester(
-          schedule.semesterLabel,
-        );
-        if (start == null) {
-          missing.add("calendar");
-          partial = true;
-          continue;
-        }
-        _check();
-        coverage.add(schedule.semesterLabel);
-        for (final entry in schedule.entries) {
-          final time = bell.range(entry.startPeriod, entry.endPeriod);
-          if (time == null) {
-            missing.add("period");
+        try {
+          AcademicPersonalSchedule? saved = cached[id];
+          if (saved == null) {
+            try {
+              saved = await store.readCachedSchedule(_owner, id);
+            } catch (_) {
+              _check();
+            }
+          }
+          _check();
+          AcademicPersonalSchedule schedule;
+          if (saved != null) {
+            schedule = saved;
+          } else {
+            try {
+              schedule = (await fetch(id)).schedule;
+            } catch (_) {
+              if (!canFetch()) rethrow;
+              await Future<void>.delayed(const Duration(milliseconds: 500));
+              _check();
+              schedule = (await fetch(id)).schedule;
+            }
+          }
+          if (schedule.semesterId != id) {
+            missing.add("semester_mismatch");
             partial = true;
             continue;
           }
-          for (var week = 1; week <= schedule.maxWeek; week++) {
-            if (!entry.isVisibleInWeek(week)) continue;
-            final date = occurrence(start, week, entry.weekday);
-            if (date.year != year) continue;
-            final key = day(date);
-            if (!seen.add((
-              key,
-              entry.courseName,
-              entry.location,
-              entry.startPeriod,
-              entry.endPeriod,
-            ))) {
-              duplicates++;
-              continue;
-            }
-            _slots.putIfAbsent(key, () => {}).addAll([
-              for (int i = entry.startPeriod; i <= entry.endPeriod; i++) i,
-            ]);
-            data.add({
-              'date': key,
-              'name': entry.courseName,
-              'location': entry.location,
-              'startPeriod': entry.startPeriod,
-              'endPeriod': entry.endPeriod,
-              'term': schedule.semesterLabel,
-              'startTime': time.startText,
-              'endTime': time.endText,
-              'minutes': [
-                for (int i = entry.startPeriod; i <= entry.endPeriod; i++)
-                  bell.period(i)!,
-              ].fold<int>(0, (n, p) => n + p.endMinute - p.startMinute),
-            });
-          }
+          fetchedSchedules.add(schedule);
+        } catch (e) {
+          missing.add(
+            e is AcademicAffairsException
+                ? e.failureReason.name
+                : e.runtimeType.toString(),
+          );
+          partial = true;
         }
-      } catch (e) {
-        missing.add(
-          e is AcademicAffairsException
-              ? e.failureReason.name
-              : e.runtimeType.toString(),
-        );
+      }
+    } finally {
+      // All Shuwei EAMS schedule requests (if any) are finished; unblock exams.
+      onEamsDone?.call();
+    }
+
+    final startDates = await Future.wait(
+      fetchedSchedules.map((schedule) async {
+        try {
+          return await _calendar.ensureTermStartDateForSemester(
+            schedule.semesterLabel,
+          );
+        } catch (_) {
+          return null;
+        }
+      }),
+    );
+    _check();
+
+    for (var idx = 0; idx < fetchedSchedules.length; idx++) {
+      final schedule = fetchedSchedules[idx];
+      final start = startDates[idx];
+      if (start == null) {
+        missing.add("calendar");
         partial = true;
+        continue;
+      }
+      coverage.add(schedule.semesterLabel);
+      for (final entry in schedule.entries) {
+        final time = bell.range(entry.startPeriod, entry.endPeriod);
+        if (time == null) {
+          missing.add("period");
+          partial = true;
+          continue;
+        }
+        for (var week = 1; week <= schedule.maxWeek; week++) {
+          if (!entry.isVisibleInWeek(week)) continue;
+          final date = occurrence(start, week, entry.weekday);
+          if (date.year != year) continue;
+          final key = day(date);
+          if (!seen.add((
+            key,
+            entry.courseName,
+            entry.location,
+            entry.startPeriod,
+            entry.endPeriod,
+          ))) {
+            duplicates++;
+            continue;
+          }
+          _slots.putIfAbsent(key, () => {}).addAll([
+            for (int i = entry.startPeriod; i <= entry.endPeriod; i++) i,
+          ]);
+          data.add({
+            'date': key,
+            'name': entry.courseName,
+            'location': entry.location,
+            'startPeriod': entry.startPeriod,
+            'endPeriod': entry.endPeriod,
+            'term': schedule.semesterLabel,
+            'startTime': time.startText,
+            'endTime': time.endText,
+            'minutes': [
+              for (int i = entry.startPeriod; i <= entry.endPeriod; i++)
+                bell.period(i)!,
+            ].fold<int>(0, (n, p) => n + p.endMinute - p.startMinute),
+          });
+        }
       }
     }
     return {
@@ -662,8 +701,24 @@ class YearlyBridge {
     };
   }
 
+  /// Whether an academic semester's exams have safely concluded relative to
+  /// [now], making its exam list immutable and safe to cache across reloads.
+  static bool isPastExamSemester(String label, DateTime now) {
+    final match = RegExp(
+      r'(\d{4})[-/](\d{4}).*?第?\s*([12])\s*学期',
+    ).firstMatch(label);
+    if (match == null) return false;
+    final endYear = int.tryParse(match.group(2)!);
+    final termNo = int.tryParse(match.group(3)!);
+    if (endYear == null || termNo == null) return false;
+    final cutoff =
+        termNo == 1 ? DateTime.utc(endYear, 3, 1) : DateTime.utc(endYear, 9, 1);
+    return !now.isBefore(cutoff);
+  }
+
   Future<Json> _exams() async {
     final clock = Stopwatch()..start();
+    final now = east8Now();
     final terms = await _academic.fetchExamSemesters();
     final targetTerms = terms
         .where((t) => overlapsYear(t.label, year))
@@ -673,6 +728,7 @@ class YearlyBridge {
     final nextJanPrefix = '${year + 1}-01-';
     final datePattern = RegExp(r'\b(\d{4}-\d{2}-\d{2})\b');
     var partial = false;
+    var fetchedNetworkTerms = 0;
     // Fetch exam semesters sequentially with a short gap and one retry:
     // Shuwei EAMS rate-limits concurrent requests on the same session with an
     // HTTP 200 "点击过快" page, which would otherwise drop later semesters.
@@ -683,7 +739,16 @@ class YearlyBridge {
         break;
       }
       _check();
-      if (i > 0) {
+      final isPast = isPastExamSemester(term.label, now);
+      if (isPast) {
+        final cached = await _cache.readTermExams(_owner, year, term.id);
+        if (cached != null) {
+          rows.addAll(cached.rows);
+          nextJanRows.addAll(cached.nextJanRows);
+          continue;
+        }
+      }
+      if (fetchedNetworkTerms > 0) {
         await Future<void>.delayed(const Duration(milliseconds: 350));
         if (!_active() || clock.elapsed >= const Duration(seconds: 55)) {
           partial = true;
@@ -691,6 +756,7 @@ class YearlyBridge {
         }
         _check();
       }
+      fetchedNetworkTerms++;
       List<AcademicExam>? exams;
       for (var attempt = 0; attempt < 2; attempt++) {
         try {
@@ -707,27 +773,44 @@ class YearlyBridge {
         }
       }
       if (exams == null) continue;
+      final termRows = <Map<String, Object?>>[];
+      final termNextJanRows = <Map<String, Object?>>[];
       for (final e in exams) {
         final match = datePattern.firstMatch(e.examDate);
         final normalized = match?.group(1);
         if (normalized != null && normalized.startsWith('$year-')) {
-          rows.add({
+          termRows.add({
             'name': e.courseName,
             'date': normalized,
             'type': e.examType,
           });
         } else if (normalized != null && normalized.startsWith(nextJanPrefix)) {
-          nextJanRows.add({
+          termNextJanRows.add({
             'name': e.courseName,
             'date': normalized,
             'type': e.examType,
           });
         } else if (normalized == null && e.examDate.contains('$year')) {
-          rows.add({
+          termRows.add({
             'name': e.courseName,
             'date': e.examDate,
             'type': e.examType,
           });
+        }
+      }
+      rows.addAll(termRows);
+      nextJanRows.addAll(termNextJanRows);
+      if (isPast) {
+        try {
+          await _cache.writeTermExams(
+            _owner,
+            year,
+            term.id,
+            rows: termRows,
+            nextJanRows: termNextJanRows,
+          );
+        } on Object {
+          // Best-effort exam cache write.
         }
       }
     }
