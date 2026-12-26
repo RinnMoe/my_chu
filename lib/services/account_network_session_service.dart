@@ -6,6 +6,7 @@ import 'dart:io';
 import '../models/account.dart';
 import 'read_cancellation.dart';
 import 'campus_session_store.dart';
+import 'persistent_campus_cookie_jar.dart';
 import 'scoped_cookie_jar.dart';
 import 'service_endpoints.dart';
 
@@ -56,6 +57,11 @@ class AccountNetworkSessionService {
     if (session == null) return;
     session.clearHost(CampusServiceEndpoints.idsAuthUri);
     session.clearHost(CampusServiceEndpoints.identityRealmUri);
+    session.invalidatePersistentSession();
+  }
+
+  static void invalidatePersistentSession(String accountId) {
+    _sessions[accountId]?.invalidatePersistentSession();
   }
 
   /// Clears one path-scoped portal sub-application session.
@@ -89,8 +95,18 @@ class AccountNetworkSession {
   final _waitingRequests = Queue<Completer<void>>();
   int _activeRequests = 0;
   static const _maxConcurrentRequests = 4;
-  Future<void>? _persistentLoad;
+  final Set<String> _loadedPersistentScopes = {};
+  final Map<String, Future<void>> _pendingPersistentLoads = {};
+  int _persistentLoadGeneration = 0;
+  CampusSessionStore? _sessionStore;
   var _closed = false;
+
+  void invalidatePersistentSession() {
+    _persistentLoadGeneration++;
+    _loadedPersistentScopes.clear();
+    _pendingPersistentLoads.clear();
+    _sessionStore = null;
+  }
 
   void seed(Uri uri, String cookieHeader) {
     if (cookieHeader.isNotEmpty) _cookies.seed(uri, cookieHeader);
@@ -229,7 +245,7 @@ class AccountNetworkSession {
       }
       cancellation?.check();
       if (!stateless) {
-        final persistent = _loadPersistentSession();
+        final persistent = _loadPersistentSessionFor(uri);
         await (cancellation?.race(persistent) ?? persistent);
       }
       cancellation?.check();
@@ -404,77 +420,125 @@ class AccountNetworkSession {
     }
   }
 
-  /// Restores the durable Session Store into this account-scoped transport
-  /// just before its first request. This keeps cold-start requests usable;
-  /// [CampusSession] remains the request policy and credential boundary.
-  Future<void> _loadPersistentSession() {
-    final pending = _persistentLoad;
-    if (pending != null) return pending;
-    final future = _loadPersistentSessionImpl();
-    _persistentLoad = future;
-    future.whenComplete(() {
-      if (identical(_persistentLoad, future)) _persistentLoad = null;
-    });
-    return future;
+  /// Lazily restores the durable Session Store scopes needed for [uri] once
+  /// per account session instead of reading every registered service jar on
+  /// cold start. [CampusSession] remains the request policy and credential
+  /// boundary.
+  Future<void> _loadPersistentSessionFor(Uri uri) async {
+    final host = uri.host.toLowerCase();
+    final isRootIdentityHost =
+        host == CampusServiceEndpoints.idsAuthUri.host.toLowerCase() ||
+        host == CampusServiceEndpoints.identityRealmUri.host.toLowerCase();
+    if (isRootIdentityHost) {
+      await _ensurePersistentScope('root', () async {
+        final store =
+            _sessionStore ??= await CampusSessionStore.open(
+              accountKey: accountId,
+            );
+        final rootCookies = await store.rootCookieJar.snapshot();
+        for (final identityUri in <Uri>[
+          CampusServiceEndpoints.idsAuthUri,
+          CampusServiceEndpoints.identityRealmUri,
+        ]) {
+          final header = PersistentCampusCookieJar.headerForSnapshot(
+            rootCookies,
+            identityUri,
+          );
+          if (header.isNotEmpty) seed(identityUri, header);
+        }
+      });
+      return;
+    }
+
+    final serviceId = CampusServiceEndpoints.serviceIdForHost(uri.host);
+    final definition =
+        serviceId == null
+            ? null
+            : CampusServiceEndpoints.definitionFor(serviceId);
+    if (definition == null ||
+        definition.rootIdentity ||
+        definition.sessionMaterializer.containsWebViewSessionMaterializer) {
+      return;
+    }
+
+    final scopesByKey = <String, SessionScope>{};
+    final seedScope = definition.scopeFor(definition.seedUri);
+    scopesByKey[seedScope.key] = seedScope;
+    final requestScope = definition.scopeFor(uri);
+    scopesByKey[requestScope.key] = requestScope;
+
+    for (final entry in scopesByKey.entries) {
+      final scope = entry.value;
+      await _ensurePersistentScope(
+        '${definition.id.value}|${entry.key}',
+        () async {
+          final store =
+              _sessionStore ??= await CampusSessionStore.open(
+                accountKey: accountId,
+              );
+          if (definition.sessionMaterializer.tokenMaterializer is TokenFromJson) {
+            final cookies = await store
+                .cookieJar(definition.id, scope: scope)
+                .snapshot();
+            for (final cookie in cookies) {
+              if (cookie.secure && uri.scheme.toLowerCase() != 'https') {
+                continue;
+              }
+              if (cookie.hostOnly && cookie.domain != host) {
+                continue;
+              }
+              _cookies.seedAt(
+                cookie.domain,
+                cookie.path,
+                '${cookie.name}=${cookie.value}',
+              );
+            }
+            return;
+          }
+          if (scope is PathPrefixSessionScope) {
+            final header = await store
+                .cookieJar(definition.id, scope: scope)
+                .headerFor(uri);
+            if (header.isNotEmpty) seedScoped(uri, scope.prefix, header);
+            return;
+          }
+          final header = await store
+              .cookieJar(definition.id, scope: scope)
+              .headerFor(definition.seedUri);
+          if (header.isNotEmpty) seed(definition.seedUri, header);
+        },
+      );
+    }
   }
 
-  Future<void> _loadPersistentSessionImpl() async {
+  Future<void> _ensurePersistentScope(
+    String scopeKey,
+    Future<void> Function() loader,
+  ) async {
+    if (_loadedPersistentScopes.contains(scopeKey)) return;
+    final pending = _pendingPersistentLoads[scopeKey];
+    if (pending != null) return pending;
+    final generation = _persistentLoadGeneration;
+    final future = () async {
+      try {
+        await loader();
+        if (!_closed && generation == _persistentLoadGeneration) {
+          _loadedPersistentScopes.add(scopeKey);
+        }
+      } catch (diagnosticError, diagnosticStack) {
+        AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
+        // Pure Dart callers (and tests) may run without a Flutter secure-storage
+        // plugin. Response cookies are still retained in memory; the host Store
+        // remains the durable source whenever it is available.
+      }
+    }();
+    _pendingPersistentLoads[scopeKey] = future;
     try {
-      final store = await CampusSessionStore.open(accountKey: accountId);
-      final identityHosts = <Uri>[
-        CampusServiceEndpoints.idsAuthUri,
-        CampusServiceEndpoints.identityRealmUri,
-      ];
-      for (final uri in identityHosts) {
-        final header = await store.rootCookieHeader(uri: uri);
-        if (header.isNotEmpty) seed(uri, header);
+      await future;
+    } finally {
+      if (identical(_pendingPersistentLoads[scopeKey], future)) {
+        _pendingPersistentLoads.remove(scopeKey);
       }
-
-      for (final definition in CampusServiceEndpoints.definitions) {
-        if (definition.sessionMaterializer.containsWebViewSessionMaterializer) {
-          continue;
-        }
-        final scope = definition.scopeFor(definition.seedUri);
-        if (definition.sessionMaterializer.tokenMaterializer is TokenFromJson) {
-          final cookies = await store
-              .cookieJar(definition.id, scope: scope)
-              .snapshot();
-          for (final cookie in cookies) {
-            _cookies.seedAt(
-              cookie.domain,
-              cookie.path,
-              '${cookie.name}=${cookie.value}',
-            );
-          }
-          continue;
-        }
-        final header = await store
-            .cookieJar(definition.id, scope: scope)
-            .headerFor(definition.seedUri);
-        if (header.isNotEmpty) seed(definition.seedUri, header);
-      }
-
-      // Portal sub-applications have exact path scopes. The known production
-      // route is restored here; an exact route exchange can populate any
-      // other path lazily through the persistent CampusSessionStore.
-      const portalSubPath = '/qljfwapp/';
-      final portalUri = Uri.parse(
-        '${CampusServiceEndpoints.portalBase}$portalSubPath',
-      );
-      final portalSubHeader = await store
-          .cookieJar(
-            CampusServices.informationPortal,
-            scope: const PathPrefixSessionScope(portalSubPath),
-          )
-          .headerFor(portalUri);
-      if (portalSubHeader.isNotEmpty) {
-        seedScoped(portalUri, portalSubPath, portalSubHeader);
-      }
-    } catch (diagnosticError, diagnosticStack) {
-      AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
-      // Pure Dart callers (and tests) may run without a Flutter secure-storage
-      // plugin. Response cookies are still retained in memory; the host Store
-      // remains the durable source whenever it is available.
     }
   }
 
@@ -516,6 +580,7 @@ class AccountNetworkSession {
   void close() {
     if (_closed) return;
     _closed = true;
+    invalidatePersistentSession();
     _serialTails.clear();
     _client.close(force: true);
   }

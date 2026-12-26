@@ -53,6 +53,7 @@ class PortalApiService {
 
   Future<Map<PortalInfoKind, PortalPersonalInfo>> fetchPersonalData({
     bool force = false,
+    bool background = false,
   }) async {
     final account = await AuthService.getCurrentAccount();
     if (account == null) throw StateError('请先登录后再读取信息门户');
@@ -61,17 +62,33 @@ class PortalApiService {
     final cacheKey = _accountCacheKey(account.accountKey, route);
     final info = await _personalCache.load(
       cacheKey,
-      () => _fetchPersonalDataWithRecovery(account.accountKey, route),
+      () => _fetchPersonalDataWithRecovery(
+        account.accountKey,
+        route,
+        force: force,
+        background: background,
+      ),
       force: force,
+      background: background,
     );
     return info;
   }
 
   Future<Map<PortalInfoKind, PortalPersonalInfo>>
-  _fetchPersonalDataWithRecovery(String accountKey, PortalRoute route) async {
+  _fetchPersonalDataWithRecovery(
+    String accountKey,
+    PortalRoute route, {
+    bool force = false,
+    bool background = false,
+  }) async {
     final cacheKey = _accountCacheKey(accountKey, route);
     try {
-      return await _fetchPersonalData(accountKey, route);
+      return await _fetchPersonalData(
+        accountKey,
+        route,
+        force: force,
+        background: background,
+      );
     } on PortalAuthenticationException catch (
       diagnosticError,
       diagnosticStack
@@ -80,15 +97,27 @@ class PortalApiService {
       _personalPageBootstrapCache.invalidate(cacheKey);
       final session = await CampusSession.open(accountKey: accountKey);
       await session.invalidateService(CampusServices.informationPortal);
-      return _fetchPersonalData(accountKey, route);
+      return _fetchPersonalData(
+        accountKey,
+        route,
+        force: force,
+        background: background,
+      );
     }
   }
 
   Future<Map<PortalInfoKind, PortalPersonalInfo>> _fetchPersonalData(
     String accountKey,
-    PortalRoute route,
-  ) async {
-    final pageContext = await _bootstrapPersonalPage(accountKey, route);
+    PortalRoute route, {
+    bool force = false,
+    bool background = false,
+  }) async {
+    final pageContext = await _bootstrapPersonalPage(
+      accountKey,
+      route,
+      force: force,
+      background: background,
+    );
     final userAccount = pageContext.userAccount;
     final personalCard = pageContext.card(_personalDataCardId);
     final personalCardWid = route.personalDataCardWid;
@@ -107,6 +136,8 @@ class PortalApiService {
       userAccount,
       accountKey,
       route,
+      force: force,
+      background: background,
     );
     if (seeds.isEmpty) {
       // A legacy portal cookie can still read the account profile while the
@@ -205,8 +236,10 @@ class PortalApiService {
     Uri personalUri,
     String? userAccount,
     String accountKey,
-    PortalRoute route,
-  ) async {
+    PortalRoute route, {
+    bool force = false,
+    bool background = false,
+  }) async {
     try {
       final response = await _postJson(
         personalUri,
@@ -228,7 +261,12 @@ class PortalApiService {
       // context is still settling. Re-run the proven serial sequence once.
       AppLogger.warn('门户个人数据快速读取失败，按兼容顺序重试 (${error.runtimeType})');
     }
-    final pageContext = await _bootstrapPersonalPage(accountKey, route);
+    final pageContext = await _bootstrapPersonalPage(
+      accountKey,
+      route,
+      force: force,
+      background: background,
+    );
     final card = pageContext.card(_personalDataCardId);
     await _primePersonalDataCard(
       personalUri,
@@ -250,15 +288,19 @@ class PortalApiService {
   /// portal cookie is not enough for a new session.
   Future<_PortalPageContext> _bootstrapPersonalPage(
     String accountKey,
-    PortalRoute route,
-  ) async {
+    PortalRoute route, {
+    bool force = false,
+    bool background = false,
+  }) async {
     final cacheKey = _accountCacheKey(accountKey, route);
-    if (_personalPageBootstrapCache.isFresh(cacheKey)) {
+    if (!force && _personalPageBootstrapCache.isFresh(cacheKey)) {
       AppLogger.info('门户个人空间初始化缓存命中');
     }
     return _personalPageBootstrapCache.load(
       cacheKey,
       () => _bootstrapPersonalPageUncached(route),
+      force: force,
+      background: background,
     );
   }
 

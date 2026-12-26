@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'campus_service_id.dart';
+import 'campus_session_store.dart';
 import 'cookie_domain_policy.dart';
 import 'session_storage_support.dart';
 import 'session_materialization.dart';
@@ -348,6 +349,33 @@ class PersistentCampusCookieJar {
     uri,
   )).map((cookie) => '${cookie.name}=${cookie.value}').join('; ');
 
+  /// Matches an already-loaded snapshot against [uri] using the exact domain,
+  /// path, expiry and `Secure` rules enforced by [cookiesFor], without
+  /// touching persistent storage.
+  static String headerForSnapshot(
+    Iterable<PersistentCampusCookie> cookies,
+    Uri uri, {
+    DateTime? now,
+  }) {
+    final current = (now ?? DateTime.now()).toUtc();
+    final matched =
+        cookies
+            .where(
+              (cookie) =>
+                  !cookie.isExpired(current) &&
+                  _domainMatches(cookie, uri.host) &&
+                  CookieDomainPolicy.pathMatches(uri.path, cookie.path) &&
+                  (!cookie.secure || uri.scheme.toLowerCase() == 'https'),
+            )
+            .toList()
+          ..sort((a, b) {
+            final pathOrder = b.path.length.compareTo(a.path.length);
+            if (pathOrder != 0) return pathOrder;
+            return a.createdAt.compareTo(b.createdAt);
+          });
+    return matched.map((cookie) => '${cookie.name}=${cookie.value}').join('; ');
+  }
+
   Future<List<PersistentCampusCookie>> snapshot() async {
     final currentCookies = await _currentSnapshot();
     final now = _now().toUtc();
@@ -422,17 +450,14 @@ class PersistentCampusCookieJar {
   /// captured epoch alone would otherwise make stale in-memory cookies look
   /// valid.
   Future<List<PersistentCampusCookie>> _currentSnapshot() async {
-    await open();
     return AccountSessionStorageQueue.run(accountKey, () async {
-      if (!await _identityEpochMatchesStorage()) {
+      if (!await _identityEpochMatchesStorage(allowCache: true)) {
         _cookies.clear();
+        _opened = true;
         return const <PersistentCampusCookie>[];
       }
       await _reloadFromStorage();
-      if (!await _identityEpochMatchesStorage()) {
-        _cookies.clear();
-        return const <PersistentCampusCookie>[];
-      }
+      _opened = true;
       return List<PersistentCampusCookie>.of(_cookies.values);
     });
   }
@@ -455,11 +480,19 @@ class PersistentCampusCookieJar {
     }
   }
 
-  Future<bool> _identityEpochMatchesStorage() async {
+  Future<bool> _identityEpochMatchesStorage({bool allowCache = false}) async {
+    if (allowCache && CampusSessionStore.isDefaultStorage(_storage)) {
+      final cached = CampusSessionStore.peekCachedEpoch(accountKey);
+      if (cached != null) return cached == identityEpoch;
+    }
     final current = await _storage.read(
       key: SessionStorageKeys.identityEpochKey(accountKey),
     );
-    return current == identityEpoch;
+    final matches = current == identityEpoch;
+    if (!matches && CampusSessionStore.isDefaultStorage(_storage)) {
+      CampusSessionStore.invalidateCache(accountKey);
+    }
+    return matches;
   }
 
   void _applySetCookie(Uri requestUri, String raw, DateTime now) {

@@ -53,8 +53,14 @@ class AccountScopedCache<T> {
     String accountKey,
     Future<T> Function() loader, {
     bool force = false,
+    bool background = false,
   }) async {
-    return (await loadWithSource(accountKey, loader, force: force)).value;
+    return (await loadWithSource(
+      accountKey,
+      loader,
+      force: force,
+      background: background,
+    )).value;
   }
 
   /// Like [load], but reports whether the returned value came from the cache
@@ -63,6 +69,7 @@ class AccountScopedCache<T> {
     String accountKey,
     Future<T> Function() loader, {
     bool force = false,
+    bool background = false,
   }) async {
     final entry = _entries[accountKey];
     if (!force && entry != null && entry.expiresAt.isAfter(DateTime.now())) {
@@ -84,7 +91,7 @@ class AccountScopedCache<T> {
       return CacheLoadResult(value: entry.value, fromCache: true);
     }
     return CacheLoadResult(
-      value: await _track(accountKey, loader),
+      value: await _track(accountKey, loader, recordFailure: !background),
       fromCache: false,
     );
   }
@@ -146,11 +153,20 @@ class AccountScopedCache<T> {
     }
   }
 
-  Future<T> _track(String accountKey, Future<T> Function() loader) async {
+  Future<T> _track(
+    String accountKey,
+    Future<T> Function() loader, {
+    required bool recordFailure,
+  }) async {
     final existing = _inFlight[accountKey];
     if (existing != null) return existing;
     final generation = _generationOf(accountKey);
-    final future = _run(accountKey, generation, loader);
+    final future = _run(
+      accountKey,
+      generation,
+      loader,
+      recordFailure: recordFailure,
+    );
     _inFlight[accountKey] = future;
     try {
       return await future;
@@ -164,7 +180,12 @@ class AccountScopedCache<T> {
   void _refreshInBackground(String accountKey, Future<T> Function() loader) {
     if (_inFlight.containsKey(accountKey)) return;
     final generation = _generationOf(accountKey);
-    final future = _run(accountKey, generation, loader);
+    final future = _run(
+      accountKey,
+      generation,
+      loader,
+      recordFailure: false,
+    );
     _inFlight[accountKey] = future;
     unawaited(
       future
@@ -185,14 +206,17 @@ class AccountScopedCache<T> {
   Future<T> _run(
     String accountKey,
     int generation,
-    Future<T> Function() loader,
-  ) async {
+    Future<T> Function() loader, {
+    required bool recordFailure,
+  }) async {
     late final T value;
     try {
       value = await loader();
     } catch (error, stack) {
       AppLogger.error(error, stackTrace: stack);
-      if (_generationOf(accountKey) == generation) {
+      if (recordFailure &&
+          failureCooldown > Duration.zero &&
+          _generationOf(accountKey) == generation) {
         _failures[accountKey] = (
           DateTime.now().add(failureCooldown),
           error,
@@ -257,19 +281,22 @@ class AccountScopedBackoff {
     AccountCacheRegistry.registerBackoff(this);
   }
 
+  @visibleForTesting
+  static DateTime Function() debugClock = DateTime.now;
+
   final Duration duration;
   final Map<String, DateTime> _blockedUntil = {};
 
   bool isBlocked(String accountKey) {
     final until = _blockedUntil[accountKey];
     if (until == null) return false;
-    if (until.isAfter(DateTime.now())) return true;
+    if (until.isAfter(debugClock())) return true;
     _blockedUntil.remove(accountKey);
     return false;
   }
 
   void recordFailure(String accountKey) {
-    _blockedUntil[accountKey] = DateTime.now().add(duration);
+    _blockedUntil[accountKey] = debugClock().add(duration);
   }
 
   void clear(String accountKey) {

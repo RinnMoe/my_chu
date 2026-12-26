@@ -8,6 +8,7 @@ import '../capabilities/account_scoped_cache.dart';
 import '../capabilities/persistent_summary_cache.dart';
 import '../models/account.dart';
 import '../services/account_network_session_service.dart';
+import '../services/campus_service_session_service.dart';
 import '../services/logging/logger.dart';
 import '../services/saved_login_credential_service.dart';
 import '../services/network_self_service_auth_service.dart';
@@ -54,7 +55,11 @@ class AuthService {
   }
 
   static Future<Account?> getCurrentAccount() =>
-      CurrentAccountStore(storage: _storage).read();
+      CurrentAccountStore(storage: _storage).readCached();
+
+  static void invalidateAccountCache() {
+    CurrentAccountStore.invalidateCache();
+  }
 
   static Future<void> addAccount(
     Account account, {
@@ -65,6 +70,9 @@ class AuthService {
     await _serializeWrite(() async {
       _advanceSessionRevision();
       _advanceIdentityRevision();
+      CurrentAccountStore.invalidateCache();
+      CampusSessionStore.invalidateCache();
+      CampusSessionService.clearProjectionCache();
       NetworkSelfServiceAuthService.clearAll();
       await ZhihuishuSession.instance.clearAll();
       await TimeReminderService.clearAll();
@@ -174,6 +182,9 @@ class AuthService {
     // window in which an older session fence still appears current.
     _advanceSessionRevision();
     _advanceIdentityRevision();
+    CurrentAccountStore.invalidateCache();
+    CampusSessionStore.invalidateCache();
+    CampusSessionService.clearProjectionCache();
     await _serializeWrite(() async {
       await TimeReminderService.clearAll();
       try {
@@ -183,7 +194,7 @@ class AuthService {
       }
       await ZhihuishuSession.instance.clearAll();
       NetworkSelfServiceAuthService.clearAll();
-      final account = await getCurrentAccount();
+      final account = await CurrentAccountStore(storage: _storage).read();
       if (account != null) {
         await CampusSessionStore.open(
           accountKey: account.accountKey,
@@ -195,6 +206,8 @@ class AuthService {
       // channel-resources refresh credential), so deleteAll() would make a
       // campus logout implicitly sign out those services.
       await CurrentAccountStore(storage: _storage).clear();
+      CampusSessionStore.invalidateCache();
+      CampusSessionService.clearProjectionCache();
       // 退出登录清除已保存的账号密码；“不再询问”偏好在
       // SharedPreferences 中保留，避免丢失用户的持久化选择。
       await SavedLoginCredentialService.clearCredential();

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'campus_service_id.dart';
+import 'campus_session_store.dart';
 import 'session_storage_support.dart';
 import 'session_materialization.dart';
 
@@ -268,17 +269,14 @@ class SessionArtifactStore {
   /// root identity. Its captured epoch is not sufficient proof that the
   /// artifact is still current; the persisted epoch must be checked on read.
   Future<Map<String, TokenArtifact>> _currentSnapshot() async {
-    await open();
     return AccountSessionStorageQueue.run(accountKey, () async {
-      if (!await _identityEpochMatchesStorage()) {
+      if (!await _identityEpochMatchesStorage(allowCache: true)) {
         _artifacts.clear();
+        _opened = true;
         return const <String, TokenArtifact>{};
       }
       await _reloadFromStorage();
-      if (!await _identityEpochMatchesStorage()) {
-        _artifacts.clear();
-        return const <String, TokenArtifact>{};
-      }
+      _opened = true;
       return Map<String, TokenArtifact>.of(_artifacts);
     });
   }
@@ -308,10 +306,18 @@ class SessionArtifactStore {
     }
   }
 
-  Future<bool> _identityEpochMatchesStorage() async {
+  Future<bool> _identityEpochMatchesStorage({bool allowCache = false}) async {
+    if (allowCache && CampusSessionStore.isDefaultStorage(_storage)) {
+      final cached = CampusSessionStore.peekCachedEpoch(accountKey);
+      if (cached != null) return cached == identityEpoch;
+    }
     final current = await _storage.read(
       key: SessionStorageKeys.identityEpochKey(accountKey),
     );
-    return current == identityEpoch;
+    final matches = current == identityEpoch;
+    if (!matches && CampusSessionStore.isDefaultStorage(_storage)) {
+      CampusSessionStore.invalidateCache(accountKey);
+    }
+    return matches;
   }
 }

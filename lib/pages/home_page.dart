@@ -343,7 +343,7 @@ class _HomePageState extends State<HomePage> with CampusAuthRefresh<HomePage> {
 
   Future<void> _preloadPortalPersonalData() async {
     try {
-      await PortalApiService().fetchPersonalData();
+      await PortalApiService().fetchPersonalData(background: true);
     } catch (error, diagnosticStack) {
       AppLogger.error(error, stackTrace: diagnosticStack);
       // 后台预热失败不阻塞首页；打开“个人数据”页时会自行重试。

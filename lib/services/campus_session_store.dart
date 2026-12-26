@@ -24,19 +24,84 @@ class CampusSessionStore {
   final Map<String, PersistentCampusCookieJar> _cookieJars = {};
   SessionArtifactStore? _artifacts;
 
+  static const _defaultStorage = FlutterSecureStorage();
+  static final Map<String, String> _cachedEpochs = {};
+  static final Map<String, Future<String>> _pendingEpochs = {};
+  static int _cacheGeneration = 0;
+
+  static bool isDefaultStorage(FlutterSecureStorage storage) =>
+      identical(storage, _defaultStorage);
+
+  static String? peekCachedEpoch(String accountKey) =>
+      _cachedEpochs[accountKey];
+
+  static void invalidateCache([String? accountKey]) {
+    _cacheGeneration++;
+    if (accountKey == null) {
+      _cachedEpochs.clear();
+      _pendingEpochs.clear();
+    } else {
+      _cachedEpochs.remove(accountKey);
+      _pendingEpochs.remove(accountKey);
+    }
+  }
+
   static Future<CampusSessionStore> open({
     required String accountKey,
     FlutterSecureStorage? storage,
   }) async {
-    final secureStorage = storage ?? const FlutterSecureStorage();
-    final epoch = await AccountSessionStorageQueue.run(accountKey, () async {
-      final key = SessionStorageKeys.identityEpochKey(accountKey);
-      final existing = await secureStorage.read(key: key);
-      if (existing != null && existing.isNotEmpty) return existing;
-      final nextEpoch = _newIdentityEpoch();
-      await secureStorage.write(key: key, value: nextEpoch);
-      return nextEpoch;
-    });
+    final secureStorage = storage ?? _defaultStorage;
+    final useCache = identical(secureStorage, _defaultStorage);
+    if (useCache) {
+      final cachedEpoch = _cachedEpochs[accountKey];
+      if (cachedEpoch != null) {
+        return CampusSessionStore._(
+          accountKey: accountKey,
+          storage: secureStorage,
+          identityEpoch: cachedEpoch,
+        );
+      }
+      final pending = _pendingEpochs[accountKey];
+      if (pending != null) {
+        final epoch = await pending;
+        return CampusSessionStore._(
+          accountKey: accountKey,
+          storage: secureStorage,
+          identityEpoch: epoch,
+        );
+      }
+    }
+    Future<String> loadEpoch() => AccountSessionStorageQueue.run(
+      accountKey,
+      () async {
+        final key = SessionStorageKeys.identityEpochKey(accountKey);
+        final existing = await secureStorage.read(key: key);
+        if (existing != null && existing.isNotEmpty) return existing;
+        final nextEpoch = _newIdentityEpoch();
+        await secureStorage.write(key: key, value: nextEpoch);
+        return nextEpoch;
+      },
+    );
+    final String epoch;
+    if (useCache) {
+      final generation = _cacheGeneration;
+      final future = loadEpoch().then((value) {
+        if (generation == _cacheGeneration) {
+          _cachedEpochs[accountKey] = value;
+        }
+        return value;
+      });
+      _pendingEpochs[accountKey] = future;
+      try {
+        epoch = await future;
+      } finally {
+        if (identical(_pendingEpochs[accountKey], future)) {
+          _pendingEpochs.remove(accountKey);
+        }
+      }
+    } else {
+      epoch = await loadEpoch();
+    }
     return CampusSessionStore._(
       accountKey: accountKey,
       storage: secureStorage,
@@ -167,6 +232,13 @@ class CampusSessionStore {
         key: SessionStorageKeys.identityEpochKey(accountKey),
       );
       if (current == identityEpoch) return true;
+      if (identical(_storage, _defaultStorage)) {
+        if (current != null && current.isNotEmpty) {
+          _cachedEpochs[accountKey] = current;
+        } else {
+          _cachedEpochs.remove(accountKey);
+        }
+      }
       _cookieJars.clear();
       _artifacts = null;
       return false;
@@ -211,6 +283,12 @@ class CampusSessionStore {
           key: SessionStorageKeys.identityEpochKey(accountKey),
           value: nextEpoch,
         );
+        if (identical(_storage, _defaultStorage)) {
+          _cachedEpochs[accountKey] = nextEpoch;
+          _pendingEpochs.remove(accountKey);
+        } else {
+          invalidateCache(accountKey);
+        }
         await _clearDerivedKeys();
       });
       _cookieJars.clear();
@@ -227,10 +305,12 @@ class CampusSessionStore {
     final mutation = await beginRootMaterializationMutation();
     var ended = false;
     try {
+      invalidateCache(accountKey);
       await AccountSessionStorageQueue.clearAccountKeys(
         storage: _storage,
         accountKey: accountKey,
       );
+      invalidateCache(accountKey);
       _cookieJars.clear();
       _artifacts = null;
       ServiceGenerationRegistry.clearAccount(accountKey);

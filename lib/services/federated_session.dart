@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+
 import 'auth_service.dart';
 import 'campus_session_store.dart';
 import 'read_cancellation.dart';
@@ -50,6 +52,8 @@ class FederatedSession {
   static const connectionTimeout = Duration(seconds: 8);
   static const requestTimeout = Duration(seconds: 12);
   static const maxRedirects = 12;
+  static const transientRetryDelay = Duration(milliseconds: 300);
+  static const _maxTransientRetriesPerHop = 1;
 
   /// Runs a federated exchange from the persisted root identity and commits
   /// only the response cookies/artifacts allowed by [definition]. Root
@@ -141,17 +145,48 @@ class FederatedSession {
           reachedRedirectLimit = false;
           break;
         }
-        final request = await client.getUrl(uri).timeout(connectionTimeout);
-        cancellation?.check();
-        if (cookies.isNotEmpty) {
-          request.headers.set(HttpHeaders.cookieHeader, cookies);
+        final canRetryHop = isRetryableGetUri(uri);
+        late final HttpClientResponse response;
+        for (var attempt = 0; ; attempt++) {
+          try {
+            final request = await client.getUrl(uri).timeout(connectionTimeout);
+            cancellation?.check();
+            if (cookies.isNotEmpty) {
+              request.headers.set(HttpHeaders.cookieHeader, cookies);
+            }
+            for (final entry in headersFor(definition, jar, uri).entries) {
+              request.headers.set(entry.key, entry.value);
+            }
+            _setBrowserHeaders(request);
+            request.followRedirects = false;
+            response = await request.close().timeout(requestTimeout);
+            break;
+          } on SocketException catch (diagnosticError, diagnosticStack) {
+            if (cancellation?.isCancelled == true) throw const ReadCancelled();
+            if (!canRetryHop || attempt >= _maxTransientRetriesPerHop) rethrow;
+            AppLogger.warn(
+              'CAS 换票单跳 GET 网络异常 ($label, ${uri.host})，'
+              '${transientRetryDelay.inMilliseconds}ms 后重试 1 次: '
+              '${diagnosticError.runtimeType}',
+            );
+            AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
+            await (cancellation?.delay(transientRetryDelay) ??
+                Future<void>.delayed(transientRetryDelay));
+            cancellation?.check();
+          } on TimeoutException catch (diagnosticError, diagnosticStack) {
+            if (cancellation?.isCancelled == true) throw const ReadCancelled();
+            if (!canRetryHop || attempt >= _maxTransientRetriesPerHop) rethrow;
+            AppLogger.warn(
+              'CAS 换票单跳 GET 超时 ($label, ${uri.host})，'
+              '${transientRetryDelay.inMilliseconds}ms 后重试 1 次: '
+              '${diagnosticError.runtimeType}',
+            );
+            AppLogger.error(diagnosticError, stackTrace: diagnosticStack);
+            await (cancellation?.delay(transientRetryDelay) ??
+                Future<void>.delayed(transientRetryDelay));
+            cancellation?.check();
+          }
         }
-        for (final entry in headersFor(definition, jar, uri).entries) {
-          request.headers.set(entry.key, entry.value);
-        }
-        _setBrowserHeaders(request);
-        request.followRedirects = false;
-        final response = await request.close().timeout(requestTimeout);
         cancellation?.check();
         jar.collect(uri, response);
         final setCookieValues = response.headers[HttpHeaders.setCookieHeader];
@@ -406,6 +441,22 @@ class FederatedSession {
 
     visit(materializer);
     return headers;
+  }
+
+  /// Excludes callback URLs carrying single-use CAS/OIDC/SAML credentials
+  /// (e.g. `ticket=ST-...`, `code=...`, `SAMLart=...`) from transient GET
+  /// replay so a server that already consumed the credential on a timed-out
+  /// response is not forced to reject the retry and redirect back to login.
+  @visibleForTesting
+  static bool isRetryableGetUri(Uri uri) {
+    for (final entry in uri.queryParametersAll.entries) {
+      final key = entry.key.toLowerCase();
+      if ((key == 'ticket' || key == 'code' || key == 'samlart') &&
+          entry.value.any((value) => value.trim().isNotEmpty)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   static bool registerRedirectState(

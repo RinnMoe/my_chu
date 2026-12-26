@@ -111,6 +111,26 @@ class _CredentialPersistenceResult {
   final MaterializationRevisionStamp? stamp;
 }
 
+class _CachedSessionProjection {
+  const _CachedSessionProjection({
+    required this.identityRevision,
+    required this.identityEpoch,
+    required this.rootRevision,
+    required this.serviceRevision,
+    required this.session,
+    required this.materializedAt,
+    required this.expiresAt,
+  });
+
+  final int identityRevision;
+  final String identityEpoch;
+  final int rootRevision;
+  final int serviceRevision;
+  final CampusServiceSession session;
+  final DateTime? materializedAt;
+  final DateTime? expiresAt;
+}
+
 /// One shared service-exchange flight.
 ///
 /// The waiter count belongs to this flight instance rather than to the map key,
@@ -160,8 +180,19 @@ enum SessionInvalidationReason { authFailure, identityChanged, explicitRefresh }
 class CampusSessionService {
   static const _connectionTimeout = Duration(seconds: 8);
   static const _requestTimeout = Duration(seconds: 12);
-  static const _exchangeCooldown = Duration(minutes: 5);
-  static const _serviceExchangeCooldown = Duration(minutes: 2);
+  static const _exchangeCooldown = Duration(seconds: 15);
+  static const _serviceExchangeCooldown = Duration(seconds: 10);
+
+  @visibleForTesting
+  static const Duration exchangeCooldownForTesting = _exchangeCooldown;
+
+  @visibleForTesting
+  static const Duration serviceExchangeCooldownForTesting =
+      _serviceExchangeCooldown;
+
+  static final Map<String, _CachedSessionProjection> _projectionCache = {};
+
+  static void clearProjectionCache() => _projectionCache.clear();
 
   static final Map<String, _ServiceRefreshFlight> _refreshes = {};
   static final Map<String, _ServiceUrlRefreshFlight> _serviceRefreshes = {};
@@ -235,6 +266,7 @@ class CampusSessionService {
       scopeKey: generationScope.key,
     );
     final credentialKey = '$effectiveKey:${serviceId.value}';
+    _projectionCache.remove(credentialKey);
     if (serviceId == CampusServices.networkSelfService) {
       NetworkSelfServiceAuthService.clearAccount(effectiveKey);
     }
@@ -764,17 +796,54 @@ class CampusSessionService {
     if (definition.sessionMaterializer.containsWebViewSessionMaterializer) {
       return (session: null, materializedAt: null);
     }
+    final cacheKey = '$accountKey:${serviceId.value}';
+    final cachedProjection = _projectionCache[cacheKey];
+    if (cachedProjection != null &&
+        cachedProjection.identityRevision == AuthService.identityRevision &&
+        cachedProjection.identityEpoch == store.identityEpoch &&
+        SessionMaterializationRegistry.isRootCurrent(
+          accountKey: accountKey,
+          revision: cachedProjection.rootRevision,
+        ) &&
+        SessionMaterializationRegistry.isServiceCurrent(
+          accountKey: accountKey,
+          serviceId: serviceId,
+          revision: cachedProjection.serviceRevision,
+        ) &&
+        (cachedProjection.expiresAt == null ||
+            cachedProjection.expiresAt!.isAfter(DateTime.now().toUtc()))) {
+      return (
+        session: cachedProjection.session,
+        materializedAt: cachedProjection.materializedAt,
+      );
+    }
     for (var attempt = 0; attempt < 2; attempt++) {
       final before = await store.captureWebViewFence(
         serviceId: serviceId,
         sessionRevision: AuthService.sessionRevision,
       );
+      final identityRevision = AuthService.identityRevision;
       CampusServiceSession? session;
       final moments = <DateTime>[];
+      DateTime? earliestExpiry;
+      void recordExpiry(DateTime? candidate) {
+        if (candidate == null) return;
+        final utc = candidate.toUtc();
+        if (earliestExpiry == null || utc.isBefore(earliestExpiry!)) {
+          earliestExpiry = utc;
+        }
+      }
+
       if (serviceId == CampusServices.unifiedIdentity) {
-        final cookies = await store.rootCookieHeader();
+        final rootCookies = await store.rootCookieJar.cookiesFor(
+          CampusServiceEndpoints.idsAuthUri,
+        );
+        final cookies = _cookieHeader(rootCookies);
         if (cookies.isNotEmpty) {
           session = CampusServiceSession(cookieHeader: cookies);
+          for (final cookie in rootCookies) {
+            recordExpiry(_cookieExpiry(cookie));
+          }
         }
       } else if (definition.sessionMaterializer case CustomPostSsoBootstrap(
         :final bootstrapId,
@@ -786,6 +855,7 @@ class CampusSessionService {
             headers: {'token': artifact.rawValue},
           );
           moments.add(artifact.createdAt);
+          recordExpiry(artifact.expiresAt);
         }
       } else {
         final jar = store.cookieJar(
@@ -796,6 +866,7 @@ class CampusSessionService {
         final cookieHeader = _cookieHeader(cookies);
         for (final cookie in cookies) {
           moments.add(cookie.createdAt);
+          recordExpiry(_cookieExpiry(cookie));
         }
         final materialized = await _storeMaterializedHeaders(
           store,
@@ -804,6 +875,7 @@ class CampusSessionService {
         );
         final artifactCreatedAt = materialized.artifactCreatedAt;
         if (artifactCreatedAt != null) moments.add(artifactCreatedAt);
+        recordExpiry(materialized.artifactExpiresAt);
         if (_hasCompleteMaterialization(
           definition,
           cookieHeader,
@@ -815,23 +887,43 @@ class CampusSessionService {
           );
         }
       }
-      if (session == null) return (session: null, materializedAt: null);
+      if (session == null) {
+        _projectionCache.remove(cacheKey);
+        return (session: null, materializedAt: null);
+      }
       final after = await store.captureWebViewFence(
         serviceId: serviceId,
         sessionRevision: AuthService.sessionRevision,
       );
       if (!before.hasSameMaterialization(after)) continue;
-      return (
-        session: session.withMaterializationStamp(
-          MaterializationRevisionStamp(
-            rootRevision: after.rootRevision,
-            serviceRevision: after.serviceRevision,
-          ),
+      final sessionWithStamp = session.withMaterializationStamp(
+        MaterializationRevisionStamp(
+          rootRevision: after.rootRevision,
+          serviceRevision: after.serviceRevision,
         ),
-        materializedAt: _latestMaterialization(moments),
       );
+      final materializedAt = _latestMaterialization(moments);
+      if (identityRevision == AuthService.identityRevision) {
+        _projectionCache[cacheKey] = _CachedSessionProjection(
+          identityRevision: identityRevision,
+          identityEpoch: store.identityEpoch,
+          rootRevision: after.rootRevision,
+          serviceRevision: after.serviceRevision,
+          session: sessionWithStamp,
+          materializedAt: materializedAt,
+          expiresAt: earliestExpiry,
+        );
+      }
+      return (session: sessionWithStamp, materializedAt: materializedAt);
     }
     return (session: null, materializedAt: null);
+  }
+
+  static DateTime? _cookieExpiry(PersistentCampusCookie cookie) {
+    if (cookie.maxAge != null) {
+      return cookie.createdAt.toUtc().add(Duration(seconds: cookie.maxAge!));
+    }
+    return cookie.expires?.toUtc();
   }
 
   static String _cookieHeader(Iterable<PersistentCampusCookie> cookies) =>
@@ -895,7 +987,13 @@ class CampusSessionService {
     return visit(definition.sessionMaterializer);
   }
 
-  static Future<({Map<String, String> headers, DateTime? artifactCreatedAt})>
+  static Future<
+    ({
+      Map<String, String> headers,
+      DateTime? artifactCreatedAt,
+      DateTime? artifactExpiresAt,
+    })
+  >
   _storeMaterializedHeaders(
     CampusSessionStore store,
     CampusServiceDefinition definition,
@@ -903,6 +1001,7 @@ class CampusSessionService {
   ) async {
     final headers = <String, String>{};
     DateTime? artifactCreatedAt;
+    DateTime? artifactExpiresAt;
     Future<void> visit(SessionMaterializer materializer) async {
       switch (materializer) {
         case HeaderFromCookie(
@@ -930,6 +1029,7 @@ class CampusSessionService {
           if (artifact != null) {
             headers[headerName] = '$prefix${artifact.rawValue}';
             artifactCreatedAt = artifact.createdAt;
+            artifactExpiresAt = artifact.expiresAt;
           }
         case CookieMaterializer():
         case WebViewSessionMaterializer():
@@ -939,7 +1039,11 @@ class CampusSessionService {
     }
 
     await visit(definition.sessionMaterializer);
-    return (headers: headers, artifactCreatedAt: artifactCreatedAt);
+    return (
+      headers: headers,
+      artifactCreatedAt: artifactCreatedAt,
+      artifactExpiresAt: artifactExpiresAt,
+    );
   }
 
   static Future<(CampusServiceSession?, bool)> _refresh(
@@ -1321,6 +1425,11 @@ class CampusSessionService {
       }
       final result = await mutation.end(commit: true);
       ended = true;
+      if (tokenMaterializer is TokenFromJson) {
+        AccountNetworkSessionService.invalidatePersistentSession(
+          store.accountKey,
+        );
+      }
       return _CredentialPersistenceResult(
         committed: true,
         stamp: MaterializationRevisionStamp(
