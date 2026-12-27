@@ -7,22 +7,34 @@
   <a href="https://github.com/RinnMoe/my_chu/releases/latest"><img src="https://img.shields.io/github/v/release/RinnMoe/my_chu?logo=github&label=GitHub&style=for-the-badge" alt="GitHub latest release"></a>
 </p>
 </div>
-MyCHU 是为长安大学学生开发的第三方校园助手，聚合数十项校内学习生活服务。
+
+MyCHU 是为长安大学学生开发的第三方校园助手，聚合三十余项校内学习与生活服务。本仓库当前仅维护 Android 应用。
 
 ## 主要功能
 
-- 学习与教务：空教室查询、课堂直录播、图书馆服务、第二课堂、畅课课件下载、频道资料站、考试安排、成绩、全校排课查询、评教系统、体育系统等。
-- 校园生活：我在长大、校历、通勤车、学信网、校园网自助服务、通知公告、淘宝取件码、云达人等。
-- 校园地图：支持通过教室编码及校内地点搜索、解析，部分教学楼支持查看平面图。HarmonyOS 暂不支持此功能。
+- **学习与教务**：个人/班级/好友课表、桌面小组件与课程实时动态、空教室查询、课程空间与课堂直录播、图书馆 OPAC 与座位预约、第二课堂（青春长大）、畅课课件与签到、学习通、智慧树、频道资料站、考试安排、成绩、全校排课查询、实验选课、评教系统、体育系统与体测计算器。
+- **校园生活与 AI**：我在长大、校历与节假日标注、通勤车与渭水专线巴士、校园邮箱、学信网、校园网自助服务、通知公告、宿舍电费、空闲充电桩、违规车牌登记、淘宝取件码、云达人、2026 长大年鉴、建言献策社区与 AI 助手「问 Yui」。
+- **校园地图**：基于 Mapbox 与校内语义目录，支持跨校区地点与教室编码解析、部分教学楼室内图及外部导航唤起。
 
-## 开发文档
+## 版本与更新日志
 
-[更新日志](CHANGELOG.md)
-其余内容待补充
+- 版本号与依赖以 [pubspec.yaml](pubspec.yaml) 为准，遵循 [Semantic Versioning 2.0.0](https://semver.org/)。
+- 完整变更历史见 [CHANGELOG.md](CHANGELOG.md)（参考 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) 维护，分类为 `新增 / 变更 / 弃用 / 移除 / 修复 / 安全`）。
+- 历史安装包与差分更新可通过 [GitHub Releases](https://github.com/RinnMoe/my_chu/releases) 查看。
 
+## 本地构建与贡献
+
+欢迎通过 Issue 或 Pull Request 反馈问题与提交改进。
+
+- 本地配置模板与说明见 [config/README.md](config/README.md)（`supabase.example.json`、`upgradelink.example.json`）。
+- 常用脚本：
+  - Debug 运行/打包：`scripts/run_debug.ps1`
+  - Android Release 打包：`scripts/build_android_release.ps1`
+  - 校验更新日志包含目标版本：`dart run bin/release_notes.dart --check-version=<X.Y.Z>`
 
 ## 联系开发者
-email: [mychu@rinn.moe](mailto://mychu@rinn.moe)
+
+email: [mychu@rinn.moe](mailto:mychu@rinn.moe)
 
 ## 鸣谢
 
@@ -30,4 +42,4 @@ email: [mychu@rinn.moe](mailto://mychu@rinn.moe)
 
 ## 开源协议
 
-本项目使用 Mozilla Public License 2.0
+本项目使用 Mozilla Public License 2.0。

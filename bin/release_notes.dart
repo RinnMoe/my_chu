@@ -8,6 +8,7 @@ final _releaseHeading = RegExp(
 );
 final _sectionHeading = RegExp(r'^###[ \t]+(.+)$');
 final _entryMarker = RegExp(r'^(?:[-+*]|\d+[.)]|>)[ \t]+');
+final _referenceLinkDefinition = RegExp(r'^\[[^\]]+\]:[ \t]+\S+');
 final _inlineCode = RegExp(r'\x60([^\x60]+)\x60');
 final _inlineLink = RegExp(r'\[([^\]]+)\]\([^)]+\)');
 
@@ -43,6 +44,10 @@ List<AppRelease> parseChangelog(String markdown) {
     }
     if (sections == null) continue;
     if (line.isEmpty) {
+      hasPendingEntry = false;
+      continue;
+    }
+    if (_referenceLinkDefinition.hasMatch(line)) {
       hasPendingEntry = false;
       continue;
     }
