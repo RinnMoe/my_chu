@@ -318,6 +318,7 @@ class _SecondClassroomDetailPageState extends State<SecondClassroomDetailPage> {
         parseEast8Instant(map['startTime']) ?? widget.activity.startTime;
     final endTime =
         parseEast8Instant(map['endTime']) ?? widget.activity.endTime;
+    final activityName = '${map['name'] ?? widget.activity.name}'.trim();
     final address =
         '${map['address'] ?? ''}'.trim().isNotEmpty
             ? '${map['address']}'.trim()
@@ -367,6 +368,16 @@ class _SecondClassroomDetailPageState extends State<SecondClassroomDetailPage> {
         .map((n) => '${n.subject}\n${n.content}')
         .join('\n');
     final qqGroup = extractSecondClassroomQqGroup('$introduce\n$noticeText');
+    final campusLabels =
+        secondClassroomCampusGroups(name: activityName, address: address)
+            .where((c) => c != SecondClassroomCampus.other)
+            .map(secondClassroomCampusLabel)
+            .toList();
+    final isSupplemental = secondClassroomIsSupplemental(
+      name: activityName,
+      introduce: introduce,
+      notices: _notices,
+    );
     final attachments = secondClassroomAttachments(map);
     final seenImageUrls = <String>{};
     final imageAttachments = <SecondClassroomAttachment>[
@@ -477,13 +488,22 @@ class _SecondClassroomDetailPageState extends State<SecondClassroomDetailPage> {
                           backgroundColor: colors.secondaryContainer,
                           foregroundColor: colors.onSecondaryContainer,
                         ),
+                      if (isSupplemental)
+                        CompactBadge(
+                          label: '补录',
+                          backgroundColor: colors.tertiaryContainer,
+                          foregroundColor: colors.onTertiaryContainer,
+                        ),
+                      for (final label in campusLabels)
+                        CompactBadge(
+                          label: label,
+                          backgroundColor: colors.surfaceContainerHighest,
+                          foregroundColor: colors.onSurfaceVariant,
+                        ),
                     ],
                   ),
                   const SizedBox(height: 12),
-                  Text(
-                    '${map['name'] ?? widget.activity.name}'.trim(),
-                    style: theme.textTheme.titleLarge,
-                  ),
+                  Text(activityName, style: theme.textTheme.titleLarge),
                   const SizedBox(height: 12),
                   _InfoRow(
                     icon: Icons.event_available_outlined,

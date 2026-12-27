@@ -73,7 +73,7 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
   String _searchQuery = '';
 
   SecondClassroomLifecycle? _statusFilter;
-  SecondClassroomCampus? _campusFilter;
+  Set<SecondClassroomCampus> _campusFilters = {};
   String? _categoryFilter;
   bool _onlyFavorites = false;
   bool _onlyUnfilled = false;
@@ -99,6 +99,7 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
   int _authSyncToken = 0;
   bool _registeredIdsComplete = false;
   bool _aggregateTruncated = false;
+  String? _publicFullyLoadedQuery;
 
   @override
   void initState() {
@@ -168,6 +169,7 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
     _listError = null;
     _loadMoreError = null;
     _aggregateTruncated = false;
+    _publicFullyLoadedQuery = null;
   }
 
   void _applyAuthFailure(SecondClassroomException error) {
@@ -363,6 +365,7 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
     final token = ++_requestToken;
     final session = _capability.sessionGeneration;
     final myOnly = tab == _SecondClassroomTab.mine;
+    final query = _searchQuery;
     final aggregate = !myOnly && _activeFilterCount > 0;
     setState(() {
       _loadingList = true;
@@ -373,6 +376,7 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
       _pageNum = 0;
       _hasMore = false;
       _aggregateTruncated = false;
+      _publicFullyLoadedQuery = null;
     });
     try {
       final pageFuture =
@@ -381,12 +385,12 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
               : aggregate
               ? _capability.fetchAllActivities(
                 myOnly: false,
-                search: _searchQuery,
+                search: query,
               )
               : _capability.fetchActivitiesPage(
                 myOnly: false,
                 pageNum: 1,
-                search: _searchQuery,
+                search: query,
               );
       final registeredFuture = myOnly ? null : _loadRegisteredSnapshot();
       final page = await pageFuture;
@@ -433,7 +437,9 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
           ..addAll(normalizedRows.map(SecondClassroomActivitySummary.fromRow));
         _pageNum = page.pageNum;
         _hasMore = aggregate ? false : page.hasMore;
-        _aggregateTruncated = aggregate && page.isTruncated;
+        _aggregateTruncated = !myOnly && page.isTruncated;
+        _publicFullyLoadedQuery =
+            !myOnly && (aggregate || !page.hasMore) ? query : null;
         _loadingList = false;
       });
     } on SecondClassroomException catch (error) {
@@ -473,6 +479,7 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
     final session = _capability.sessionGeneration;
     final nextPage = _pageNum + 1;
     final myOnly = _tab == _SecondClassroomTab.mine;
+    final query = _searchQuery;
     setState(() {
       _loadingMore = true;
       _loadMoreError = null;
@@ -481,7 +488,7 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
       final page = await _capability.fetchActivitiesPage(
         myOnly: myOnly,
         pageNum: nextPage,
-        search: myOnly ? '' : _searchQuery,
+        search: myOnly ? '' : query,
       );
       if (!mounted ||
           token != _requestToken ||
@@ -509,6 +516,10 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
         _items.addAll(incoming);
         _pageNum = page.pageNum;
         _hasMore = page.hasMore;
+        if (!myOnly && !page.hasMore) {
+          _publicFullyLoadedQuery = query;
+          _aggregateTruncated = page.isTruncated;
+        }
         _loadingMore = false;
       });
     } on SecondClassroomException catch (error) {
@@ -545,7 +556,7 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
   int get _activeFilterCount {
     var count = 0;
     if (_statusFilter != null) count++;
-    if (_campusFilter != null) count++;
+    count += _campusFilters.length;
     if (_categoryFilter != null) count++;
     if (_onlyFavorites) count++;
     if (_onlyUnfilled) count++;
@@ -573,7 +584,7 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
   void _resetFilters() {
     setState(() {
       _statusFilter = null;
-      _campusFilter = null;
+      _campusFilters = {};
       _categoryFilter = null;
       _onlyFavorites = false;
       _onlyUnfilled = false;
@@ -609,8 +620,8 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
           if (_statusFilter != null && item.lifecycle != _statusFilter) {
             return false;
           }
-          if (_campusFilter != null &&
-              !item.campusGroups.contains(_campusFilter)) {
+          if (_campusFilters.isNotEmpty &&
+              !item.campusGroups.any(_campusFilters.contains)) {
             return false;
           }
           if (_categoryFilter != null &&
@@ -651,7 +662,7 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
 
   Future<void> _openFilterSheet() async {
     var status = _statusFilter;
-    var campus = _campusFilter;
+    final campuses = Set<SecondClassroomCampus>.from(_campusFilters);
     var category = _categoryFilter;
     var onlyFavorites = _onlyFavorites;
     var onlyUnfilled = _onlyUnfilled;
@@ -683,7 +694,7 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
                           onPressed: () {
                             setSheetState(() {
                               status = null;
-                              campus = null;
+                              campuses.clear();
                               category = null;
                               onlyFavorites = false;
                               onlyUnfilled = false;
@@ -716,6 +727,7 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
                                       (_) => setSheetState(() => status = null),
                                 ),
                                 for (final entry in const [
+                                  SecondClassroomLifecycle.enrollPending,
                                   SecondClassroomLifecycle.enrolling,
                                   SecondClassroomLifecycle.enrollClosed,
                                   SecondClassroomLifecycle.ongoing,
@@ -741,20 +753,25 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
                               children: [
                                 ChoiceChip(
                                   label: const Text('全部'),
-                                  selected: campus == null,
+                                  selected: campuses.isEmpty,
                                   onSelected:
-                                      (_) => setSheetState(() => campus = null),
+                                      (_) => setSheetState(campuses.clear),
                                 ),
                                 for (final entry
                                     in SecondClassroomCampus.values)
-                                  ChoiceChip(
+                                  FilterChip(
                                     label: Text(
                                       secondClassroomCampusLabel(entry),
                                     ),
-                                    selected: campus == entry,
+                                    selected: campuses.contains(entry),
                                     onSelected:
-                                        (_) =>
-                                            setSheetState(() => campus = entry),
+                                        (selected) => setSheetState(() {
+                                          if (selected) {
+                                            campuses.add(entry);
+                                          } else {
+                                            campuses.remove(entry);
+                                          }
+                                        }),
                                   ),
                               ],
                             ),
@@ -851,7 +868,7 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
                       onPressed: () {
                         _updateFilters(() {
                           _statusFilter = status;
-                          _campusFilter = campus;
+                          _campusFilters = Set.unmodifiable(campuses);
                           _categoryFilter = category;
                           _onlyFavorites = onlyFavorites;
                           _onlyUnfilled = onlyUnfilled;
@@ -911,6 +928,7 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
       _tab = next;
       if (next == _SecondClassroomTab.mine) {
         _searchOpen = false;
+        _publicFullyLoadedQuery = null;
       }
     });
     _reloadList();
@@ -918,7 +936,15 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
 
   void _updateFilters(VoidCallback update) {
     setState(update);
-    if (_tab == _SecondClassroomTab.activities) _reloadList();
+    if (_tab != _SecondClassroomTab.activities) return;
+    final needsAggregate =
+        _activeFilterCount > 0 &&
+        (_listError != null || _publicFullyLoadedQuery != _searchQuery);
+    final needsRegisteredRefresh =
+        _onlyUnregistered && !_registeredIdsComplete;
+    if (needsAggregate || needsRegisteredRefresh) {
+      _reloadList();
+    }
   }
 
   List<Widget> _buildActiveFilterChips() {
@@ -940,13 +966,21 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
         ),
       );
     }
-    if (_campusFilter case final campus?) {
-      chips.add(
-        InputChip(
-          label: Text(secondClassroomCampusLabel(campus)),
-          onDeleted: () => _updateFilters(() => _campusFilter = null),
-        ),
-      );
+    for (final campus in SecondClassroomCampus.values) {
+      if (_campusFilters.contains(campus)) {
+        chips.add(
+          InputChip(
+            label: Text(secondClassroomCampusLabel(campus)),
+            onDeleted:
+                () => _updateFilters(() {
+                  _campusFilters = Set.unmodifiable(
+                    Set<SecondClassroomCampus>.from(_campusFilters)
+                      ..remove(campus),
+                  );
+                }),
+          ),
+        );
+      }
     }
     if (_categoryFilter case final category?) {
       chips.add(
@@ -1289,10 +1323,13 @@ class _SecondClassroomPageState extends State<SecondClassroomPage> {
         if (hasFilters)
           TextButton(
             onPressed: () {
+              final queryChanged = _searchQuery.isNotEmpty;
               _searchController.clear();
               setState(() => _searchQuery = '');
               _resetFilters();
-              _reloadList();
+              if (queryChanged || _listError != null) {
+                _reloadList();
+              }
             },
             child: const Text('清除筛选'),
           ),

@@ -53,15 +53,59 @@ String secondClassroomCampusLabel(SecondClassroomCampus campus) =>
       SecondClassroomCampus.other => '其他/待定',
     };
 
+const _northExplicitKeywords = ['北校区', '渭水'];
+const _southExplicitKeywords = ['南校区', '本部', '雁塔校区', '小寨校区'];
+final _dualCampusPattern = RegExp(r'(?:南北|南[、/与及和]北|北[、/与及和]南)校区');
+
 const _northAddressKeywords = [
-  '北校区', '渭水', 'wm', 'wh', 'wx', 'wt', '鸿远', '明远', '修远',
-  '鸿渐', '鸿翔', '朝晖', '交通馆', '建筑馆', '滋兰', '树蕙', '天行健',
-  '12号楼', '21号楼', '汽车学院', '能电学院', '具身智能学院', '西区', '东区',
-  '现代工程训练中心', '文化艺术中心', '大学生艺术活动中心', '大学生活动中心',
+  // 教室/楼宇
+  '鸿远', '明远', '修远', '12号楼', '21号楼',
+  // 地名
+  '鸿渐', '鸿翔', '弘毅园', '明德园', '厚德园', '乾健', '朝晖', '逸夫', '攀岩',
+  // 食堂
+  '兹兰', '滋兰', '树蕙', '树惠', '天行健', '小食空', '采芹',
+  // 学院
+  '公路学院', '汽车学院', '能源与电气工程学院', '能电学院', '具身智能学院', '体育系',
+  '机器人学院', '信息工程学院', '信息学院', '地质工程与测绘学院', '地测学院',
+  '地球科学与资源学院', '土木工程与智能建造学院', '土木学院', '水利与环境学院',
+  '水环学院', '建筑学院', '材料科学与工程学院', '材料学院', '运输工程学院',
+  '运输学院', '土地工程学院', '土地学院', '外国语学院', '交通学院',
+  // 地标
+  '致远大厦', '建工大楼', '汽车试验场', '性能试验场', '操稳性', '北辰楼',
+  '交通馆', '建筑馆', '校史馆', '师生服务大厅', '现代工程训练中心',
+  '文化艺术中心', '艺术文化中心', '艺术活动中心', '大学生活动中心',
+  '艺术文化活动中心', '大活', '艺术工坊', '艺术工作坊', '骑行社', '朱雀幼儿园',
+  // 道路
+  '尚苑路', '尚耘路', '问远路', '草滩', '鼎新路', '天问路',
+  '玉成路', '格诚路', '金石路', '天健路', '含章路', '含英路',
 ];
-const _southAddressKeywords = ['南校区', '本部', '北院', '东院', '西院', '南院', '雁博'];
-const _onlineAddressKeywords = ['线上', '直播', '在线'];
-final _southRoomPattern = RegExp(r'b\d{3}(?!\d)', caseSensitive: false);
+const _southAddressKeywords = [
+  // 分区
+  '北院', '东院', '西院', '南院',
+  // 地标
+  '雁博', '伯声', '彩虹桥', '交通科技大厦', '基础楼', '土工楼',
+  // 学院
+  '经济与管理学院', '经管', '人文学院', '理学院', '机械工程与智能装备学院',
+  '机械学院', '马克思主义学院', '马院', '数据科学与人工智能', '数智院', '数智学院',
+  // 道路
+  '翠华', '求是路', '创新路', '敬业路', '笃学路', '安华南路',
+  '安华北路', '安华西路', '长翠路', '学府北路', '学府南路', '英才路',
+];
+const _onlineAddressKeywords = [
+  '线上', '直播', '在线', '腾讯会议', '钉钉', '飞书',
+  '雨课堂', '学习通', 'qq群', '微信群', 'wx群', '云端', '网络平台',
+];
+const _onlineNameKeywords = ['线上', '直播', '在线', '腾讯会议'];
+
+final _northRoomPattern = RegExp(
+  r'(?<![a-z0-9])w[mhxt](?:[-_\s]?\d|[一二三四五六七八九十](?:楼|层)|教学楼|教室|楼)',
+  caseSensitive: false,
+);
+final _northZonePattern = RegExp(r'(?<![陕华山广江河湖])(?:东区|西区)');
+final _southRoomPattern = RegExp(
+  r'(?<![a-z0-9])b\d{3}(?!\d)',
+  caseSensitive: false,
+);
 
 Set<SecondClassroomCampus> secondClassroomCampusGroups({
   required String name,
@@ -70,19 +114,36 @@ Set<SecondClassroomCampus> secondClassroomCampusGroups({
   final normalizedAddress = address.toLowerCase();
   final normalizedName = name.toLowerCase();
   final result = <SecondClassroomCampus>{};
-  if (_northAddressKeywords.any(normalizedAddress.contains) ||
-      normalizedName.contains('北校区') ||
-      normalizedName.contains('渭水')) {
-    result.add(SecondClassroomCampus.north);
+
+  final hasDualCampusExplicit =
+      _dualCampusPattern.hasMatch(normalizedAddress) ||
+      _dualCampusPattern.hasMatch(normalizedName);
+  final northExplicit =
+      hasDualCampusExplicit ||
+      _northExplicitKeywords.any(normalizedAddress.contains) ||
+      _northExplicitKeywords.any(normalizedName.contains);
+  final southExplicit =
+      hasDualCampusExplicit ||
+      _southExplicitKeywords.any(normalizedAddress.contains) ||
+      _southExplicitKeywords.any(normalizedName.contains);
+
+  if (northExplicit || southExplicit) {
+    if (northExplicit) result.add(SecondClassroomCampus.north);
+    if (southExplicit) result.add(SecondClassroomCampus.south);
+  } else {
+    final northWeak =
+        _northAddressKeywords.any(normalizedAddress.contains) ||
+        _northRoomPattern.hasMatch(normalizedAddress) ||
+        _northZonePattern.hasMatch(normalizedAddress);
+    final southWeak =
+        _southAddressKeywords.any(normalizedAddress.contains) ||
+        _southRoomPattern.hasMatch(normalizedAddress);
+    if (northWeak) result.add(SecondClassroomCampus.north);
+    if (southWeak) result.add(SecondClassroomCampus.south);
   }
-  if (_southAddressKeywords.any(normalizedAddress.contains) ||
-      _southRoomPattern.hasMatch(normalizedAddress) ||
-      normalizedName.contains('南校区') ||
-      normalizedName.contains('本部')) {
-    result.add(SecondClassroomCampus.south);
-  }
+
   if (_onlineAddressKeywords.any(normalizedAddress.contains) ||
-      normalizedName.contains('线上')) {
+      _onlineNameKeywords.any(normalizedName.contains)) {
     result.add(SecondClassroomCampus.online);
   }
   if (result.isEmpty) result.add(SecondClassroomCampus.other);
